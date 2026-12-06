@@ -1,0 +1,194 @@
+name: Build Windows x64 (CUDA + OptiX)
+
+# Builds Blender (tag in BLENDER_TAG) with every patch from patches/ applied,
+# for NVIDIA RTX 30xx (sm_86) on Windows x64, and publishes a zip.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Publish the zip as a GitHub release"
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - "patches/**"
+      - "ci/**"
+      - ".github/workflows/build-windows.yml"
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  BLENDER_TAG: v5.3.0
+  CUDA_VERSION: 12.9.1
+  OPTIX_TAG: v9.0.0
+  CUDA_ARCH: sm_86
+  SCCACHE_GHA_ENABLED: "true"
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 355
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Runner info
+        run: |
+          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfLogicalProcessors
+          "{0:N1} GB RAM" -f ((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+          Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
+          & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property catalog_productDisplayVersion
+          git --version; git lfs version; cmake --version
+
+      - name: Checkout this repository
+        uses: actions/checkout@v7
+        with:
+          path: overlay
+
+      - name: Clone Blender ${{ env.BLENDER_TAG }}
+        env:
+          GIT_LFS_SKIP_SMUDGE: "1"
+        run: |
+          git config --global core.longpaths true
+          git clone --depth 1 --branch $env:BLENDER_TAG https://github.com/blender/blender.git C:\b\src
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Fetch Blender LFS files
+        working-directory: C:\b\src
+        run: |
+          # The GitHub mirror has no LFS objects, projects.blender.org has them.
+          git remote add lfs-fallback https://projects.blender.org/blender/blender.git
+          git lfs pull lfs-fallback
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Fetch precompiled libraries (lib/windows_x64)
+        working-directory: C:\b\src
+        run: |
+          $t = Get-Date
+          git config submodule.lib/windows_x64.update checkout
+          git submodule update --init --depth 1 --progress lib/windows_x64
+          if ($LASTEXITCODE) {
+            Write-Host "Shallow fetch refused, fetching full history"
+            git submodule update --init --progress lib/windows_x64
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          git -C lib/windows_x64 lfs ls-files | Measure-Object | Select-Object Count
+          "{0:N1} GB in lib/windows_x64, {1:N0} s" -f ((Get-ChildItem lib/windows_x64 -Recurse -File | Measure-Object Length -Sum).Sum / 1GB), ((Get-Date) - $t).TotalSeconds
+          Get-PSDrive C | Select-Object @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
+
+      - name: Apply patches
+        working-directory: C:\b\src
+        run: |
+          $patches = Get-ChildItem ${{ github.workspace }}\overlay\patches\*.patch -ErrorAction SilentlyContinue | Sort-Object Name
+          foreach ($p in $patches) {
+            Write-Host "Applying $($p.Name)"
+            git apply --whitespace=nowarn --verbose $p.FullName
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          "{0} patch(es) applied" -f @($patches).Count
+          git status --short | Select-Object -First 200
+
+      - name: Install CUDA ${{ env.CUDA_VERSION }}
+        id: cuda
+        uses: Jimver/cuda-toolkit@v0.2.36
+        with:
+          cuda: ${{ env.CUDA_VERSION }}
+          method: network
+          sub-packages: '["nvcc", "cudart", "crt", "nvvm", "nvrtc"]'
+          use-github-cache: false
+
+      - name: OptiX ${{ env.OPTIX_TAG }} headers
+        run: |
+          git clone --depth 1 --branch $env:OPTIX_TAG https://github.com/NVIDIA/optix-dev.git C:\b\optix
+          if ($LASTEXITCODE) { exit 1 }
+          Select-String -Path C:\b\optix\include\optix.h -Pattern "#define OPTIX_VERSION"
+
+      - name: MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1.13.0
+        with:
+          arch: x64
+
+      - name: sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Configure
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y --no-progress }
+          ninja --version
+          $cuda = "${{ steps.cuda.outputs.CUDA_PATH }}".Replace('\', '/')
+          & "$cuda/bin/nvcc.exe" --version
+          cmake -G Ninja -S C:/b/src -B C:/b/build `
+            -C C:/b/src/build_files/cmake/config/blender_release.cmake `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_INSTALL_PREFIX=C:/b/install `
+            -DWITH_WINDOWS_SCCACHE=ON `
+            -DWITH_WINDOWS_RELEASE_PDB=OFF `
+            -DWITH_CYCLES_DEVICE_HIP=OFF -DWITH_CYCLES_HIP_BINARIES=OFF -DWITH_CYCLES_DEVICE_HIPRT=OFF `
+            -DWITH_CYCLES_DEVICE_ONEAPI=OFF -DWITH_CYCLES_ONEAPI_BINARIES=OFF `
+            -DWITH_CYCLES_DEVICE_CUDA=ON -DWITH_CYCLES_DEVICE_OPTIX=ON `
+            -DWITH_CYCLES_CUDA_BINARIES=ON "-DCYCLES_CUDA_BINARIES_ARCH=$env:CUDA_ARCH" `
+            "-DCUDA12_TOOLKIT_ROOT_DIR=$cuda" "-DCUDA12_NVCC_EXECUTABLE=$cuda/bin/nvcc.exe" `
+            "-DCUDA_TOOLKIT_ROOT_DIR=$cuda" "-DCUDA_NVCC_EXECUTABLE=$cuda/bin/nvcc.exe" `
+            -DOPTIX_ROOT_DIR=C:/b/optix
+          if ($LASTEXITCODE) { exit 1 }
+          Select-String -Path C:/b/build/CMakeCache.txt -Pattern "^WITH_CYCLES_(DEVICE|CUDA)|^CYCLES_CUDA|^OPTIX_|^WITH_DLSS"
+
+      - name: Build
+        working-directory: C:\b\build
+        run: |
+          $t = Get-Date
+          ninja -k 0 install
+          $code = $LASTEXITCODE
+          "Build took {0:N0} min" -f ((Get-Date) - $t).TotalMinutes
+          sccache --show-stats
+          exit $code
+
+      - name: Check GPU kernels were built
+        run: |
+          $k = Get-ChildItem C:\b\install -Recurse -Include *.cubin*, *.ptx* | Select-Object Name, Length
+          $k | Format-Table
+          if (-not ($k | Where-Object Name -like "*sm_86*")) { Write-Error "No sm_86 CUDA kernel"; exit 1 }
+          if (-not ($k | Where-Object Name -like "kernel_optix*")) { Write-Error "No OptiX kernel"; exit 1 }
+
+      - name: Smoke test (CPU render in background mode)
+        working-directory: C:\b\install
+        run: |
+          .\blender.exe --version
+          .\blender.exe -b --factory-startup -E CYCLES --python-expr "import bpy; s = bpy.context.scene; s.cycles.samples = 16; s.render.resolution_percentage = 25" -o C:/b/smoke_#### -F PNG -f 1 -- --cycles-device CPU
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem C:\b\smoke_*
+
+      - name: Package
+        id: pkg
+        run: |
+          $name = "blender-5.3-pdisp-windows-x64-$((Get-Date).ToString('yyyyMMdd'))-${{ github.run_number }}"
+          Rename-Item C:\b\install $name
+          7z a -tzip -mx=5 "C:\b\$name.zip" "C:\b\$name" | Select-Object -Last 3
+          "name=$name" >> $env:GITHUB_OUTPUT
+          "{0:N0} MB" -f ((Get-Item "C:\b\$name.zip").Length / 1MB)
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.pkg.outputs.name }}
+          path: C:\b\${{ steps.pkg.outputs.name }}.zip
+          compression-level: 0
+          retention-days: 14
+
+      - name: Publish release
+        if: github.event_name == 'push' || inputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "build-${{ github.run_number }}"
+          gh release create $tag "C:\b\${{ steps.pkg.outputs.name }}.zip" `
+            --repo ${{ github.repository }} --target ${{ github.sha }} --prerelease `
+            --title "Windows build ${{ github.run_number }} ($env:BLENDER_TAG + patches)" `
+            --notes "Blender $env:BLENDER_TAG with patches from commit ${{ github.sha }}. CUDA $env:CUDA_ARCH + OptiX kernels (RTX 30xx). Unzip and run blender.exe."
