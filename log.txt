@@ -1,0 +1,86 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_holes.py:68: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:07.266  render           | Saved: 'C:\t\out\beauty_cube_open.png'
+STAT beauty_cube_open                6.0s 
+00:08.094  render           | Saved: 'C:\t\out\diag_cube_open.png'
+STAT diag_cube_open                  0.7s object 50250 px, back faces 4452 px (8.860%)
+00:09.813  render           | Saved: 'C:\t\out\close_cube_open.png'
+STAT close_cube_open                 1.6s object 174746 px, back faces 15046 px (8.610%)
+00:12.063  render           | Saved: 'C:\t\out\inside_cube_open.png'
+STAT inside_cube_open                2.1s holes 1.6802% of directions
+00:32.656  render           | Saved: 'C:\t\out\beauty_cube_smooth.png'
+STAT beauty_cube_smooth             20.4s 
+00:34.688  render           | Saved: 'C:\t\out\diag_cube_smooth.png'
+STAT diag_cube_smooth                1.9s object 50753 px, back faces 410 px (0.808%)
+00:40.797  render           | Saved: 'C:\t\out\close_cube_smooth.png'
+STAT close_cube_smooth               6.0s object 173165 px, back faces 1109 px (0.640%)
+00:49.688  render           | Saved: 'C:\t\out\inside_cube_smooth.png'
+STAT inside_cube_smooth              8.8s holes 0.0004% of directions
+00:54.610  render           | Saved: 'C:\t\out\beauty_cube_walls.png'
+STAT beauty_cube_walls               4.8s 
+00:55.328  render           | Saved: 'C:\t\out\diag_cube_walls.png'
+STAT diag_cube_walls                 0.6s object 50420 px, back faces 0 px (0.000%)
+00:56.750  render           | Saved: 'C:\t\out\close_cube_walls.png'
+STAT close_cube_walls                1.3s object 174850 px, back faces 7 px (0.004%)
+00:58.766  render           | Saved: 'C:\t\out\inside_cube_walls.png'
+STAT inside_cube_walls               1.9s holes 1.6802% of directions
+01:09.438  render           | Saved: 'C:\t\out\beauty_rock_open.png'
+STAT beauty_rock_open               10.5s 
+01:10.813  render           | Saved: 'C:\t\out\diag_rock_open.png'
+STAT diag_rock_open                  1.2s object 48476 px, back faces 969 px (1.999%)
+01:13.000  render           | Saved: 'C:\t\out\close_rock_open.png'
+STAT close_rock_open                 2.1s object 101449 px, back faces 2168 px (2.137%)
+01:16.391  render           | Saved: 'C:\t\out\graze_rock_open.png'
+STAT graze_rock_open                 3.3s object 190833 px, back faces 4743 px (2.485%)
+01:20.844  render           | Saved: 'C:\t\out\inside_rock_open.png'
+STAT inside_rock_open                4.3s holes 1.1559% of directions
+01:33.500  render           | Saved: 'C:\t\out\beauty_rock_smooth.png'
+STAT beauty_rock_smooth             12.5s 
+01:35.094  render           | Saved: 'C:\t\out\diag_rock_smooth.png'
+STAT diag_rock_smooth                1.5s object 48691 px, back faces 126 px (0.259%)
+01:37.719  render           | Saved: 'C:\t\out\close_rock_smooth.png'
+STAT close_rock_smooth               2.5s object 101964 px, back faces 317 px (0.311%)
+01:41.813  render           | Saved: 'C:\t\out\graze_rock_smooth.png'
+STAT graze_rock_smooth               4.0s object 191112 px, back faces 837 px (0.438%)
+01:46.703  render           | Saved: 'C:\t\out\inside_rock_smooth.png'
+STAT inside_rock_smooth              4.8s holes 0.2955% of directions
+01:57.844  render           | Saved: 'C:\t\out\beauty_rock_walls.png'
+STAT beauty_rock_walls              11.0s 
+01:59.281  render           | Saved: 'C:\t\out\diag_rock_walls.png'
+STAT diag_rock_walls                 1.3s object 48477 px, back faces 13 px (0.027%)
+02:01.594  render           | Saved: 'C:\t\out\close_rock_walls.png'
+STAT close_rock_walls                2.2s object 101451 px, back faces 62 px (0.061%)
+02:05.172  render           | Saved: 'C:\t\out\graze_rock_walls.png'
+STAT graze_rock_walls                3.4s object 190833 px, back faces 109 px (0.057%)
+02:09.985  render           | Saved: 'C:\t\out\inside_rock_walls.png'
+STAT inside_rock_walls               4.7s holes 0.8611% of directions
+STAT beauty_cube_open                6.0s 
+STAT diag_cube_open                  0.7s object 50250 px, back faces 4452 px (8.860%)
+STAT close_cube_open                 1.6s object 174746 px, back faces 15046 px (8.610%)
+STAT inside_cube_open                2.1s holes 1.6802% of directions
+STAT beauty_cube_smooth             20.4s 
+STAT diag_cube_smooth                1.9s object 50753 px, back faces 410 px (0.808%)
+STAT close_cube_smooth               6.0s object 173165 px, back faces 1109 px (0.640%)
+STAT inside_cube_smooth              8.8s holes 0.0004% of directions
+STAT beauty_cube_walls               4.8s 
+STAT diag_cube_walls                 0.6s object 50420 px, back faces 0 px (0.000%)
+STAT close_cube_walls                1.3s object 174850 px, back faces 7 px (0.004%)
+STAT inside_cube_walls               1.9s holes 1.6802% of directions
+STAT beauty_rock_open               10.5s 
+STAT diag_rock_open                  1.2s object 48476 px, back faces 969 px (1.999%)
+STAT close_rock_open                 2.1s object 101449 px, back faces 2168 px (2.137%)
+STAT graze_rock_open                 3.3s object 190833 px, back faces 4743 px (2.485%)
+STAT inside_rock_open                4.3s holes 1.1559% of directions
+STAT beauty_rock_smooth             12.5s 
+STAT diag_rock_smooth                1.5s object 48691 px, back faces 126 px (0.259%)
+STAT close_rock_smooth               2.5s object 101964 px, back faces 317 px (0.311%)
+STAT graze_rock_smooth               4.0s object 191112 px, back faces 837 px (0.438%)
+STAT inside_rock_smooth              4.8s holes 0.2955% of directions
+STAT beauty_rock_walls              11.0s 
+STAT diag_rock_walls                 1.3s object 48477 px, back faces 13 px (0.027%)
+STAT close_rock_walls                2.2s object 101451 px, back faces 62 px (0.061%)
+STAT graze_rock_walls                3.4s object 190833 px, back faces 109 px (0.057%)
+STAT inside_rock_walls               4.7s holes 0.8611% of directions
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-07 19:09:43)
+
+Blender quit
