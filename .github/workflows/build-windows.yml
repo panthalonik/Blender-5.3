@@ -28,6 +28,7 @@ env:
   BLENDER_TAG: v5.3.0
   CUDA_VERSION: 12.9.1
   OPTIX_TAG: v9.0.0
+  DLSS_TAG: v310.9.1
   CUDA_ARCH: sm_86
   SCCACHE_GHA_ENABLED: "true"
 
@@ -124,6 +125,16 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           Select-String -Path C:\b\optix\include\optix.h -Pattern "#define OPTIX_VERSION"
 
+      - name: DLSS ${{ env.DLSS_TAG }} SDK headers
+        run: |
+          # Only the headers are needed (the NGX loader is header only), like the official builds.
+          git clone --depth 1 --branch $env:DLSS_TAG --filter=blob:none --sparse https://github.com/NVIDIA/DLSS.git C:\b\dlss
+          if ($LASTEXITCODE) { exit 1 }
+          git -C C:\b\dlss sparse-checkout set --no-cone /include/ /lib/Windows_x86_64/rel/nvngx_dlssd.dll
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem C:\b\dlss\include | Select-Object -First 5 Name
+          if (-not (Test-Path C:\b\dlss\include\nvsdk_ngx.h)) { exit 1 }
+
       - name: MSVC environment
         uses: ilammy/msvc-dev-cmd@v1.13.0
         with:
@@ -150,9 +161,11 @@ jobs:
             -DWITH_CYCLES_CUDA_BINARIES=ON "-DCYCLES_CUDA_BINARIES_ARCH=$env:CUDA_ARCH" `
             "-DCUDA12_TOOLKIT_ROOT_DIR=$cuda" "-DCUDA12_NVCC_EXECUTABLE=$cuda/bin/nvcc.exe" `
             "-DCUDA_TOOLKIT_ROOT_DIR=$cuda" "-DCUDA_NVCC_EXECUTABLE=$cuda/bin/nvcc.exe" `
-            -DOPTIX_ROOT_DIR=C:/b/optix
+            -DOPTIX_ROOT_DIR=C:/b/optix `
+            -DWITH_DLSS=ON -DDLSS_SDK_ROOT=C:/b/dlss
           if ($LASTEXITCODE) { exit 1 }
-          Select-String -Path C:/b/build/CMakeCache.txt -Pattern "^WITH_CYCLES_(DEVICE|CUDA)|^CYCLES_CUDA|^OPTIX_|^WITH_DLSS"
+          Select-String -Path C:/b/build/CMakeCache.txt -Pattern "^WITH_CYCLES_(DEVICE|CUDA)|^CYCLES_CUDA|^OPTIX_|^WITH_DLSS|^DLSS_"
+          if (-not (Select-String -Path C:/b/build/CMakeCache.txt -Pattern "^DLSS_INCLUDE_DIR:PATH=C:/b/dlss")) { Write-Error "DLSS not found"; exit 1 }
 
       - name: Build
         working-directory: C:\b\build
@@ -163,6 +176,12 @@ jobs:
           "Build took {0:N0} min" -f ((Get-Date) - $t).TotalMinutes
           sccache --show-stats
           exit $code
+
+      - name: Add the DLSS ray reconstruction runtime
+        run: |
+          # NGX looks for the feature next to the executable before asking the driver.
+          Copy-Item C:\b\dlss\lib\Windows_x86_64\rel\nvngx_dlssd.dll C:\b\install\
+          Get-Item C:\b\install\nvngx_dlssd.dll | Select-Object Name, Length
 
       - name: Check GPU kernels were built
         run: |

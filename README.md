@@ -26,6 +26,8 @@ Uwagi:
   (ColorRamp, Math, Map Range, Mix, Invert…), przycisk „wypieka” wynik do nowego obrazu
   `<materiał> Heightfield` (spakowany w .blend). Po zmianie tych węzłów kliknij przycisk ponownie.
 - **Filter Radius** rozmywa mapę wysokości (w pikselach): wygładza szum i ostre krawędzie.
+- **Level of Detail** (domyślnie 2048) zmniejsza mapę wysokości przed renderem, jak w Octane:
+  niżej = szybciej i mniej pamięci. „Original” używa pełnej rozdzielczości.
 - Obraz zawsze się powtarza (tiling). Maksymalny rozmiar: 16384 px.
 - Najszybciej działa na siatkach o małej liczbie dużych trójkątów (podłoże, ściany).
   Na gęstych siatkach z dużym displacementem powłoki trójkątów mocno na siebie
