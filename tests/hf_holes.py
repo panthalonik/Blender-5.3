@@ -21,9 +21,13 @@ import numpy as np
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+if len(argv) == 2 and ";" in argv[1]:
+    # The test workflow passes a single argument: "objects;modes;midlevel".
+    argv = argv[:1] + argv[1].split(";")
 out = os.path.abspath(argv[0] if argv else "out")
 objects = argv[1].split(",") if len(argv) > 1 and argv[1] else ["cube", "rock"]
 modes = argv[2].split(",") if len(argv) > 2 and argv[2] else ["OPEN", "SMOOTH", "WALLS"]
+midlevel = float(argv[3]) if len(argv) > 3 and argv[3] else 0.5
 os.makedirs(out, exist_ok=True)
 stats = []
 
@@ -75,7 +79,7 @@ def material(name, img, scale, edges, diag):
     tx.image = img
     d = nt.nodes.new("ShaderNodeDisplacement")
     d.inputs["Scale"].default_value = scale
-    d.inputs["Midlevel"].default_value = 0.5
+    d.inputs["Midlevel"].default_value = midlevel
     nt.links.new(tc.outputs["UV"], mp.inputs["Vector"])
     nt.links.new(mp.outputs["Vector"], tx.inputs["Vector"])
     nt.links.new(tx.outputs["Color"], d.inputs["Height"])
