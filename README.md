@@ -28,6 +28,20 @@ wysokość, albo co przeszkadza. Dla innych węzłów (np. tekstury proceduralne
 przycisk **Bake Height Image** wypieka wysokość do obrazu i przełącza **Source** na
 *Image*; wtedy obraz i mapping ustawia się w panelu.
 
+**Direction** (kierunek przesunięcia na ostrych krawędziach, Shade Flat lub ostre krawędzie
+przy Smooth by Angle):
+
+- *Smooth* (domyślnie) – kierunek jest uśredniany między ścianami, powierzchnia na krawędzi
+  pozostaje ciągła, a narożniki się zaokrąglają. Na bardzo prostych siatkach (sześcian z 8
+  wierzchołkami) faktura przy krawędziach jest lekko ukośna; z fazowanymi krawędziami lub
+  gęstszą siatką efekt ogranicza się do samej krawędzi.
+- *Shading Normal* – każda ściana jest przesuwana wzdłuż własnej normalnej (jak dotąd),
+  a szczeliny na krawędziach są zamykane pionowymi ściankami.
+
+Na szwach UV (gdzie sąsiednie ściany mają różne miejsca tekstury) różnicę wysokości zamyka
+pionowa ścianka z teksturą „zawiniętą” z powierzchni, więc obiekt jest zamknięty jak bryła.
+Brzegi otwartych siatek (np. krawędź płaszczyzny) zostają bez ścianek.
+
 Uwagi:
 
 - Displacement jest w przestrzeni obiektu (jak węzeł Displacement w trybie Object).
@@ -38,12 +52,12 @@ Uwagi:
 - Obraz zawsze się powtarza (tiling). Maksymalny rozmiar: 16384 px.
 - Każdy trójkąt jest w BVH dzielony na łatki ok. 32×32 teksele, a pudełko każdej łatki
   jest liczone z tego samego przekształcenia co w jądrze, z wysokości pod łatką. Dzięki temu
-  duża skala displacementu na zakrzywionych siatkach kosztuje niewiele: kula z teksturą
-  kamienia renderuje się przy Scale 0.1 / 0.5 / 1.5 w 3.9 / 5.1 / 9.8 s (wcześniej
-  8.4 / 52 / 423 s, CPU, 2 wątki).
+  duża skala displacementu na zakrzywionych siatkach kosztuje niewiele. Kula z teksturą
+  kamienia (CPU, 2 wątki, 480×270, 32 próbki, z wczytaniem sceny) przy Scale 0.1 / 0.5 / 1.5:
+  7.1 / 9.3 / 14.0 s; kula z milionem trójkątów przy Scale 0.5: 13.0 s.
 - Obsługiwane urządzenia: **OptiX** i **CPU**. Na CUDA bez OptiX, HIP itp. powierzchnia
   renderuje się płasko.
-- Siatki z motion blur renderują się płasko.
+- Siatki z motion blur deformacji renderują się płasko.
 
 ## Jak to działa (skrót)
 

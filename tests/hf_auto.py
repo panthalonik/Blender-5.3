@@ -205,6 +205,23 @@ obs[2].location.x += 0.7
 b = render(sc, "3_moved_scratch")
 compare("moved vs scratch", a, b)
 
+# 4. Flat shaded cube (UV islands per face group): both displacement directions render, and
+#    differ from each other.
+imgs = {}
+for direction in ('SMOOTH', 'NORMAL'):
+    sc = scene(False)
+    img = height_image()
+    mc = material("Cube", (0.8, 0.8, 0.8, 1), img, tiling=(1, 1))
+    mc.node_tree.nodes["Displacement"].inputs["Scale"].default_value = 0.3
+    mc.cycles.heightfield_direction = direction
+    bpy.ops.mesh.primitive_cube_add(size=2.5, location=(0, 0, 1.5))
+    bpy.context.object.data.materials.append(mc)
+    imgs[direction] = render(sc, "4_cube_" + direction.lower())
+d = np.abs(imgs['SMOOTH'] - imgs['NORMAL']).max(axis=1)
+print("CHECK cube directions differ: %.1f%% of pixels" % ((d > 0.02).mean() * 100), flush=True)
+if (d > 0.02).mean() < 0.01:
+    failures.append("heightfield_direction has no effect")
+
 if failures:
     raise RuntimeError("FAILED: " + ", ".join(failures))
 print("ALL CHECKS PASSED", flush=True)
