@@ -22,9 +22,14 @@ Uwagi:
 
 - Displacement jest w przestrzeni obiektu (jak węzeł Displacement w trybie Object).
 - Gniazdo Displacement materiału jest wtedy ignorowane (heightfield je zastępuje).
-- Wysokość to jasność piksela obrazu. Węzły pomiędzy obrazem a Displacement
-  (np. ColorRamp, Math) nie są jeszcze uwzględniane.
+- Wysokość to jasność piksela obrazu. Jeśli między obrazem a Displacement są węzły
+  (ColorRamp, Math, Map Range, Mix, Invert…), przycisk „wypieka” wynik do nowego obrazu
+  `<materiał> Heightfield` (spakowany w .blend). Po zmianie tych węzłów kliknij przycisk ponownie.
+- **Filter Radius** rozmywa mapę wysokości (w pikselach): wygładza szum i ostre krawędzie.
 - Obraz zawsze się powtarza (tiling). Maksymalny rozmiar: 16384 px.
+- Najszybciej działa na siatkach o małej liczbie dużych trójkątów (podłoże, ściany).
+  Na gęstych siatkach z dużym displacementem powłoki trójkątów mocno na siebie
+  zachodzą i render jest wolniejszy.
 - Obsługiwane urządzenia: **OptiX** i **CPU**. Na CUDA bez OptiX, HIP itp. powierzchnia
   renderuje się płasko.
 - Siatki z motion blur renderują się płasko.
