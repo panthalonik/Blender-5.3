@@ -1,0 +1,27 @@
+VERSION 5.3.0
+D:\a\Blender-5.3\Blender-5.3\tests\hf_auto.py:39: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:02.250  render           | Saved: 'C:\t\out\1_nodes.png'
+00:03.203  render           | Saved: 'C:\t\out\1_settings.png'
+COMPARE nodes vs settings            max 0.0000  pixels over 0.02: 0.000%
+00:03.594  render           | Saved: 'C:\t\out\1_off.png'
+CHECK heightfield changes the image: 25.7% of pixels
+00:03.703  cycles           | WARNING Heightfield of D not read from the Displacement output: the height comes from a node that is not supported (noise_texture), use Bake Height Image
+00:05.000  render           | Saved: 'C:\t\out\2_before.png'
+00:06.640  render           | Saved: 'C:\t\out\2_changed_persistent.png'
+00:06.750  cycles           | WARNING Heightfield of D not read from the Displacement output: the height comes from a node that is not supported (noise_texture), use Bake Height Image
+00:08.328  render           | Saved: 'C:\t\out\2_changed_scratch.png'
+COMPARE persistent vs scratch        max 0.0000  pixels over 0.02: 0.000%
+00:08.437  cycles           | WARNING Heightfield of D not read from the Displacement output: the height comes from a node that is not supported (noise_texture), use Bake Height Image
+00:09.672  render           | Saved: 'C:\t\out\3_before.png'
+00:10.797  render           | Saved: 'C:\t\out\3_moved_persistent.png'
+00:10.890  cycles           | WARNING Heightfield of D not read from the Displacement output: the height comes from a node that is not supported (noise_texture), use Bake Height Image
+00:12.109  render           | Saved: 'C:\t\out\3_moved_scratch.png'
+COMPARE moved vs scratch             max 0.0000  pixels over 0.02: 0.000%
+00:12.906  render           | Saved: 'C:\t\out\4_cube_smooth.png'
+00:13.547  render           | Saved: 'C:\t\out\4_cube_normal.png'
+CHECK cube directions differ: 2.6% of pixels
+ALL CHECKS PASSED
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-07 16:47:03)
+
+Blender quit
