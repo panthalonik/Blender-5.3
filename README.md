@@ -7,7 +7,7 @@ liczona bezpośrednio w trakcie śledzenia promieni, więc:
 - kamienie mają prawdziwą sylwetkę i wystają ponad płaszczyznę,
 - rzucają cienie od wszystkich świateł, HDRI i Sky Texture,
 - obiekty postawione na podłożu naprawdę się w nie zapadają (nic nie „przecieka”),
-- pamięć to tylko sama tekstura wysokości (np. 4K = ok. 110 MB), a nie miliony trójkątów.
+- pamięć to tylko sama tekstura wysokości (mapa 4K zajmuje ok. 55 MB), a nie miliony trójkątów.
 
 ## Jak tego używać
 
