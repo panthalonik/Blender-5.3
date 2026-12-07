@@ -1,0 +1,425 @@
+VERSION 5.3.0
+D:\a\Blender-5.3\Blender-5.3\tests\hf_bench.py:47: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:03.640  cycles           | Using AVX2 CPU kernels.
+00:03.656  cycles           | Using AVX2 CPU kernels.
+00:03.656  cycles           | Total time spent synchronizing data: 0.0016966
+00:03.656  cycles           | Adaptive sampling: automatic min samples = 64
+00:03.656  cycles           | Effective scene passes:
+00:03.656  cycles           | - type: combined, name: "Combined", mode: NOISY, is_written: True
+00:03.656  cycles           | - type: adaptive_aux_buffer, name: "", mode: NOISY, is_written: True
+00:03.656  cycles           | - type: sample_count, name: "", mode: NOISY, is_written: True
+00:03.656  cycles           | Requested features:
+00:03.656  cycles           | Use BSDF True
+00:03.656  cycles           | Use Emission True
+00:03.656  cycles           | Use Volume False
+00:03.656  cycles           | Use Bump True
+00:03.656  cycles           | Use Voronoi False
+00:03.656  cycles           | Use Shader Raytrace False
+00:03.656  cycles           | Use MNEE False
+00:03.656  cycles           | Use Transparent False
+00:03.656  cycles           | Use Denoising False
+00:03.656  cycles           | Use Path Tracing True
+00:03.656  cycles           | Use Hair False
+00:03.656  cycles           | Use Pointclouds False
+00:03.656  cycles           | Use Object Motion False
+00:03.656  cycles           | Use Baking False
+00:03.656  cycles           | Use Subsurface False
+00:03.656  cycles           | Use Volume False
+00:03.656  cycles           | Use Shadow Catcher False
+00:03.656  cycles           | Use Portal Node False
+00:03.656  cycles           | Use Light Linking False
+00:03.656  cycles           | Use Shadow Linking False
+00:03.656  cycles           | Use Gaussian Splats False
+00:03.656  cycles           | Total 8 shaders.
+00:03.734  cycles           | Shader manager updated 8 shaders in 0.0844607 seconds.
+00:03.734  cycles           | Total 2 objects.
+00:03.734  cycles           | Total 0 particle systems.
+00:03.734  cycles           | Total 2 meshes.
+00:03.734  cycles           | Using EMBREE layout.
+00:04.250  cycles           | Total 10 lookup tables.
+00:04.250  cycles           | Total 1 lights.
+00:04.250  cycles           | Number of lights sent to the device: 1
+00:04.250  cycles           | Use light tree with 1 emitters and 3 nodes.
+00:04.265  cycles           | Total 11 lookup tables.
+00:04.265  cycles           | System memory statistics after full device sync:
+                            |   Usage: 269,029,420 (256.57M)
+                            |   Peak: 269,595,692 (257.11M)
+00:04.265  cycles           | Adaptive sampling: automatic min samples = 64
+00:04.656  cycles           | Rendered 1 samples in 0.396942 seconds (0.396942 seconds per sample), occupancy: 1
+00:04.656  cycles           | Adaptive sampling: automatic min samples = 64
+00:11.140  cycles           | Rendered 15 samples in 6.46619 seconds (0.431079 seconds per sample), occupancy: 1
+00:11.140  cycles           | Adaptive sampling: automatic min samples = 64
+00:11.140  cycles           | Rendering in main loop is done in 6.87802 seconds.
+00:11.140  cycles           | Full path tracing report:
+                            | 
+                            | Path tracing on: Intel Xeon Platinum 8370C CPU @ 2.80GHz (CPU) (4 threads) [CPU]
+                            |                    Hardware Ray-Tracing: Off
+                            | 
+                            | Render Scheduler Summary
+                            | 
+                            | Mode: Headless
+                            | Resolution: 960x540
+                            | 
+                            | Adaptive sampling:
+                            |   Use: True
+                            |   Step: 16
+                            |   Min Samples: 64
+                            |   Threshold: 0.050000
+                            | 
+                            | Denoiser:
+                            |   Use: False
+                            | 
+                            | Time (in seconds):
+                            |                                        Wall              Average
+                            |           Path Tracing             6.863347             0.428959
+                            |        Adaptive Filter             0.000000             0.000000
+                            |         Display Update             0.000003             0.000003
+                            | 
+                            |   Total: 6.863350
+                            | 
+                            | Rendered 16 samples in 6.877876 seconds
+                            | 
+00:11.140  cycles           | Total render time: 7.49
+00:11.140  cycles           | Render time (without synchronization): 6.87815
+00:11.359  render           | Saved: 'C:\t\out\bench_off.png'
+BENCH off          7.70 s
+00:11.422  cycles           | Using AVX2 CPU kernels.
+00:11.422  cycles           | Using AVX2 CPU kernels.
+00:11.797  cycles           | Total time spent synchronizing data: 0.37886
+00:11.797  cycles           | Adaptive sampling: automatic min samples = 64
+00:11.797  cycles           | Effective scene passes:
+00:11.797  cycles           | - type: combined, name: "Combined", mode: NOISY, is_written: True
+00:11.797  cycles           | - type: adaptive_aux_buffer, name: "", mode: NOISY, is_written: True
+00:11.797  cycles           | - type: sample_count, name: "", mode: NOISY, is_written: True
+00:11.797  cycles           | Requested features:
+00:11.797  cycles           | Use BSDF True
+00:11.797  cycles           | Use Emission True
+00:11.797  cycles           | Use Volume False
+00:11.797  cycles           | Use Bump False
+00:11.797  cycles           | Use Voronoi False
+00:11.797  cycles           | Use Shader Raytrace False
+00:11.797  cycles           | Use MNEE False
+00:11.797  cycles           | Use Transparent False
+00:11.797  cycles           | Use Denoising False
+00:11.797  cycles           | Use Path Tracing True
+00:11.797  cycles           | Use Hair False
+00:11.797  cycles           | Use Pointclouds False
+00:11.797  cycles           | Use Object Motion False
+00:11.797  cycles           | Use Baking False
+00:11.797  cycles           | Use Subsurface False
+00:11.797  cycles           | Use Volume False
+00:11.797  cycles           | Use Shadow Catcher False
+00:11.797  cycles           | Use Portal Node False
+00:11.797  cycles           | Use Light Linking False
+00:11.797  cycles           | Use Shadow Linking False
+00:11.797  cycles           | Use Gaussian Splats False
+00:11.797  cycles           | Total 8 shaders.
+00:11.937  cycles           | Heightfield M: 2048x2048, displacement -0.15 to 0.15
+00:11.937  cycles           | Shader manager updated 8 shaders in 0.143255 seconds.
+00:11.937  cycles           | Total 2 objects.
+00:11.937  cycles           | Total 0 particle systems.
+00:11.937  cycles           | Total 2 meshes.
+00:12.140  cycles           | Using EMBREE layout.
+00:12.140  cycles           | Total 10 lookup tables.
+00:12.140  cycles           | Total 1 lights.
+00:12.140  cycles           | Number of lights sent to the device: 1
+00:12.140  cycles           | Use light tree with 1 emitters and 3 nodes.
+00:12.140  cycles           | Total 11 lookup tables.
+00:12.140  cycles           | System memory statistics after full device sync:
+                            |   Usage: 48,211,174 (45.98M)
+                            |   Peak: 296,032,804 (282.32M)
+00:12.140  cycles           | Adaptive sampling: automatic min samples = 64
+00:14.609  cycles           | Rendered 1 samples in 2.45277 seconds (2.45277 seconds per sample), occupancy: 1
+00:14.609  cycles           | Adaptive sampling: automatic min samples = 64
+00:47.140  cycles           | Rendered 15 samples in 32.5369 seconds (2.16912 seconds per sample), occupancy: 1
+00:47.140  cycles           | Adaptive sampling: automatic min samples = 64
+00:47.140  cycles           | Rendering in main loop is done in 35.0032 seconds.
+00:47.140  cycles           | Full path tracing report:
+                            | 
+                            | Path tracing on: Intel Xeon Platinum 8370C CPU @ 2.80GHz (CPU) (4 threads) [CPU]
+                            |                    Hardware Ray-Tracing: Off
+                            | 
+                            | Render Scheduler Summary
+                            | 
+                            | Mode: Headless
+                            | Resolution: 960x540
+                            | 
+                            | Adaptive sampling:
+                            |   Use: True
+                            |   Step: 16
+                            |   Min Samples: 64
+                            |   Threshold: 0.050000
+                            | 
+                            | Denoiser:
+                            |   Use: False
+                            | 
+                            | Time (in seconds):
+                            |                                        Wall              Average
+                            |           Path Tracing            34.989839             2.186865
+                            |        Adaptive Filter             0.000000             0.000000
+                            |         Display Update             0.000003             0.000003
+                            | 
+                            |   Total: 34.989842
+                            | 
+                            | Rendered 16 samples in 35.003122 seconds
+                            | 
+00:47.140  cycles           | Total render time: 35.7372
+00:47.140  cycles           | Render time (without synchronization): 35.0033
+00:47.203  render           | Saved: 'C:\t\out\bench_image.png'
+BENCH image        35.80 s
+00:47.250  cycles           | Using AVX2 CPU kernels.
+00:47.250  cycles           | Using AVX2 CPU kernels.
+00:47.594  cycles           | Total time spent synchronizing data: 0.341837
+00:47.594  cycles           | Adaptive sampling: automatic min samples = 64
+00:47.594  cycles           | Effective scene passes:
+00:47.594  cycles           | - type: combined, name: "Combined", mode: NOISY, is_written: True
+00:47.594  cycles           | - type: adaptive_aux_buffer, name: "", mode: NOISY, is_written: True
+00:47.594  cycles           | - type: sample_count, name: "", mode: NOISY, is_written: True
+00:47.594  cycles           | Requested features:
+00:47.594  cycles           | Use BSDF True
+00:47.594  cycles           | Use Emission True
+00:47.594  cycles           | Use Volume False
+00:47.594  cycles           | Use Bump False
+00:47.594  cycles           | Use Voronoi False
+00:47.594  cycles           | Use Shader Raytrace False
+00:47.594  cycles           | Use MNEE False
+00:47.594  cycles           | Use Transparent False
+00:47.594  cycles           | Use Denoising False
+00:47.594  cycles           | Use Path Tracing True
+00:47.594  cycles           | Use Hair False
+00:47.594  cycles           | Use Pointclouds False
+00:47.594  cycles           | Use Object Motion False
+00:47.594  cycles           | Use Baking False
+00:47.594  cycles           | Use Subsurface False
+00:47.594  cycles           | Use Volume False
+00:47.594  cycles           | Use Shadow Catcher False
+00:47.594  cycles           | Use Portal Node False
+00:47.594  cycles           | Use Light Linking False
+00:47.594  cycles           | Use Shadow Linking False
+00:47.594  cycles           | Use Gaussian Splats False
+00:47.594  cycles           | Total 8 shaders.
+00:47.719  cycles           | Heightfield M: 2048x2048, displacement -0.15 to 0.15
+00:47.719  cycles           | Shader manager updated 8 shaders in 0.122054 seconds.
+00:47.719  cycles           | Total 2 objects.
+00:47.719  cycles           | Total 0 particle systems.
+00:47.719  cycles           | Total 2 meshes.
+00:47.906  cycles           | Using EMBREE layout.
+00:47.906  cycles           | Total 10 lookup tables.
+00:47.906  cycles           | Total 1 lights.
+00:47.906  cycles           | Number of lights sent to the device: 1
+00:47.906  cycles           | Use light tree with 1 emitters and 3 nodes.
+00:47.906  cycles           | Total 11 lookup tables.
+00:47.906  cycles           | System memory statistics after full device sync:
+                            |   Usage: 48,211,174 (45.98M)
+                            |   Peak: 296,032,804 (282.32M)
+00:47.906  cycles           | Adaptive sampling: automatic min samples = 64
+00:50.156  cycles           | Rendered 1 samples in 2.23008 seconds (2.23008 seconds per sample), occupancy: 1
+00:50.156  cycles           | Adaptive sampling: automatic min samples = 64
+01:22.547  cycles           | Rendered 15 samples in 32.3997 seconds (2.15998 seconds per sample), occupancy: 1
+01:22.547  cycles           | Adaptive sampling: automatic min samples = 64
+01:22.547  cycles           | Rendering in main loop is done in 34.6426 seconds.
+01:22.547  cycles           | Full path tracing report:
+                            | 
+                            | Path tracing on: Intel Xeon Platinum 8370C CPU @ 2.80GHz (CPU) (4 threads) [CPU]
+                            |                    Hardware Ray-Tracing: Off
+                            | 
+                            | Render Scheduler Summary
+                            | 
+                            | Mode: Headless
+                            | Resolution: 960x540
+                            | 
+                            | Adaptive sampling:
+                            |   Use: True
+                            |   Step: 16
+                            |   Min Samples: 64
+                            |   Threshold: 0.050000
+                            | 
+                            | Denoiser:
+                            |   Use: False
+                            | 
+                            | Time (in seconds):
+                            |                                        Wall              Average
+                            |           Path Tracing            34.629942             2.164371
+                            |        Adaptive Filter             0.000000             0.000000
+                            |         Display Update             0.000002             0.000002
+                            | 
+                            |   Total: 34.629944
+                            | 
+                            | Rendered 16 samples in 34.642516 seconds
+                            | 
+01:22.547  cycles           | Total render time: 35.2916
+01:22.547  cycles           | Render time (without synchronization): 34.6427
+01:22.609  render           | Saved: 'C:\t\out\bench_nodes.png'
+BENCH nodes        35.35 s
+01:22.656  cycles           | Using AVX2 CPU kernels.
+01:22.656  cycles           | Using AVX2 CPU kernels.
+01:23.015  cycles           | Total time spent synchronizing data: 0.349459
+01:23.015  cycles           | Adaptive sampling: automatic min samples = 64
+01:23.015  cycles           | Effective scene passes:
+01:23.015  cycles           | - type: combined, name: "Combined", mode: NOISY, is_written: True
+01:23.015  cycles           | - type: adaptive_aux_buffer, name: "", mode: NOISY, is_written: True
+01:23.015  cycles           | - type: sample_count, name: "", mode: NOISY, is_written: True
+01:23.015  cycles           | Requested features:
+01:23.015  cycles           | Use BSDF True
+01:23.015  cycles           | Use Emission True
+01:23.015  cycles           | Use Volume False
+01:23.015  cycles           | Use Bump False
+01:23.015  cycles           | Use Voronoi False
+01:23.015  cycles           | Use Shader Raytrace False
+01:23.015  cycles           | Use MNEE False
+01:23.015  cycles           | Use Transparent False
+01:23.015  cycles           | Use Denoising False
+01:23.015  cycles           | Use Path Tracing True
+01:23.015  cycles           | Use Hair False
+01:23.015  cycles           | Use Pointclouds False
+01:23.015  cycles           | Use Object Motion False
+01:23.015  cycles           | Use Baking False
+01:23.015  cycles           | Use Subsurface False
+01:23.015  cycles           | Use Volume False
+01:23.015  cycles           | Use Shadow Catcher False
+01:23.015  cycles           | Use Portal Node False
+01:23.015  cycles           | Use Light Linking False
+01:23.015  cycles           | Use Shadow Linking False
+01:23.015  cycles           | Use Gaussian Splats False
+01:23.015  cycles           | Total 8 shaders.
+01:23.125  cycles           | Heightfield M: 2048x2048, displacement -0.15 to 0.15
+01:23.125  cycles           | Shader manager updated 8 shaders in 0.122439 seconds.
+01:23.125  cycles           | Total 2 objects.
+01:23.125  cycles           | Total 0 particle systems.
+01:23.125  cycles           | Total 2 meshes.
+01:23.297  cycles           | Using EMBREE layout.
+01:23.297  cycles           | Total 10 lookup tables.
+01:23.297  cycles           | Total 1 lights.
+01:23.297  cycles           | Number of lights sent to the device: 1
+01:23.297  cycles           | Use light tree with 1 emitters and 3 nodes.
+01:23.297  cycles           | Total 11 lookup tables.
+01:23.297  cycles           | System memory statistics after full device sync:
+                            |   Usage: 48,211,174 (45.98M)
+                            |   Peak: 296,032,804 (282.32M)
+01:23.297  cycles           | Adaptive sampling: automatic min samples = 64
+01:25.515  cycles           | Rendered 1 samples in 2.22095 seconds (2.22095 seconds per sample), occupancy: 1
+01:25.515  cycles           | Adaptive sampling: automatic min samples = 64
+01:58.000  cycles           | Rendered 15 samples in 32.4774 seconds (2.16516 seconds per sample), occupancy: 1
+01:58.000  cycles           | Adaptive sampling: automatic min samples = 64
+01:58.000  cycles           | Rendering in main loop is done in 34.7085 seconds.
+01:58.000  cycles           | Full path tracing report:
+                            | 
+                            | Path tracing on: Intel Xeon Platinum 8370C CPU @ 2.80GHz (CPU) (4 threads) [CPU]
+                            |                    Hardware Ray-Tracing: Off
+                            | 
+                            | Render Scheduler Summary
+                            | 
+                            | Mode: Headless
+                            | Resolution: 960x540
+                            | 
+                            | Adaptive sampling:
+                            |   Use: True
+                            |   Step: 16
+                            |   Min Samples: 64
+                            |   Threshold: 0.050000
+                            | 
+                            | Denoiser:
+                            |   Use: False
+                            | 
+                            | Time (in seconds):
+                            |                                        Wall              Average
+                            |           Path Tracing            34.698535             2.168658
+                            |        Adaptive Filter             0.000000             0.000000
+                            |         Display Update             0.000002             0.000002
+                            | 
+                            |   Total: 34.698537
+                            | 
+                            | Rendered 16 samples in 34.708445 seconds
+                            | 
+01:58.000  cycles           | Total render time: 35.3379
+01:58.000  cycles           | Render time (without synchronization): 34.7086
+01:58.062  render           | Saved: 'C:\t\out\bench_image.png'
+BENCH image        35.40 s
+01:58.109  cycles           | Using AVX2 CPU kernels.
+01:58.125  cycles           | Using AVX2 CPU kernels.
+01:58.469  cycles           | Total time spent synchronizing data: 0.349458
+01:58.469  cycles           | Adaptive sampling: automatic min samples = 64
+01:58.469  cycles           | Effective scene passes:
+01:58.469  cycles           | - type: combined, name: "Combined", mode: NOISY, is_written: True
+01:58.469  cycles           | - type: adaptive_aux_buffer, name: "", mode: NOISY, is_written: True
+01:58.469  cycles           | - type: sample_count, name: "", mode: NOISY, is_written: True
+01:58.469  cycles           | Requested features:
+01:58.469  cycles           | Use BSDF True
+01:58.469  cycles           | Use Emission True
+01:58.469  cycles           | Use Volume False
+01:58.469  cycles           | Use Bump False
+01:58.469  cycles           | Use Voronoi False
+01:58.469  cycles           | Use Shader Raytrace False
+01:58.469  cycles           | Use MNEE False
+01:58.469  cycles           | Use Transparent False
+01:58.469  cycles           | Use Denoising False
+01:58.469  cycles           | Use Path Tracing True
+01:58.469  cycles           | Use Hair False
+01:58.469  cycles           | Use Pointclouds False
+01:58.469  cycles           | Use Object Motion False
+01:58.469  cycles           | Use Baking False
+01:58.469  cycles           | Use Subsurface False
+01:58.469  cycles           | Use Volume False
+01:58.469  cycles           | Use Shadow Catcher False
+01:58.469  cycles           | Use Portal Node False
+01:58.469  cycles           | Use Light Linking False
+01:58.469  cycles           | Use Shadow Linking False
+01:58.469  cycles           | Use Gaussian Splats False
+01:58.469  cycles           | Total 8 shaders.
+01:58.594  cycles           | Heightfield M: 2048x2048, displacement -0.15 to 0.15
+01:58.594  cycles           | Shader manager updated 8 shaders in 0.122219 seconds.
+01:58.594  cycles           | Total 2 objects.
+01:58.594  cycles           | Total 0 particle systems.
+01:58.594  cycles           | Total 2 meshes.
+01:58.781  cycles           | Using EMBREE layout.
+01:58.781  cycles           | Total 10 lookup tables.
+01:58.781  cycles           | Total 1 lights.
+01:58.781  cycles           | Number of lights sent to the device: 1
+01:58.781  cycles           | Use light tree with 1 emitters and 3 nodes.
+01:58.781  cycles           | Total 11 lookup tables.
+01:58.781  cycles           | System memory statistics after full device sync:
+                            |   Usage: 48,211,174 (45.98M)
+                            |   Peak: 296,032,804 (282.32M)
+01:58.781  cycles           | Adaptive sampling: automatic min samples = 64
+02:01.000  cycles           | Rendered 1 samples in 2.21407 seconds (2.21407 seconds per sample), occupancy: 1
+02:01.000  cycles           | Adaptive sampling: automatic min samples = 64
+02:33.437  cycles           | Rendered 15 samples in 32.4386 seconds (2.16258 seconds per sample), occupancy: 1
+02:33.437  cycles           | Adaptive sampling: automatic min samples = 64
+02:33.437  cycles           | Rendering in main loop is done in 34.6642 seconds.
+02:33.437  cycles           | Full path tracing report:
+                            | 
+                            | Path tracing on: Intel Xeon Platinum 8370C CPU @ 2.80GHz (CPU) (4 threads) [CPU]
+                            |                    Hardware Ray-Tracing: Off
+                            | 
+                            | Render Scheduler Summary
+                            | 
+                            | Mode: Headless
+                            | Resolution: 960x540
+                            | 
+                            | Adaptive sampling:
+                            |   Use: True
+                            |   Step: 16
+                            |   Min Samples: 64
+                            |   Threshold: 0.050000
+                            | 
+                            | Denoiser:
+                            |   Use: False
+                            | 
+                            | Time (in seconds):
+                            |                                        Wall              Average
+                            |           Path Tracing            34.652885             2.165805
+                            |        Adaptive Filter             0.000000             0.000000
+                            |         Display Update             0.000002             0.000002
+                            | 
+                            |   Total: 34.652888
+                            | 
+                            | Rendered 16 samples in 34.664125 seconds
+                            | 
+02:33.437  cycles           | Total render time: 35.3298
+02:33.437  cycles           | Render time (without synchronization): 34.6643
+02:33.500  render           | Saved: 'C:\t\out\bench_nodes.png'
+BENCH nodes        35.39 s
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-07 09:23:57)
+
+Blender quit
