@@ -1492,7 +1492,7 @@ index 82587f15..e646a58f 100644
  KERNEL_DATA_ARRAY(float, lookup_table)
  
 diff --git a/intern/cycles/kernel/device/cpu/bvh.h b/intern/cycles/kernel/device/cpu/bvh.h
-index 0b39a165..68585542 100644
+index 0b39a165..255d448a 100644
 --- a/intern/cycles/kernel/device/cpu/bvh.h
 +++ b/intern/cycles/kernel/device/cpu/bvh.h
 @@ -22,6 +22,7 @@
@@ -1668,7 +1668,7 @@ index 0b39a165..68585542 100644
    kernel_assert(primitive_type & PRIMITIVE_GSPLAT);
  
    Intersection isect;
-@@ -376,15 +478,117 @@ ccl_device_forceinline void kernel_embree_custom_occluded_func_impl(
+@@ -376,15 +478,126 @@ ccl_device_forceinline void kernel_embree_custom_occluded_func_impl(
  #endif
  }
  
@@ -1719,20 +1719,29 @@ index 0b39a165..68585542 100644
 +  const float3 ray_P = make_float3(ray->org_x, ray->org_y, ray->org_z);
 +  const float3 ray_D = make_float3(ray->dir_x, ray->dir_y, ray->dir_z);
 +
++  /* Without hit information (ambient occlusion) any hit will do. When only the closest hit is
++   * recorded (subsurface scattering) hits behind the closest one so far are not needed: the
++   * occlusion query does not shorten the ray for the following primitives by itself. */
++  const bool any_hit = (ctx->max_hits == 0);
++  float tfar = ray->tfar;
++  if (!any_hit && !ctx->lcg_state && ctx->local_isect && ctx->local_isect->num_hits > 0) {
++    tfar = min(tfar, ctx->local_isect->hits[0].t);
++  }
++
 +  HeightfieldHit hf_hit;
 +  bool is_shell;
 +  if (!heightfield_mesh_triangle_intersect(kg,
 +                                           ray_P,
 +                                           ray_D,
 +                                           ray->tnear,
-+                                           ray->tfar,
++                                           tfar,
 +                                           object,
 +                                           patch,
 +                                           object,
 +                                           cray->self.prim,
 +                                           OBJECT_NONE,
 +                                           PRIM_NONE,
-+                                           false,
++                                           any_hit,
 +                                           /* No walls for subsurface scattering and bevel. */
 +                                           false,
 +                                           hf_hit,
@@ -1791,7 +1800,7 @@ index 0b39a165..68585542 100644
  
  ccl_device_forceinline void kernel_embree_custom_occluded_volume_func_impl(
 diff --git a/intern/cycles/kernel/device/optix/bvh.h b/intern/cycles/kernel/device/optix/bvh.h
-index a9d8faf3..8d46bad6 100644
+index a9d8faf3..d287212d 100644
 --- a/intern/cycles/kernel/device/optix/bvh.h
 +++ b/intern/cycles/kernel/device/optix/bvh.h
 @@ -16,6 +16,7 @@
@@ -1946,7 +1955,7 @@ index a9d8faf3..8d46bad6 100644
    else if (optixGetHitKind() != CUSTOM_PRIMITIVE_HIT_KIND_POINT) {
      const KernelCurveSegment segment = kernel_data_fetch(curve_segments, prim);
      optixSetPayload_1(optixGetAttribute_0()); /* Same as 'optixGetCurveParameter()' */
-@@ -388,6 +430,69 @@ extern "C" __global__ void __intersection__point()
+@@ -388,6 +430,87 @@ extern "C" __global__ void __intersection__point()
  }
  #endif
  
@@ -1961,7 +1970,25 @@ index a9d8faf3..8d46bad6 100644
 +
 +  /* Payload 4 is the visibility, except for local intersections where it is the object. */
 +  bool any_hit = false;
-+  if (!is_local) {
++  float ray_tmax = optixGetRayTmax();
++  if (is_local) {
++#ifdef __BVH_LOCAL__
++    /* Without hit information (ambient occlusion) any hit will do. When only the closest hit is
++     * recorded (subsurface scattering) hits behind the closest one so far are not needed: the
++     * any-hit program ignores the hits, so the ray is not shortened by them. */
++    const uint max_hits = optixGetPayload_5();
++    if (max_hits == 0) {
++      any_hit = true;
++    }
++    else if (get_payload_ptr_0<uint>() == nullptr) {
++      const LocalIntersection *const local_isect = get_payload_ptr_2<LocalIntersection>();
++      if (local_isect && local_isect->num_hits > 0) {
++        ray_tmax = min(ray_tmax, local_isect->hits[0].t);
++      }
++    }
++#endif
++  }
++  else {
 +    const uint visibility = optixGetPayload_4();
 +#ifdef __VISIBILITY_FLAG__
 +    if ((kernel_data_fetch(objects, object).visibility & visibility) == 0) {
@@ -1981,7 +2008,7 @@ index a9d8faf3..8d46bad6 100644
 +                                          ray_P,
 +                                          ray_D,
 +                                          optixGetRayTmin(),
-+                                          optixGetRayTmax(),
++                                          ray_tmax,
 +                                          object,
 +                                          patch,
 +                                          is_local ? object : ray->self.object,
@@ -2018,10 +2045,10 @@ index a9d8faf3..8d46bad6 100644
  ccl_device_intersect bool scene_intersect(KernelGlobals kg,
 diff --git a/intern/cycles/kernel/geom/heightfield.h b/intern/cycles/kernel/geom/heightfield.h
 new file mode 100644
-index 00000000..6f36978e
+index 00000000..63233ef5
 --- /dev/null
 +++ b/intern/cycles/kernel/geom/heightfield.h
-@@ -0,0 +1,1233 @@
+@@ -0,0 +1,1246 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -2675,10 +2702,9 @@ index 00000000..6f36978e
 +  float lambda_best[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 +  int tet_best = 0;
 +
-+  /* Side faces of the prism at seams (UV discontinuities, sharp changes of material), as bits
-+   * for the face opposite each original corner. Where the neighboring surface is lower, a ray
-+   * coming from there enters this prism below its surface: the gap between both surfaces is
-+   * closed by a wall on the side face. */
++  /* Side faces of the prism at seams (UV discontinuities, sharp edges, changes of material), as
++   * bits for the face opposite each original corner. The gap between the surfaces on both sides
++   * is closed by walls: the part of every seam side face below its own surface. */
 +  const int wall_flags = allow_walls ? ((patch.y >> 17) & 7) : 0;
 +  int wall_corner = -1;
 +  float wall_p = 0.0f;
@@ -2823,7 +2849,12 @@ index 00000000..6f36978e
 +                       (heightfield_prism_tex(prism, idx[2]) - T0) * l_b[2] +
 +                       (heightfield_prism_tex(prism, idx[3]) - T0) * l_b[3];
 +
-+    /* Wall where the ray enters the prism through a seam side face below the surface. */
++    /* Wall where the ray crosses a seam side face below the surface, in either direction. The
++     * part of the side face below the surface bounds the solid under the displaced surface of
++     * this prism: a ray entering through it comes from a lower neighboring surface (or a gap at
++     * a sharp edge), a ray leaving through it comes from inside the object. Walls on both sides
++     * of a seam make it watertight from outside and inside, where the neighboring surface is
++     * higher its own wall covers the difference. */
 +    if (wall_flags) {
 +      for (int c = 0; c < 3; c++) {
 +        if ((wall_flags & (1 << c)) == 0) {
@@ -2837,15 +2868,24 @@ index 00000000..6f36978e
 +            w_b += l_b[i];
 +          }
 +        }
-+        if (!(w_b > 0.0f)) {
-+          continue; /* Not entering through this face. */
++        if (w_b == 0.0f) {
++          continue; /* Parallel to the face. */
 +        }
 +        const float t_face = -w_a / w_b;
-+        /* The face must be where the clipped segment starts, ahead of the ray start. */
-+        if (!(t_face >= tmin && t_face <= t1 && w_a + w_b * t0 <= 4.0f * eps &&
-+              t_face < t_best))
-+        {
++        if (!(t_face >= tmin && t_face < t_best)) {
 +          continue;
++        }
++        if (w_b > 0.0f) {
++          /* Entering: the face must be where the clipped segment starts. */
++          if (!(t_face <= t1 && w_a + w_b * t0 <= 4.0f * eps)) {
++            continue;
++          }
++        }
++        else {
++          /* Leaving: the face must be where the clipped segment ends. */
++          if (!(t_face >= t0 && w_a + w_b * t1 <= 4.0f * eps)) {
++            continue;
++          }
 +        }
 +        const float3 S = S_O + S_D * t_face;
 +        const float H = heightfield_height(kg, hf, S.x, S.y);
@@ -3381,10 +3421,10 @@ index 0979d028..09a507ab 100644
    device_vector<float> lookup_table;
  
 diff --git a/intern/cycles/scene/geometry.cpp b/intern/cycles/scene/geometry.cpp
-index 5f5a06ad..bd73d82e 100644
+index 5f5a06ad..c6b5f39c 100644
 --- a/intern/cycles/scene/geometry.cpp
 +++ b/intern/cycles/scene/geometry.cpp
-@@ -27,9 +27,16 @@
+@@ -27,9 +27,17 @@
  #  include "kernel/osl/globals.h"
  #endif
  
@@ -3397,11 +3437,12 @@ index 5f5a06ad..bd73d82e 100644
 +#include <algorithm>
 +#include <array>
 +#include <atomic>
++#include <cstdlib>
 +#include <unordered_map>
  
  CCL_NAMESPACE_BEGIN
  
-@@ -193,6 +200,29 @@ bool Geometry::has_true_displacement() const
+@@ -193,6 +201,29 @@ bool Geometry::has_true_displacement() const
    return false;
  }
  
@@ -3431,7 +3472,7 @@ index 5f5a06ad..bd73d82e 100644
  bool Geometry::has_motion_blur() const
  {
    if (!use_motion_blur) {
-@@ -447,6 +477,763 @@ void GeometryManager::geom_calc_offset(Scene *scene, BVHLayout bvh_layout)
+@@ -447,6 +478,769 @@ void GeometryManager::geom_calc_offset(Scene *scene, BVHLayout bvh_layout)
    }
  }
  
@@ -3981,12 +4022,11 @@ index 5f5a06ad..bd73d82e 100644
 +        const uint a = uint(edges[first].first >> 32);
 +        const uint b = uint(edges[first].first & 0xFFFFFFFFu);
 +        const ShaderHeightfield &hf = shaders[i0]->heightfield;
-+        /* UV seams are cuts with different texture positions at both ends of the edge. Where
-+         * only one end differs (the end of a cut, or a vertex where many UV islands meet like
-+         * the pole of a UV sphere) the gap narrows to a point, walls of many thin triangles
-+         * there would only shadow each other. */
-+        seam = (!same_position(corner_st(i0, a), corner_st(i1, a), hf) &&
-+                !same_position(corner_st(i0, b), corner_st(i1, b), hf)) ||
++        /* UV seams: different texture positions at either end of the edge. Where only one end
++         * differs (the end of a cut, or a vertex where many UV islands meet like the pole of a
++         * UV sphere) the gap narrows to a point, but it is still a gap. */
++        seam = !same_position(corner_st(i0, a), corner_st(i1, a), hf) ||
++               !same_position(corner_st(i0, b), corner_st(i1, b), hf) ||
 +               !same_direction(corner_dir(i0, a), corner_dir(i1, a)) ||
 +               !same_direction(corner_dir(i0, b), corner_dir(i1, b));
 +      }
@@ -4118,6 +4158,13 @@ index 5f5a06ad..bd73d82e 100644
 +    /* Patches of every triangle, a grid of about HEIGHTFIELD_PATCH_TEXELS texels. Triangles are
 +     * processed in blocks in parallel, the patches of a block are in order of its triangles. */
 +    float patch_texels = HEIGHTFIELD_PATCH_TEXELS;
++    /* Override for tuning the patch size. */
++    if (const char *env = getenv("CYCLES_HEIGHTFIELD_PATCH_TEXELS")) {
++      const float value = float(atof(env));
++      if (value >= 2.0f) {
++        patch_texels = value;
++      }
++    }
 +    const size_t block_size = 256;
 +    const size_t num_blocks = divide_up(num_triangles, block_size);
 +    vector<vector<int4>> block_patches(num_blocks);
@@ -4195,7 +4242,7 @@ index 5f5a06ad..bd73d82e 100644
  void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Progress &progress)
  {
    if (!need_update() && !need_flags_update) {
-@@ -511,6 +1298,13 @@ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Pro
+@@ -511,6 +1305,13 @@ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Pro
          }
        }
  
@@ -4209,7 +4256,7 @@ index 5f5a06ad..bd73d82e 100644
        if (shader->need_update_displacement) {
          /* tag displacement related sockets as modified */
          if (geom->is_mesh()) {
-@@ -995,6 +1789,7 @@ void GeometryManager::device_update(Device *device,
+@@ -995,6 +1796,7 @@ void GeometryManager::device_update(Device *device,
    const BVHLayout bvh_layout = BVHParams::best_bvh_layout(
        scene->params.bvh_layout, device->get_bvh_layout_mask(dscene->data.kernel_features));
    geom_calc_offset(scene, bvh_layout);
@@ -4217,7 +4264,7 @@ index 5f5a06ad..bd73d82e 100644
    if (true_displacement_used || curve_need_update_shadow_transparency) {
      const scoped_callback_timer timer([scene](double time) {
        if (scene->update_stats) {
-@@ -1154,6 +1949,7 @@ void GeometryManager::device_update(Device *device,
+@@ -1154,6 +1956,7 @@ void GeometryManager::device_update(Device *device,
      shader->need_update_uvs = false;
      shader->need_update_attribute = false;
      shader->need_update_displacement = false;
@@ -4225,7 +4272,7 @@ index 5f5a06ad..bd73d82e 100644
      shader->need_update_shadow_transparency = false;
      shader->shadow_transparency_needs_realloc = false;
    }
-@@ -1291,6 +2087,9 @@ void GeometryManager::device_free(Device *device, DeviceScene *dscene, bool forc
+@@ -1291,6 +2094,9 @@ void GeometryManager::device_free(Device *device, DeviceScene *dscene, bool forc
    dscene->attributes_normal.free_if_need_realloc(force_free);
    dscene->attributes_quaternion.free_if_need_realloc(force_free);
    dscene->attributes_spherical_harmonics_rest.free_if_need_realloc(force_free);

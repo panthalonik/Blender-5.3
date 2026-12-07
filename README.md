@@ -41,6 +41,11 @@ by Angle) i na szwach UV:
   i szwach zamyka pionowa ścianka. Tekstura ścianki jest „zawinięta” z powierzchni, a jej
   wysokość daje ściance rzeźbę w cieniowaniu.
 
+Ścianki (Smooth i Walls) są szczelne z obu stron: zatrzymują promień, który przechodzi przez
+szew poniżej powierzchni w dowolnym kierunku, więc nie ma prześwitów ani pod kątem, ani od
+środka obiektu. Ściankę dostaje każdy szew UV, także koniec cięcia, gdzie szczelina zwęża się do
+punktu (od buildu 10).
+
 Brzegi otwartych siatek (np. krawędź płaszczyzny) nie dostają ścianek w żadnym trybie.
 
 Uwagi:
