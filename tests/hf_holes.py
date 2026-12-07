@@ -11,6 +11,7 @@ rock-like height texture. For every object and Edges mode it renders:
   A heightfield seen from outside never shows back faces, red pixels are holes through which the
   inside of the object is visible,
 - close_*: a close-up of an edge and a corner, diagnostic shader,
+- graze_*: the rock surface at a grazing angle from nearby, diagnostic shader,
 - inside_*: an equirectangular camera inside the object with transparent film. A closed object
   covers every direction, transparent pixels are holes.
 
@@ -215,7 +216,7 @@ def render(sc, name, kind):
     if kind == "inside":
         hole = a < 0.98
         msg = "holes %.4f%% of directions" % (100.0 * hole.mean())
-    elif kind == "diag":
+    elif kind in ("diag", "close", "graze"):
         cover = a > 0.5
         red = cover & (px[..., 0] > 0.5) & (px[..., 1] < 0.5 * px[..., 0])
         msg = "object %d px, back faces %d px (%.3f%%)" % (
@@ -233,7 +234,9 @@ def main():
         center = (0, 0, 0) if obj == "cube" else (0, -4.1138, 0)
         scale = 0.93 if obj == "cube" else 0.32
         for mode in modes:
-            for kind in ("beauty", "diag", "close", "inside"):
+            kinds = ("beauty", "diag", "close", "graze", "inside") if obj == "rock" else (
+                "beauty", "diag", "close", "inside")
+            for kind in kinds:
                 diag = kind != "beauty"
                 sc = scene(diag)
                 img = height_image()
@@ -247,6 +250,10 @@ def main():
                     cam = camera(sc, (7.3589, -6.9258, 4.9583), rot=(1.1093, 0.0, 0.8149))
                     if obj == "rock":
                         camera(sc, (4.2, -9.6, 3.0), target=center, lens=50)
+                elif kind == "graze":
+                    c = Vector(center)
+                    camera(sc, tuple(c + Vector((1.25, -1.45, 0.75))),
+                           target=tuple(c + Vector((-0.2, -0.6, 0.35))), lens=40)
                 elif kind == "close":
                     c = Vector(center)
                     camera(sc, tuple(c + Vector((2.6, -2.2, 2.0))), target=tuple(c + Vector((0.6, -0.6, 0.5))),

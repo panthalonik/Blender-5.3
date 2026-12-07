@@ -1,10 +1,14 @@
 """Render time of heightfield materials mixed with other shaders (CPU, final render).
 
-Run: blender -b --factory-startup -P hf_perf_mix.py -- OUTDIR [variants]
+Run: blender -b --factory-startup -P hf_perf_mix.py -- OUTDIR [variants] [patch sizes]
 
 A blocky rock with a heightfield material (like hf_holes.py) is rendered with the shader parts of
 a snow overlay mixed in by the normal Z, one at a time, each with and without the heightfield.
-The difference between both columns is the cost of the heightfield for that shader part."""
+The difference between both columns is the cost of the heightfield for that shader part.
+
+Times are of a second render with persistent data, without scene synchronization and BVH build.
+With patch sizes (texels, e.g. 16,32,64) the heightfield column is repeated for each of them
+(CYCLES_HEIGHTFIELD_PATCH_TEXELS, builds that support it)."""
 import bpy, math, os, sys, time
 import numpy as np
 
@@ -15,6 +19,7 @@ argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 out = os.path.abspath(argv[0] if argv else "out")
 variants = argv[1].split(",") if len(argv) > 1 and argv[1] else [
     "plain", "mixz", "mixz_sss", "mixz_ao", "mixz_ao_global", "mixz_bump", "snow"]
+patch_sizes = argv[2].split(",") if len(argv) > 2 and argv[2] else [""]
 os.makedirs(out, exist_ok=True)
 H.out = out
 
@@ -91,22 +96,39 @@ def material(variant, img, use_hf):
 
 
 lines = []
+
+
+def render_time(variant, use_hf):
+    sc = H.scene(False)
+    sc.cycles.samples = 16
+    sc.render.resolution_x, sc.render.resolution_y = 480, 270
+    sc.render.use_persistent_data = True
+    img = H.height_image()
+    H.make_rock(material(variant, img, use_hf), (0, 0, 0))
+    H.camera(sc, (3.2, -3.6, 2.2), target=(0, 0, 0.1), lens=50)
+    patch = os.environ.get("CYCLES_HEIGHTFIELD_PATCH_TEXELS", "")
+    sc.render.filepath = os.path.join(out, "%s_%s%s.png" % (
+        variant, "hf" if use_hf else "flat", patch))
+    t = time.time()
+    bpy.ops.render.render(write_still=True)  # scene sync, BVH, image loading
+    t_first = time.time() - t
+    t = time.time()
+    bpy.ops.render.render(write_still=True)
+    return t_first, time.time() - t
+
+
 for variant in variants:
-    times = []
-    for use_hf in (False, True):
-        sc = H.scene(False)
-        sc.cycles.samples = 16
-        sc.render.resolution_x, sc.render.resolution_y = 480, 270
-        img = H.height_image()
-        H.make_rock(material(variant, img, use_hf), (0, 0, 0))
-        H.camera(sc, (3.2, -3.6, 2.2), target=(0, 0, 0.1), lens=50)
-        sc.render.filepath = os.path.join(out, "%s_%s.png" % (variant, "hf" if use_hf else "flat"))
-        bpy.ops.render.render(write_still=True)  # warm up: scene sync, BVH, image loading
-        t = time.time()
-        bpy.ops.render.render(write_still=True)
-        times.append(time.time() - t)
-    line = "PERF %-16s flat %6.2fs  heightfield %6.2fs  ratio %5.2f" % (
-        variant, times[0], times[1], times[1] / max(times[0], 1e-6))
+    os.environ.pop("CYCLES_HEIGHTFIELD_PATCH_TEXELS", None)
+    first_flat, flat = render_time(variant, False)
+    cols = ["flat %6.2fs" % flat]
+    for patch in patch_sizes:
+        if patch:
+            os.environ["CYCLES_HEIGHTFIELD_PATCH_TEXELS"] = patch
+        else:
+            os.environ.pop("CYCLES_HEIGHTFIELD_PATCH_TEXELS", None)
+        first, hf = render_time(variant, True)
+        cols.append("hf%s %6.2fs (first %5.2fs, x%.1f)" % (patch, hf, first, hf / max(flat, 1e-6)))
+    line = "PERF %-16s " % variant + "  ".join(cols)
     print(line, flush=True)
     lines.append(line)
 
