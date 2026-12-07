@@ -1,0 +1,7 @@
+PERF plain            flat   1.03s  heightfield   8.22s  ratio  7.96
+PERF mixz             flat   0.93s  heightfield   8.49s  ratio  9.10
+PERF mixz_sss         flat   1.50s  heightfield  12.85s  ratio  8.56
+PERF mixz_ao          flat   1.28s  heightfield  18.59s  ratio 14.52
+PERF mixz_ao_global   flat   1.29s  heightfield  22.35s  ratio 17.38
+PERF mixz_bump        flat   1.02s  heightfield   8.71s  ratio  8.54
+PERF snow             flat   1.93s  heightfield  20.87s  ratio 10.83

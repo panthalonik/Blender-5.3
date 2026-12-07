@@ -1,0 +1,47 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_perf_mix.py:24: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:02.703  render           | Saved: 'C:\t\out\plain_flat.png'
+00:03.735  render           | Saved: 'C:\t\out\plain_flat.png'
+00:13.032  render           | Saved: 'C:\t\out\plain_hf.png'
+00:21.250  render           | Saved: 'C:\t\out\plain_hf.png'
+PERF plain            flat   1.03s  heightfield   8.22s  ratio  7.96
+00:22.266  render           | Saved: 'C:\t\out\mixz_flat.png'
+00:23.203  render           | Saved: 'C:\t\out\mixz_flat.png'
+00:31.735  render           | Saved: 'C:\t\out\mixz_hf.png'
+00:40.219  render           | Saved: 'C:\t\out\mixz_hf.png'
+PERF mixz             flat   0.93s  heightfield   8.49s  ratio  9.10
+00:41.797  render           | Saved: 'C:\t\out\mixz_sss_flat.png'
+00:43.282  render           | Saved: 'C:\t\out\mixz_sss_flat.png'
+00:56.250  render           | Saved: 'C:\t\out\mixz_sss_hf.png'
+01:09.094  render           | Saved: 'C:\t\out\mixz_sss_hf.png'
+PERF mixz_sss         flat   1.50s  heightfield  12.85s  ratio  8.56
+01:10.469  render           | Saved: 'C:\t\out\mixz_ao_flat.png'
+01:11.750  render           | Saved: 'C:\t\out\mixz_ao_flat.png'
+01:30.422  render           | Saved: 'C:\t\out\mixz_ao_hf.png'
+01:49.016  render           | Saved: 'C:\t\out\mixz_ao_hf.png'
+PERF mixz_ao          flat   1.28s  heightfield  18.59s  ratio 14.52
+01:50.391  render           | Saved: 'C:\t\out\mixz_ao_global_flat.png'
+01:51.672  render           | Saved: 'C:\t\out\mixz_ao_global_flat.png'
+02:13.532  render           | Saved: 'C:\t\out\mixz_ao_global_hf.png'
+02:35.891  render           | Saved: 'C:\t\out\mixz_ao_global_hf.png'
+PERF mixz_ao_global   flat   1.29s  heightfield  22.35s  ratio 17.38
+02:37.016  render           | Saved: 'C:\t\out\mixz_bump_flat.png'
+02:38.032  render           | Saved: 'C:\t\out\mixz_bump_flat.png'
+02:48.360  render           | Saved: 'C:\t\out\mixz_bump_hf.png'
+02:57.078  render           | Saved: 'C:\t\out\mixz_bump_hf.png'
+PERF mixz_bump        flat   1.02s  heightfield   8.71s  ratio  8.54
+02:59.125  render           | Saved: 'C:\t\out\snow_flat.png'
+03:01.047  render           | Saved: 'C:\t\out\snow_flat.png'
+03:22.219  render           | Saved: 'C:\t\out\snow_hf.png'
+03:43.110  render           | Saved: 'C:\t\out\snow_hf.png'
+PERF snow             flat   1.93s  heightfield  20.87s  ratio 10.83
+PERF plain            flat   1.03s  heightfield   8.22s  ratio  7.96
+PERF mixz             flat   0.93s  heightfield   8.49s  ratio  9.10
+PERF mixz_sss         flat   1.50s  heightfield  12.85s  ratio  8.56
+PERF mixz_ao          flat   1.28s  heightfield  18.59s  ratio 14.52
+PERF mixz_ao_global   flat   1.29s  heightfield  22.35s  ratio 17.38
+PERF mixz_bump        flat   1.02s  heightfield   8.71s  ratio  8.54
+PERF snow             flat   1.93s  heightfield  20.87s  ratio 10.83
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-07 19:09:43)
+
+Blender quit
