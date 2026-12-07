@@ -1,0 +1,77 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_holes.py:67: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:07.234  render           | Saved: 'C:\t\out\beauty_cube_open.png'
+STAT beauty_cube_open                5.9s 
+00:08.015  render           | Saved: 'C:\t\out\diag_cube_open.png'
+STAT diag_cube_open                  0.7s object 50250 px, back faces 4452 px (8.860%)
+00:09.562  render           | Saved: 'C:\t\out\close_cube_open.png'
+STAT close_cube_open                 1.4s 
+00:11.703  render           | Saved: 'C:\t\out\inside_cube_open.png'
+STAT inside_cube_open                2.0s holes 1.6802% of directions
+00:32.937  render           | Saved: 'C:\t\out\beauty_cube_smooth.png'
+STAT beauty_cube_smooth             21.1s 
+00:34.969  render           | Saved: 'C:\t\out\diag_cube_smooth.png'
+STAT diag_cube_smooth                1.9s object 50753 px, back faces 410 px (0.808%)
+00:40.953  render           | Saved: 'C:\t\out\close_cube_smooth.png'
+STAT close_cube_smooth               5.9s 
+00:49.906  render           | Saved: 'C:\t\out\inside_cube_smooth.png'
+STAT inside_cube_smooth              8.8s holes 0.0004% of directions
+00:54.844  render           | Saved: 'C:\t\out\beauty_cube_walls.png'
+STAT beauty_cube_walls               4.8s 
+00:55.578  render           | Saved: 'C:\t\out\diag_cube_walls.png'
+STAT diag_cube_walls                 0.6s object 50420 px, back faces 0 px (0.000%)
+00:57.000  render           | Saved: 'C:\t\out\close_cube_walls.png'
+STAT close_cube_walls                1.3s 
+00:59.031  render           | Saved: 'C:\t\out\inside_cube_walls.png'
+STAT inside_cube_walls               1.9s holes 1.6802% of directions
+01:09.812  render           | Saved: 'C:\t\out\beauty_rock_open.png'
+STAT beauty_rock_open               10.6s 
+01:11.187  render           | Saved: 'C:\t\out\diag_rock_open.png'
+STAT diag_rock_open                  1.2s object 48476 px, back faces 969 px (1.999%)
+01:13.390  render           | Saved: 'C:\t\out\close_rock_open.png'
+STAT close_rock_open                 2.1s 
+01:17.875  render           | Saved: 'C:\t\out\inside_rock_open.png'
+STAT inside_rock_open                4.3s holes 1.1559% of directions
+01:30.969  render           | Saved: 'C:\t\out\beauty_rock_smooth.png'
+STAT beauty_rock_smooth             13.0s 
+01:32.562  render           | Saved: 'C:\t\out\diag_rock_smooth.png'
+STAT diag_rock_smooth                1.5s object 48691 px, back faces 126 px (0.259%)
+01:35.140  render           | Saved: 'C:\t\out\close_rock_smooth.png'
+STAT close_rock_smooth               2.5s 
+01:40.047  render           | Saved: 'C:\t\out\inside_rock_smooth.png'
+STAT inside_rock_smooth              4.8s holes 0.2955% of directions
+01:51.250  render           | Saved: 'C:\t\out\beauty_rock_walls.png'
+STAT beauty_rock_walls              11.1s 
+01:52.672  render           | Saved: 'C:\t\out\diag_rock_walls.png'
+STAT diag_rock_walls                 1.3s object 48477 px, back faces 13 px (0.027%)
+01:54.984  render           | Saved: 'C:\t\out\close_rock_walls.png'
+STAT close_rock_walls                2.2s 
+01:59.765  render           | Saved: 'C:\t\out\inside_rock_walls.png'
+STAT inside_rock_walls               4.6s holes 0.8611% of directions
+STAT beauty_cube_open                5.9s 
+STAT diag_cube_open                  0.7s object 50250 px, back faces 4452 px (8.860%)
+STAT close_cube_open                 1.4s 
+STAT inside_cube_open                2.0s holes 1.6802% of directions
+STAT beauty_cube_smooth             21.1s 
+STAT diag_cube_smooth                1.9s object 50753 px, back faces 410 px (0.808%)
+STAT close_cube_smooth               5.9s 
+STAT inside_cube_smooth              8.8s holes 0.0004% of directions
+STAT beauty_cube_walls               4.8s 
+STAT diag_cube_walls                 0.6s object 50420 px, back faces 0 px (0.000%)
+STAT close_cube_walls                1.3s 
+STAT inside_cube_walls               1.9s holes 1.6802% of directions
+STAT beauty_rock_open               10.6s 
+STAT diag_rock_open                  1.2s object 48476 px, back faces 969 px (1.999%)
+STAT close_rock_open                 2.1s 
+STAT inside_rock_open                4.3s holes 1.1559% of directions
+STAT beauty_rock_smooth             13.0s 
+STAT diag_rock_smooth                1.5s object 48691 px, back faces 126 px (0.259%)
+STAT close_rock_smooth               2.5s 
+STAT inside_rock_smooth              4.8s holes 0.2955% of directions
+STAT beauty_rock_walls              11.1s 
+STAT diag_rock_walls                 1.3s object 48477 px, back faces 13 px (0.027%)
+STAT close_rock_walls                2.2s 
+STAT inside_rock_walls               4.6s holes 0.8611% of directions
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-07 19:09:43)
+
+Blender quit

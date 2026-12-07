@@ -1,0 +1,24 @@
+STAT beauty_cube_open                5.9s 
+STAT diag_cube_open                  0.7s object 50250 px, back faces 4452 px (8.860%)
+STAT close_cube_open                 1.4s 
+STAT inside_cube_open                2.0s holes 1.6802% of directions
+STAT beauty_cube_smooth             21.1s 
+STAT diag_cube_smooth                1.9s object 50753 px, back faces 410 px (0.808%)
+STAT close_cube_smooth               5.9s 
+STAT inside_cube_smooth              8.8s holes 0.0004% of directions
+STAT beauty_cube_walls               4.8s 
+STAT diag_cube_walls                 0.6s object 50420 px, back faces 0 px (0.000%)
+STAT close_cube_walls                1.3s 
+STAT inside_cube_walls               1.9s holes 1.6802% of directions
+STAT beauty_rock_open               10.6s 
+STAT diag_rock_open                  1.2s object 48476 px, back faces 969 px (1.999%)
+STAT close_rock_open                 2.1s 
+STAT inside_rock_open                4.3s holes 1.1559% of directions
+STAT beauty_rock_smooth             13.0s 
+STAT diag_rock_smooth                1.5s object 48691 px, back faces 126 px (0.259%)
+STAT close_rock_smooth               2.5s 
+STAT inside_rock_smooth              4.8s holes 0.2955% of directions
+STAT beauty_rock_walls              11.1s 
+STAT diag_rock_walls                 1.3s object 48477 px, back faces 13 px (0.027%)
+STAT close_rock_walls                2.2s 
+STAT inside_rock_walls               4.6s holes 0.8611% of directions
