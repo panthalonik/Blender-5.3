@@ -7,8 +7,12 @@ a snow overlay mixed in by the normal Z, one at a time, each with and without th
 The difference between both columns is the cost of the heightfield for that shader part.
 
 Times are of a second render with persistent data, without scene synchronization and BVH build.
-With patch sizes (texels, e.g. 16,32,64) the heightfield column is repeated for each of them
-(CYCLES_HEIGHTFIELD_PATCH_TEXELS, builds that support it)."""
+With patch settings the heightfield column is repeated for each of them, e.g. "t32f0,f0.5,f1":
+t<texels> sets CYCLES_HEIGHTFIELD_PATCH_TEXELS and f<factor> CYCLES_HEIGHTFIELD_PATCH_HEIGHT_FACTOR
+(builds that support them), a plain number is t<number>.
+
+The variant "plane" is a large flat plane of two triangles with a plain material instead of the
+rock, many texture repeats per triangle."""
 import bpy, math, os, sys, time
 import numpy as np
 
@@ -109,9 +113,15 @@ def render_time(variant, use_hf):
     sc.render.resolution_x, sc.render.resolution_y = 480, 270
     sc.render.use_persistent_data = True
     img = H.height_image(int(os.environ.get("HF_TEST_TEXTURE_SIZE", "1024")))
-    H.make_rock(material(variant, img, use_hf), (0, 0, 0))
-    H.camera(sc, (3.2, -3.6, 2.2), target=(0, 0, 0.1), lens=50)
-    patch = os.environ.get("CYCLES_HEIGHTFIELD_PATCH_TEXELS", "")
+    if variant == "plane":
+        bpy.ops.mesh.primitive_plane_add(size=4.0)
+        ob = bpy.context.object
+        ob.data.materials.append(material("plain", img, use_hf))
+        H.camera(sc, (2.2, -2.6, 1.3), target=(0, 0, 0), lens=35)
+    else:
+        H.make_rock(material(variant, img, use_hf), (0, 0, 0))
+        H.camera(sc, (3.2, -3.6, 2.2), target=(0, 0, 0.1), lens=50)
+    patch = os.environ.get("HF_PATCH_LABEL", "")
     sc.render.filepath = os.path.join(out, "%s_%s%s.png" % (
         variant, "hf" if use_hf else "flat", patch))
     t = time.time()
@@ -122,15 +132,26 @@ def render_time(variant, use_hf):
     return t_first, time.time() - t
 
 
+ENV_KEYS = ("CYCLES_HEIGHTFIELD_PATCH_TEXELS", "CYCLES_HEIGHTFIELD_PATCH_HEIGHT_FACTOR")
+
+
+def set_patch_env(setting):
+    for key in ENV_KEYS:
+        os.environ.pop(key, None)
+    os.environ["HF_PATCH_LABEL"] = setting
+    if setting and setting[0].isdigit():
+        setting = "t" + setting
+    for token in setting.replace("f", " f").replace("t", " t").split():
+        key = ENV_KEYS[0] if token[0] == "t" else ENV_KEYS[1]
+        os.environ[key] = token[1:]
+
+
 for variant in variants:
-    os.environ.pop("CYCLES_HEIGHTFIELD_PATCH_TEXELS", None)
+    set_patch_env("")
     first_flat, flat = render_time(variant, False)
     cols = ["flat %6.2fs" % flat]
     for patch in patch_sizes:
-        if patch:
-            os.environ["CYCLES_HEIGHTFIELD_PATCH_TEXELS"] = patch
-        else:
-            os.environ.pop("CYCLES_HEIGHTFIELD_PATCH_TEXELS", None)
+        set_patch_env(patch)
         first, hf = render_time(variant, True)
         cols.append("hf%s %6.2fs (first %5.2fs, x%.1f)" % (patch, hf, first, hf / max(flat, 1e-6)))
     line = "PERF %-16s " % variant + "  ".join(cols)
