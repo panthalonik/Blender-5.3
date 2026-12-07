@@ -120,7 +120,36 @@ print("VERSION", bpy.app.version_string, bpy.app.build_hash)
 for case in cases:
     sc, objs, mats = build(case)
     print("CASE", case, "has heightfield props:", hasattr(mats[0].cycles, "use_heightfield"))
-    if case == "persistent":
+    if case in ("persistent_tag", "persistent_node"):
+        # Isolate why updates are lost with persistent data: tag the materials explicitly, or
+        # also change a node in their tree.
+        sc.render.use_persistent_data = True
+        for m in mats[1:]:
+            m.cycles.use_heightfield = False
+        render(sc, case + "_1_only_red")
+        for m in mats[1:]:
+            m.cycles.use_heightfield = True
+            if case == "persistent_tag":
+                m.update_tag()
+            else:
+                m.node_tree.nodes["Displacement"].inputs["Scale"].default_value = 0.41
+        render(sc, case + "_2_all")
+    elif case == "persistent_scale":
+        # All heightfields on from the start, then a change of the scale.
+        sc.render.use_persistent_data = True
+        render(sc, case + "_1")
+        for m in mats:
+            m.cycles.heightfield_scale = 0.8
+        render(sc, case + "_2_scale08")
+    elif case == "sequential":
+        # Two renders without persistent data, heightfields enabled in between.
+        for m in mats[1:]:
+            m.cycles.use_heightfield = False
+        render(sc, case + "_1_only_red")
+        for m in mats[1:]:
+            m.cycles.use_heightfield = True
+        render(sc, case + "_2_all")
+    elif case == "persistent":
         sc.render.use_persistent_data = True
         for m in mats[1:]:
             m.cycles.use_heightfield = False

@@ -15,6 +15,9 @@ on:
       args:
         description: "Extra arguments for the script"
         default: ""
+      blender_args:
+        description: "Extra arguments for Blender, before the script"
+        default: ""
 
 permissions:
   contents: write
@@ -42,8 +45,9 @@ jobs:
       - name: Run test
         run: |
           New-Item -ItemType Directory -Force C:\t\out | Out-Null
-          $args = @("-b", "--factory-startup", "--python-exit-code", "1",
-                    "-P", "tests/${{ inputs.script }}", "--", "C:\t\out")
+          $args = @("-b", "--factory-startup", "--python-exit-code", "1")
+          if ("${{ inputs.blender_args }}") { $args += "${{ inputs.blender_args }}".Split(" ") }
+          $args += @("-P", "tests/${{ inputs.script }}", "--", "C:\t\out")
           if ("${{ inputs.args }}") { $args += "${{ inputs.args }}" }
           & $env:BLENDER @args 2>&1 | Tee-Object -FilePath C:\t\out\log.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
