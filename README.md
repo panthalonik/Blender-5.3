@@ -28,19 +28,20 @@ wysokość, albo co przeszkadza. Dla innych węzłów (np. tekstury proceduralne
 przycisk **Bake Height Image** wypieka wysokość do obrazu i przełącza **Source** na
 *Image*; wtedy obraz i mapping ustawia się w panelu.
 
-**Direction** (kierunek przesunięcia na ostrych krawędziach, Shade Flat lub ostre krawędzie
-przy Smooth by Angle):
+**Edges** – co się dzieje na ostrych krawędziach (Shade Flat lub ostre krawędzie przy Smooth
+by Angle) i na szwach UV:
 
-- *Smooth* (domyślnie) – kierunek jest uśredniany między ścianami, powierzchnia na krawędzi
-  pozostaje ciągła, a narożniki się zaokrąglają. Na bardzo prostych siatkach (sześcian z 8
-  wierzchołkami) faktura przy krawędziach jest lekko ukośna; z fazowanymi krawędziami lub
-  gęstszą siatką efekt ogranicza się do samej krawędzi.
-- *Shading Normal* – każda ściana jest przesuwana wzdłuż własnej normalnej (jak dotąd),
-  a szczeliny na krawędziach są zamykane pionowymi ściankami.
+- *Open* (domyślnie) – każda ściana jest przesuwana wzdłuż własnej normalnej, szczeliny na
+  ostrych krawędziach i szwach UV zostają otwarte (jak w buildach do 7).
+- *Smooth* – kierunek jest uśredniany między ścianami, powierzchnia na krawędzi pozostaje
+  ciągła, a narożniki się zaokrąglają; szwy UV zamykają ścianki. Na bardzo prostych siatkach
+  (sześcian z 8 wierzchołkami) faktura przy krawędziach jest lekko ukośna; z fazowanymi
+  krawędziami lub gęstszą siatką efekt ogranicza się do samej krawędzi.
+- *Walls* – każda ściana jest przesuwana wzdłuż własnej normalnej, a szczeliny na krawędziach
+  i szwach zamyka pionowa ścianka. Tekstura ścianki jest „zawinięta” z powierzchni, a jej
+  wysokość daje ściance rzeźbę w cieniowaniu.
 
-Na szwach UV (gdzie sąsiednie ściany mają różne miejsca tekstury) różnicę wysokości zamyka
-pionowa ścianka z teksturą „zawiniętą” z powierzchni, więc obiekt jest zamknięty jak bryła.
-Brzegi otwartych siatek (np. krawędź płaszczyzny) zostają bez ścianek.
+Brzegi otwartych siatek (np. krawędź płaszczyzny) nie dostają ścianek w żadnym trybie.
 
 Uwagi:
 

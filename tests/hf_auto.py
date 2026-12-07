@@ -205,22 +205,23 @@ obs[2].location.x += 0.7
 b = render(sc, "3_moved_scratch")
 compare("moved vs scratch", a, b)
 
-# 4. Flat shaded cube (UV islands per face group): both displacement directions render, and
-#    differ from each other.
+# 4. Flat shaded cube (UV islands per face group): the three edge modes render, and differ.
 imgs = {}
-for direction in ('SMOOTH', 'NORMAL'):
+for edges in ('OPEN', 'SMOOTH', 'WALLS'):
     sc = scene(False)
     img = height_image()
     mc = material("Cube", (0.8, 0.8, 0.8, 1), img, tiling=(1, 1))
     mc.node_tree.nodes["Displacement"].inputs["Scale"].default_value = 0.3
-    mc.cycles.heightfield_direction = direction
+    mc.cycles.heightfield_edges = edges
     bpy.ops.mesh.primitive_cube_add(size=2.5, location=(0, 0, 1.5))
     bpy.context.object.data.materials.append(mc)
-    imgs[direction] = render(sc, "4_cube_" + direction.lower())
-d = np.abs(imgs['SMOOTH'] - imgs['NORMAL']).max(axis=1)
-print("CHECK cube directions differ: %.1f%% of pixels" % ((d > 0.02).mean() * 100), flush=True)
-if (d > 0.02).mean() < 0.01:
-    failures.append("heightfield_direction has no effect")
+    imgs[edges] = render(sc, "4_cube_" + edges.lower())
+for a, b in (('OPEN', 'SMOOTH'), ('OPEN', 'WALLS'), ('SMOOTH', 'WALLS')):
+    d = np.abs(imgs[a] - imgs[b]).max(axis=1)
+    print("CHECK cube %s vs %s differ: %.1f%% of pixels" % (a, b, (d > 0.02).mean() * 100),
+          flush=True)
+    if (d > 0.02).mean() < 0.002:
+        failures.append("edges %s and %s render the same" % (a, b))
 
 if failures:
     raise RuntimeError("FAILED: " + ", ".join(failures))

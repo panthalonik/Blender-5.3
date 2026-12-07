@@ -1,5 +1,5 @@
 diff --git a/intern/cycles/app/cycles_xml.cpp b/intern/cycles/app/cycles_xml.cpp
-index b50d7fd5..04b6b717 100644
+index b50d7fd5..8920be32 100644
 --- a/intern/cycles/app/cycles_xml.cpp
 +++ b/intern/cycles/app/cycles_xml.cpp
 @@ -16,6 +16,7 @@
@@ -19,7 +19,7 @@ index b50d7fd5..04b6b717 100644
  #include "app/cycles_xml.h"
  
  CCL_NAMESPACE_BEGIN
-@@ -349,6 +352,106 @@ static void xml_read_shader_graph(XMLReadState &state, Shader *shader, const xml
+@@ -349,6 +352,108 @@ static void xml_read_shader_graph(XMLReadState &state, Shader *shader, const xml
      }
    }
  
@@ -69,9 +69,11 @@ index b50d7fd5..04b6b717 100644
 +    }
 +    xml_read_float(&hf.filter_radius, graph_node, "heightfield_filter");
 +    xml_read_int(&hf.max_resolution, graph_node, "heightfield_resolution");
-+    string direction;
-+    if (xml_read_string(&direction, graph_node, "heightfield_direction")) {
-+      hf.smooth_direction = (direction != "normal");
++    string edges;
++    if (xml_read_string(&edges, graph_node, "heightfield_edges")) {
++      hf.edges = (edges == "smooth") ? ShaderHeightfield::EDGES_SMOOTH :
++                 (edges == "walls")  ? ShaderHeightfield::EDGES_WALLS :
++                                       ShaderHeightfield::EDGES_OPEN;
 +    }
 +
 +    unique_ptr<OIIO::ImageInput> in = filepath.empty() ? nullptr :
@@ -672,7 +674,7 @@ index 40237380..5d528e1e 100644
  
  
 diff --git a/intern/cycles/blender/addon/properties.py b/intern/cycles/blender/addon/properties.py
-index 1d140a11..100e21e2 100644
+index 1d140a11..ebd992b5 100644
 --- a/intern/cycles/blender/addon/properties.py
 +++ b/intern/cycles/blender/addon/properties.py
 @@ -10,6 +10,7 @@ from bpy.props import (
@@ -695,7 +697,7 @@ index 1d140a11..100e21e2 100644
  def update_world(self, context):
      # Force a depsgraph update, because add-on properties don't.
      # (at least not from the UI, see #138071)
-@@ -1253,6 +1259,119 @@ class CyclesMaterialSettings(bpy.types.PropertyGroup):
+@@ -1253,6 +1259,122 @@ class CyclesMaterialSettings(bpy.types.PropertyGroup):
          min=0.001, max=1000.0, soft_min=0.1, soft_max=10.0, precision=4
      )
  
@@ -768,19 +770,22 @@ index 1d140a11..100e21e2 100644
 +        default='2048',
 +        update=update_heightfield,
 +    )
-+    heightfield_direction: EnumProperty(
-+        name="Direction",
-+        description="Direction of the displacement at sharp edges (flat shading, sharp edges of "
-+                    "split normals)",
++    heightfield_edges: EnumProperty(
++        name="Edges",
++        description="Displacement at sharp edges (flat shading, sharp edges of split normals) "
++                    "and UV seams",
 +        items=(
++            ('OPEN', "Open",
++             "Displace every face along its own normal, gaps at sharp edges and UV seams stay "
++             "open", 0),
 +            ('SMOOTH', "Smooth",
-+             "Average the directions of the faces at sharp edges, the displaced surface stays "
-+             "closed and edges are rounded", 0),
-+            ('NORMAL', "Shading Normal",
-+             "Displace every face along its own normal, gaps at sharp edges are closed with walls",
-+             1),
++             "Average the direction between faces at sharp edges, which rounds them, and close "
++             "UV seams with walls", 1),
++            ('WALLS', "Walls",
++             "Displace every face along its own normal and close sharp edges and UV seams with "
++             "walls", 2),
 +        ),
-+        default='SMOOTH',
++        default='OPEN',
 +        update=update_heightfield,
 +    )
 +    heightfield_uv_map: StringProperty(
@@ -816,7 +821,7 @@ index 1d140a11..100e21e2 100644
      def register(cls):
          bpy.types.Material.cycles = PointerProperty(
 diff --git a/intern/cycles/blender/addon/ui.py b/intern/cycles/blender/addon/ui.py
-index fac30423..9323adb0 100644
+index fac30423..745d8bac 100644
 --- a/intern/cycles/blender/addon/ui.py
 +++ b/intern/cycles/blender/addon/ui.py
 @@ -2079,6 +2079,126 @@ class CYCLES_MATERIAL_PT_settings_surface(CyclesButtonsPanel, Panel):
@@ -917,7 +922,7 @@ index fac30423..9323adb0 100644
 +                    col.label(text="Using the image below instead", icon='INFO')
 +            elif image:
 +                row.label(text=image.name, icon='IMAGE_DATA')
-+            col.prop(cmat, "heightfield_direction")
++            col.prop(cmat, "heightfield_edges")
 +            col.prop(cmat, "heightfield_filter")
 +            col.prop(cmat, "heightfield_resolution")
 +            if problem:
@@ -927,7 +932,7 @@ index fac30423..9323adb0 100644
 +        col.template_ID(cmat, "heightfield_image", open="image.open")
 +        col.prop(cmat, "heightfield_scale")
 +        col.prop(cmat, "heightfield_midlevel")
-+        col.prop(cmat, "heightfield_direction")
++        col.prop(cmat, "heightfield_edges")
 +        col.prop(cmat, "heightfield_filter")
 +        col.prop(cmat, "heightfield_resolution")
 +        col.separator()
@@ -955,7 +960,7 @@ index fac30423..9323adb0 100644
      CYCLES_RENDER_PT_bake_influence,
      CYCLES_RENDER_PT_bake_selected_to_active,
 diff --git a/intern/cycles/blender/shader.cpp b/intern/cycles/blender/shader.cpp
-index eb35726b..16dd1315 100644
+index eb35726b..11ddf764 100644
 --- a/intern/cycles/blender/shader.cpp
 +++ b/intern/cycles/blender/shader.cpp
 @@ -2,6 +2,7 @@
@@ -988,7 +993,7 @@ index eb35726b..16dd1315 100644
  #include "DNA_light_types.h"
  #include "DNA_material_types.h"
  #include "DNA_world_types.h"
-@@ -84,6 +90,177 @@ static int validate_enum_value(const int value, const int num_values, const int
+@@ -84,6 +90,176 @@ static int validate_enum_value(const int value, const int num_values, const int
    return value;
  }
  
@@ -1135,8 +1140,7 @@ index eb35726b..16dd1315 100644
 +      heightfield_source_apply(src, hf);
 +      hf.filter_radius = get_float(cmat, "heightfield_filter");
 +      hf.max_resolution = max(get_enum(cmat, "heightfield_resolution"), 0);
-+      /* 0: averaged between faces at sharp edges, 1: shading normal. */
-+      hf.smooth_direction = get_enum(cmat, "heightfield_direction") == 0;
++      hf.edges = clamp(get_enum(cmat, "heightfield_edges"), 0, 2);
 +      LOG_INFO << "Heightfield of " << shader->name << ": image " << BKE_id_name(b_image->id)
 +               << " " << hf.width << "x" << hf.height << ", " << src.ops.size()
 +               << " value operations, scale " << hf.scale << ", midlevel " << hf.midlevel
@@ -1166,7 +1170,7 @@ index eb35726b..16dd1315 100644
  static DisplacementMethod get_displacement_method(blender::Material &b_mat)
  {
    const int value = b_mat.displacement_method;
-@@ -921,6 +1098,9 @@ static ShaderNode *add_node(Scene *scene,
+@@ -921,6 +1097,9 @@ static ShaderNode *add_node(Scene *scene,
      get_tex_mapping(image, &b_texture_mapping);
  
      if (b_image) {
@@ -1176,7 +1180,7 @@ index eb35726b..16dd1315 100644
        const blender::eImageSource b_image_source = blender::eImageSource(b_image->source);
        blender::PointerRNA image_rna_ptr = RNA_id_pointer_create(&b_image->id);
        image->set_colorspace(ustring(b_image->colorspace_settings.name));
-@@ -1747,6 +1927,7 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
+@@ -1747,6 +1926,7 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
  
        /* create nodes */
        if (b_mat.nodetree) {
@@ -1184,7 +1188,7 @@ index eb35726b..16dd1315 100644
          add_nodes(scene, *b_engine, *b_data, *b_scene, b_depsgraph, graph.get(), *b_mat.nodetree);
        }
        else {
-@@ -1769,6 +1950,7 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
+@@ -1769,6 +1949,7 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
        shader->set_volume_interpolation_method(get_volume_interpolation(cmat));
        shader->set_volume_step_rate(get_float(cmat, "volume_step_rate"));
        shader->set_displacement_method(get_displacement_method(b_mat));
@@ -2014,10 +2018,10 @@ index a9d8faf3..8d46bad6 100644
  ccl_device_intersect bool scene_intersect(KernelGlobals kg,
 diff --git a/intern/cycles/kernel/geom/heightfield.h b/intern/cycles/kernel/geom/heightfield.h
 new file mode 100644
-index 00000000..ed0be860
+index 00000000..6f36978e
 --- /dev/null
 +++ b/intern/cycles/kernel/geom/heightfield.h
-@@ -0,0 +1,1213 @@
+@@ -0,0 +1,1233 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -3124,47 +3128,67 @@ index 00000000..ed0be860
 +  }
 +
 +  if (wall_corner >= 0) {
-+    /* Texture on the wall: as if the surface was folded down over the edge, attributes are
-+     * looked up inside the triangle at the distance of the point below the surface at the
-+     * edge. This continues the texture onto the wall instead of stretching the edge. */
-+    {
-+      float3 V[3];
-+      for (int i = 0; i < 3; i++) {
-+        V[prism.corner[i]] = prism.P[i] - (prism.P[i + 3] - prism.P[i]) * (prism.lo /
-+                                                                           (prism.hi - prism.lo));
-+      }
-+      const int c1 = (wall_corner + 1) % 3;
-+      const int c2 = (wall_corner + 2) % 3;
-+      const float edge_len = len(V[c2] - V[c1]);
-+      const float altitude = len(cross(V[c2] - V[c1], V[wall_corner] - V[c1])) /
-+                             max(edge_len, 1e-20f);
-+      const float depth = max(h - (prism.lo + e * (prism.hi - prism.lo)), 0.0f);
-+      const float w_in = clamp(depth / max(altitude, 1e-20f), 0.0f, 0.999f);
-+      float w_tex[3];
-+      w_tex[wall_corner] = w_in;
-+      w_tex[c1] = w_corner[c1] * (1.0f - w_in);
-+      w_tex[c2] = w_corner[c2] * (1.0f - w_in);
-+      sd->u = w_tex[1];
-+      sd->v = w_tex[2];
-+    }
-+
-+    /* Flat wall: the normal of the side face, across the edge and the offset direction. */
-+    const float h_wall = prism.lo + e * (prism.hi - prism.lo);
-+    float3 Q[3], Nv[3];
++    /* Base triangle, offset directions and texture positions per original corner. */
++    float3 V[3], Nv[3];
++    float2 st_corner[3];
 +    const float inv_thickness = 1.0f / (prism.hi - prism.lo);
 +    for (int i = 0; i < 3; i++) {
 +      const int c = prism.corner[i];
 +      Nv[c] = (prism.P[i + 3] - prism.P[i]) * inv_thickness;
-+      Q[c] = prism.P[i] + Nv[c] * (h_wall - prism.lo);
++      V[c] = prism.P[i] - Nv[c] * prism.lo;
++      st_corner[c] = prism.st[i];
 +    }
++    const int c0 = wall_corner;
 +    const int c1 = (wall_corner + 1) % 3;
 +    const int c2 = (wall_corner + 2) % 3;
-+    const float3 up = w_corner[c1] * Nv[c1] + w_corner[c2] * Nv[c2];
-+    const float3 Ng = safe_normalize(cross(Q[c2] - Q[c1], up));
-+    if (!is_zero(Ng)) {
-+      sd->Ng = Ng;
-+      sd->N = Ng;
++    const float h_wall = prism.lo + e * (prism.hi - prism.lo);
++
++    /* Texture on the wall: as if the surface was folded down over the edge, attributes are
++     * looked up inside the triangle at the distance of the point below the surface at the
++     * edge. This continues the texture onto the wall instead of stretching the edge. */
++    const float3 edge = V[c2] - V[c1];
++    const float edge_len = max(len(edge), 1e-20f);
++    const float altitude = max(len(cross(edge, V[c0] - V[c1])) / edge_len, 1e-20f);
++    const float depth = max(h - h_wall, 0.0f);
++    const float w_in = clamp(depth / altitude, 0.0f, 0.999f);
++    float w_tex[3];
++    w_tex[c0] = w_in;
++    w_tex[c1] = w_corner[c1] * (1.0f - w_in);
++    w_tex[c2] = w_corner[c2] * (1.0f - w_in);
++    sd->u = w_tex[1];
++    sd->v = w_tex[2];
++
++    /* Flat wall: the side face across the edge and the offset direction, facing out of the
++     * triangle. */
++    const float3 Q1 = V[c1] + Nv[c1] * h_wall;
++    const float3 Q2 = V[c2] + Nv[c2] * h_wall;
++    const float3 up = safe_normalize(w_corner[c1] * Nv[c1] + w_corner[c2] * Nv[c2]);
++    const float3 E = safe_normalize(Q2 - Q1);
++    float3 Nw = safe_normalize(cross(Q2 - Q1, up));
++    if (dot(Nw, V[c0] - V[c1]) > 0.0f) {
++      Nw = -Nw;
 +    }
++    if (!is_zero(Nw)) {
++      sd->Ng = Nw;
++      sd->N = Nw;
++
++      /* Relief: the height of the folded surface, as a bump on the wall. Along the edge the
++       * texture moves like on the edge, along the depth (down the wall) it moves inward. */
++      const float2 st_edge = w_corner[c1] * st_corner[c1] + w_corner[c2] * st_corner[c2];
++      const float2 st_wall = st_edge + w_in * (st_corner[c0] - st_edge);
++      float3 Ng_wall, N_wall;
++      heightfield_eval(kg, hf, st_wall.x, st_wall.y, &Ng_wall, &N_wall);
++      const float2 grad = make_float2(-N_wall.x, -N_wall.y);
++      const float2 dst_edge = (st_corner[c2] - st_corner[c1]) / edge_len;
++      const float2 dst_depth = (st_corner[c0] - st_edge) / altitude;
++      const float slope_edge = dot(grad, dst_edge);
++      const float slope_depth = dot(grad, dst_depth);
++      const float3 N_bump = safe_normalize(Nw - slope_edge * E + slope_depth * up);
++      if (!is_zero(N_bump)) {
++        sd->N = N_bump;
++      }
++    }
++
 +    if (!(sd->object_flag & SD_OBJECT_TRANSFORM_APPLIED)) {
 +      const Transform tfm = object_get_transform(kg, sd);
 +      P = transform_point(&tfm, P);
@@ -3357,7 +3381,7 @@ index 0979d028..09a507ab 100644
    device_vector<float> lookup_table;
  
 diff --git a/intern/cycles/scene/geometry.cpp b/intern/cycles/scene/geometry.cpp
-index 5f5a06ad..924df55f 100644
+index 5f5a06ad..bd73d82e 100644
 --- a/intern/cycles/scene/geometry.cpp
 +++ b/intern/cycles/scene/geometry.cpp
 @@ -27,9 +27,16 @@
@@ -3407,7 +3431,7 @@ index 5f5a06ad..924df55f 100644
  bool Geometry::has_motion_blur() const
  {
    if (!use_motion_blur) {
-@@ -447,6 +477,759 @@ void GeometryManager::geom_calc_offset(Scene *scene, BVHLayout bvh_layout)
+@@ -447,6 +477,763 @@ void GeometryManager::geom_calc_offset(Scene *scene, BVHLayout bvh_layout)
    }
  }
  
@@ -3755,15 +3779,16 @@ index 5f5a06ad..924df55f 100644
 +/* Offset directions of the corners of all triangles of a heightfield mesh, and the seams.
 + *
 + * The directions are the vertex normals for smooth shading. At sharp edges (flat shading, split
-+ * normals) they are averaged between the faces with ShaderHeightfield::smooth_direction, else
-+ * they are the shading normals. The index of the first vertex at the position of a corner is
++ * normals) they are averaged between the faces with ShaderHeightfield::EDGES_SMOOTH, else they
++ * are the shading normals. The index of the first vertex at the position of a corner is
 + * stored in w, it orders the corners of a prism so that neighboring shells split their shared
 + * side face the same way.
 + *
 + * A seam is a triangle edge shared with another triangle whose shell does not continue there:
 + * a different texture position (UV seam), a different offset direction (sharp edge), another
 + * shader, or more than two triangles at the edge. The kernel closes the gaps at seams with
-+ * walls. Bit c of the seams of a triangle is its edge opposite corner c. */
++ * walls, unless the edges of the shader are open. Bit c of the seams of a triangle is its edge
++ * opposite corner c. */
 +static void heightfield_directions_and_seams(const Mesh *mesh,
 +                                             const vector<const Shader *> &shaders,
 +                                             const float2 *mesh_st,
@@ -3819,11 +3844,11 @@ index 5f5a06ad..924df55f 100644
 +    }
 +  }
 +
-+  /* Smooth directions for flat shading and split normals with smooth_direction: face normals
++  /* Smooth directions for flat shading and split normals with EDGES_SMOOTH: face normals
 +   * weighted by the corner angles, averaged over all faces at the position. */
 +  bool need_smooth = false;
 +  for (size_t i = 0; i < num_triangles; i++) {
-+    if (shaders[i] && shaders[i]->heightfield.smooth_direction) {
++    if (shaders[i] && shaders[i]->heightfield.edges == ShaderHeightfield::EDGES_SMOOTH) {
 +      need_smooth = true;
 +      break;
 +    }
@@ -3854,7 +3879,8 @@ index 5f5a06ad..924df55f 100644
 +    const Mesh::Triangle tri = mesh->get_triangle(i);
 +    const float3 Ng = tri.compute_normal(verts);
 +    const bool smooth = i < tri_smooth.size() && tri_smooth[i] && (vN || cN);
-+    const bool use_smooth_dir = shaders[i] && shaders[i]->heightfield.smooth_direction;
++    const bool use_smooth_dir = shaders[i] &&
++                                shaders[i]->heightfield.edges == ShaderHeightfield::EDGES_SMOOTH;
 +    for (int k = 0; k < 3; k++) {
 +      const int w = weld[tri.v[k]];
 +      float3 N = Ng;
@@ -3968,7 +3994,9 @@ index 5f5a06ad..924df55f 100644
 +    if (seam) {
 +      for (size_t k = first; k < last; k++) {
 +        const uint32_t e = edges[k].second;
-+        if (shaders[e / 3]) {
++        /* No walls with open edges. */
++        if (shaders[e / 3] && shaders[e / 3]->heightfield.edges != ShaderHeightfield::EDGES_OPEN)
++        {
 +          seams[e / 3] |= uint8_t(1 << (e % 3));
 +        }
 +      }
@@ -4167,7 +4195,7 @@ index 5f5a06ad..924df55f 100644
  void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Progress &progress)
  {
    if (!need_update() && !need_flags_update) {
-@@ -511,6 +1294,13 @@ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Pro
+@@ -511,6 +1298,13 @@ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Pro
          }
        }
  
@@ -4181,7 +4209,7 @@ index 5f5a06ad..924df55f 100644
        if (shader->need_update_displacement) {
          /* tag displacement related sockets as modified */
          if (geom->is_mesh()) {
-@@ -995,6 +1785,7 @@ void GeometryManager::device_update(Device *device,
+@@ -995,6 +1789,7 @@ void GeometryManager::device_update(Device *device,
    const BVHLayout bvh_layout = BVHParams::best_bvh_layout(
        scene->params.bvh_layout, device->get_bvh_layout_mask(dscene->data.kernel_features));
    geom_calc_offset(scene, bvh_layout);
@@ -4189,7 +4217,7 @@ index 5f5a06ad..924df55f 100644
    if (true_displacement_used || curve_need_update_shadow_transparency) {
      const scoped_callback_timer timer([scene](double time) {
        if (scene->update_stats) {
-@@ -1154,6 +1945,7 @@ void GeometryManager::device_update(Device *device,
+@@ -1154,6 +1949,7 @@ void GeometryManager::device_update(Device *device,
      shader->need_update_uvs = false;
      shader->need_update_attribute = false;
      shader->need_update_displacement = false;
@@ -4197,7 +4225,7 @@ index 5f5a06ad..924df55f 100644
      shader->need_update_shadow_transparency = false;
      shader->shadow_transparency_needs_realloc = false;
    }
-@@ -1291,6 +2083,9 @@ void GeometryManager::device_free(Device *device, DeviceScene *dscene, bool forc
+@@ -1291,6 +2087,9 @@ void GeometryManager::device_free(Device *device, DeviceScene *dscene, bool forc
    dscene->attributes_normal.free_if_need_realloc(force_free);
    dscene->attributes_quaternion.free_if_need_realloc(force_free);
    dscene->attributes_spherical_harmonics_rest.free_if_need_realloc(force_free);
@@ -4823,7 +4851,7 @@ index 399000d2..2f8be371 100644
      if (geom->is_mesh()) {
        Mesh *mesh = static_cast<Mesh *>(geom);
 diff --git a/intern/cycles/scene/shader.cpp b/intern/cycles/scene/shader.cpp
-index 0a51f9d2..5d946eb7 100644
+index 0a51f9d2..61a2a722 100644
 --- a/intern/cycles/scene/shader.cpp
 +++ b/intern/cycles/scene/shader.cpp
 @@ -23,6 +23,7 @@
@@ -4866,7 +4894,7 @@ index 0a51f9d2..5d946eb7 100644
 +                           uv_transform[5]};
 +  h = util_murmur_hash3(params, sizeof(params), h);
 +  h = util_murmur_hash3(uv_map.c_str(), uv_map.length(), h);
-+  h = util_murmur_hash3(&smooth_direction, sizeof(smooth_direction), h);
++  h = util_murmur_hash3(&edges, sizeof(edges), h);
 +  return (uint64_t(h) << 1) | 1;
 +}
 +
@@ -5226,7 +5254,7 @@ index 0a51f9d2..5d946eb7 100644
  
  void ShaderManager::add_default(Scene *scene)
 diff --git a/intern/cycles/scene/shader.h b/intern/cycles/scene/shader.h
-index 6c13f3ba..97d31448 100644
+index 6c13f3ba..f6a7a16f 100644
 --- a/intern/cycles/scene/shader.h
 +++ b/intern/cycles/scene/shader.h
 @@ -24,6 +24,7 @@
@@ -5237,7 +5265,7 @@ index 6c13f3ba..97d31448 100644
  
  CCL_NAMESPACE_BEGIN
  
-@@ -68,6 +69,46 @@ enum DisplacementMethod {
+@@ -68,6 +69,54 @@ enum DisplacementMethod {
   * volume and displacement, that the shader manager will compile and execute
   * separately. */
  
@@ -5263,10 +5291,18 @@ index 6c13f3ba..97d31448 100644
 +  float uv_transform[6] = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
 +  /* Name of the UV map, default UV map when empty. */
 +  ustring uv_map;
-+  /* Displace along directions averaged between faces at sharp edges (flat shading, split
-+   * normals), which rounds them; otherwise along the shading normal, with walls closing the
-+   * gaps at sharp edges. */
-+  bool smooth_direction = true;
++  /* Sharp edges (flat shading, split normals) and UV seams, see
++   * heightfield_directions_and_seams() in scene/geometry.cpp. */
++  enum Edges {
++    /* Displace along the shading normal, gaps at sharp edges and seams stay open. */
++    EDGES_OPEN = 0,
++    /* Displace along directions averaged between faces at sharp edges, which rounds them, and
++     * close seams with walls. */
++    EDGES_SMOOTH = 1,
++    /* Displace along the shading normal and close sharp edges and seams with walls. */
++    EDGES_WALLS = 2,
++  };
++  int edges = EDGES_OPEN;
 +
 +  /* Displacement range of the texture, computed by Shader::set_heightfield(). */
 +  float lo = 0.0f;
@@ -5284,7 +5320,7 @@ index 6c13f3ba..97d31448 100644
  class Shader : public Node {
   public:
    NODE_DECLARE
-@@ -88,6 +129,19 @@ class Shader : public Node {
+@@ -88,6 +137,19 @@ class Shader : public Node {
    /* displacement */
    NODE_SOCKET_API(DisplacementMethod, displacement_method)
  
@@ -5304,7 +5340,7 @@ index 6c13f3ba..97d31448 100644
    float prev_volume_step_rate;
    bool prev_has_surface_shadow_transparency;
  
-@@ -279,6 +333,7 @@ class ShaderManager {
+@@ -279,6 +341,7 @@ class ShaderManager {
                                        Progress &progress) = 0;
  
    void device_update_common(Device *device, DeviceScene *dscene, Scene *scene, Progress &progress);
