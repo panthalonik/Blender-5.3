@@ -28,11 +28,10 @@ os.makedirs(out, exist_ok=True)
 stats = []
 
 
-def height_image():
+def height_image(n=1024):
     """Tileable rock-like height texture: fractal noise with ridges and terraces."""
-    path = os.path.join(out, "rock_height.exr")
+    path = os.path.join(out, "rock_height%s.exr" % ("" if n == 1024 else str(n)))
     if not os.path.exists(path):
-        n = 1024
         rng = np.random.default_rng(7)
         fy = np.fft.fftfreq(n)[:, None]
         fx = np.fft.fftfreq(n)[None, :]

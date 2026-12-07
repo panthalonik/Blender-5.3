@@ -1,6 +1,6 @@
 """Render time of heightfield materials mixed with other shaders (CPU, final render).
 
-Run: blender -b --factory-startup -P hf_perf_mix.py -- OUTDIR [variants] [patch sizes]
+Run: blender -b --factory-startup -P hf_perf_mix.py -- OUTDIR [variants] [patch sizes] [texture size]
 
 A blocky rock with a heightfield material (like hf_holes.py) is rendered with the shader parts of
 a snow overlay mixed in by the normal Z, one at a time, each with and without the heightfield.
@@ -16,10 +16,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hf_holes as H  # noqa: E402  (only its helpers, guarded by __main__ there)
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+if len(argv) == 2 and ";" in argv[1]:
+    # The test workflow passes a single argument: "variants;patch sizes;texture size".
+    argv = argv[:1] + argv[1].split(";")
 out = os.path.abspath(argv[0] if argv else "out")
 variants = argv[1].split(",") if len(argv) > 1 and argv[1] else [
     "plain", "mixz", "mixz_sss", "mixz_ao", "mixz_ao_global", "mixz_bump", "snow"]
 patch_sizes = argv[2].split(",") if len(argv) > 2 and argv[2] else [""]
+if len(argv) > 3 and argv[3]:
+    os.environ["HF_TEST_TEXTURE_SIZE"] = argv[3]
 os.makedirs(out, exist_ok=True)
 H.out = out
 
@@ -103,7 +108,7 @@ def render_time(variant, use_hf):
     sc.cycles.samples = 16
     sc.render.resolution_x, sc.render.resolution_y = 480, 270
     sc.render.use_persistent_data = True
-    img = H.height_image()
+    img = H.height_image(int(os.environ.get("HF_TEST_TEXTURE_SIZE", "1024")))
     H.make_rock(material(variant, img, use_hf), (0, 0, 0))
     H.camera(sc, (3.2, -3.6, 2.2), target=(0, 0, 0.1), lens=50)
     patch = os.environ.get("CYCLES_HEIGHTFIELD_PATCH_TEXELS", "")
