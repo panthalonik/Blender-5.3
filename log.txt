@@ -1,0 +1,16 @@
+VERSION 5.3.0
+D:\a\Blender-5.3\Blender-5.3\tests\hf_bench.py:47: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:11.734  render           | Saved: 'C:\t\out\bench_off.png'
+BENCH off          7.67 s
+00:32.484  render           | Saved: 'C:\t\out\bench_image.png'
+BENCH image        20.69 s
+00:52.719  render           | Saved: 'C:\t\out\bench_nodes.png'
+BENCH nodes        20.18 s
+01:12.938  render           | Saved: 'C:\t\out\bench_image.png'
+BENCH image        20.18 s
+01:33.141  render           | Saved: 'C:\t\out\bench_nodes.png'
+BENCH nodes        20.13 s
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-07 16:47:03)
+
+Blender quit
