@@ -1,0 +1,1 @@
+PERF plane            flat   1.08s  hf32   7.47s (first  7.65s, x6.9)  hf64   6.22s (first  6.76s, x5.8)  hf128   5.74s (first  6.36s, x5.3)  hf256   5.57s (first  6.14s, x5.2)  hf512   5.39s (first  5.97s, x5.0)  hf1024   5.20s (first  5.79s, x4.8)

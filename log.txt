@@ -1,0 +1,21 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_perf_mix.py:38: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:04.937  render           | Saved: 'C:\t\out\plane_flat.png'
+00:06.016  render           | Saved: 'C:\t\out\plane_flat.png'
+00:13.750  render           | Saved: 'C:\t\out\plane_hf32.png'
+00:21.219  render           | Saved: 'C:\t\out\plane_hf32.png'
+00:28.047  render           | Saved: 'C:\t\out\plane_hf64.png'
+00:34.250  render           | Saved: 'C:\t\out\plane_hf64.png'
+00:40.672  render           | Saved: 'C:\t\out\plane_hf128.png'
+00:46.406  render           | Saved: 'C:\t\out\plane_hf128.png'
+00:52.609  render           | Saved: 'C:\t\out\plane_hf256.png'
+00:58.172  render           | Saved: 'C:\t\out\plane_hf256.png'
+01:04.187  render           | Saved: 'C:\t\out\plane_hf512.png'
+01:09.594  render           | Saved: 'C:\t\out\plane_hf512.png'
+01:15.437  render           | Saved: 'C:\t\out\plane_hf1024.png'
+01:20.641  render           | Saved: 'C:\t\out\plane_hf1024.png'
+PERF plane            flat   1.08s  hf32   7.47s (first  7.65s, x6.9)  hf64   6.22s (first  6.76s, x5.8)  hf128   5.74s (first  6.36s, x5.3)  hf256   5.57s (first  6.14s, x5.2)  hf512   5.39s (first  5.97s, x5.0)  hf1024   5.20s (first  5.79s, x4.8)
+PERF plane            flat   1.08s  hf32   7.47s (first  7.65s, x6.9)  hf64   6.22s (first  6.76s, x5.8)  hf128   5.74s (first  6.36s, x5.3)  hf256   5.57s (first  6.14s, x5.2)  hf512   5.39s (first  5.97s, x5.0)  hf1024   5.20s (first  5.79s, x4.8)
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-07 22:39:08)
+
+Blender quit
