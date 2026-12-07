@@ -1,0 +1,61 @@
+name: Test a Windows build
+
+# Runs a test script from tests/ with a published build (CPU rendering only, the runners
+# have no GPU) and pushes the output images to the branch test-results/<run number>.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Release tag of the build to test"
+        default: "build-5"
+      script:
+        description: "Script in tests/"
+        default: "hf_multi.py"
+      args:
+        description: "Extra arguments for the script"
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.release }}" --repo ${{ github.repository }} --pattern "*.zip" --dir C:\t
+          $zip = Get-ChildItem C:\t\*.zip | Select-Object -First 1
+          7z x $zip.FullName -oC:\t\x -y | Out-Null
+          $exe = Get-ChildItem C:\t\x -Recurse -Filter blender.exe | Select-Object -First 1
+          "BLENDER=$($exe.FullName)" >> $env:GITHUB_ENV
+
+      - name: Run test
+        run: |
+          New-Item -ItemType Directory -Force C:\t\out | Out-Null
+          $args = @("-b", "--factory-startup", "--python-exit-code", "1",
+                    "-P", "tests/${{ inputs.script }}", "--", "C:\t\out")
+          if ("${{ inputs.args }}") { $args += "${{ inputs.args }}" }
+          & $env:BLENDER @args 2>&1 | Tee-Object -FilePath C:\t\out\log.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Push results
+        if: always()
+        run: |
+          $branch = "test-results/${{ github.run_number }}"
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git switch --orphan $branch
+          Copy-Item C:\t\out\* . -Exclude *.exr
+          git add *.png *.txt
+          git commit -m "Test results of run ${{ github.run_number }} (${{ inputs.release }}, ${{ inputs.script }})"
+          git push origin $branch
