@@ -11,20 +11,27 @@ liczona bezpośrednio w trakcie śledzenia promieni, więc:
 
 ## Jak tego używać
 
-1. Materiał z podłączonym węzłem **Displacement** (Height ← Image Texture, opcjonalnie
-   przez Mapping).
-2. *Material Properties → Ray-Traced Heightfield* → **Set Up from Displacement Nodes**.
-   Przycisk sam ustawia obraz, Scale, Midlevel, mapę UV i tiling z węzła Mapping
-   (i włącza heightfield). Można też ustawić wszystko ręcznie.
+1. Materiał z podłączonym do wyjścia węzłem **Displacement** (Height ← Image Texture,
+   zwykle przez Mapping ← Texture Coordinate UV), czyli typowy setup PBR.
+2. *Material Properties → Ray-Traced Heightfield* → zaznacz pole w nagłówku panelu.
 3. Render w Cycles na **OptiX** (GPU) albo CPU.
+
+Nic więcej nie trzeba ustawiać: obraz, Scale, Midlevel, mapa UV i Mapping (Location,
+Rotation, Scale, typ Point/Texture/Vector, także kilka Mappingów po kolei) są czytane
+z węzłów materiału przy każdej synchronizacji. Zmiana tilingu, obrazu albo Scale
+w węzłach od razu zmienia kształt, także w podglądzie renderu.
+
+Między obrazem a Displacement mogą być: Math, Map Range, Clamp, Invert, Gamma,
+Bright/Contrast, RGB to BW, Separate Color (RGB), Color Ramp, RGB Curves, Float Curve,
+reroute'y, wyciszone węzły i grupy węzłów. Panel pokazuje, z którego obrazu jest brana
+wysokość, albo co przeszkadza. Dla innych węzłów (np. tekstury proceduralne, Mix)
+przycisk **Bake Height Image** wypieka wysokość do obrazu i przełącza **Source** na
+*Image*; wtedy obraz i mapping ustawia się w panelu.
 
 Uwagi:
 
 - Displacement jest w przestrzeni obiektu (jak węzeł Displacement w trybie Object).
 - Gniazdo Displacement materiału jest wtedy ignorowane (heightfield je zastępuje).
-- Wysokość to jasność piksela obrazu. Jeśli między obrazem a Displacement są węzły
-  (ColorRamp, Math, Map Range, Mix, Invert…), przycisk „wypieka” wynik do nowego obrazu
-  `<materiał> Heightfield` (spakowany w .blend). Po zmianie tych węzłów kliknij przycisk ponownie.
 - **Filter Radius** rozmywa mapę wysokości (w pikselach): wygładza szum i ostre krawędzie.
 - **Level of Detail** (domyślnie 2048) zmniejsza mapę wysokości przed renderem, jak w Octane:
   niżej = szybciej i mniej pamięci. „Original” używa pełnej rozdzielczości.
@@ -57,6 +64,7 @@ referencyjna kończy się pół teksela wcześniej).
 |---|---|
 | `patches/*.patch` | zmiany w kodzie Blendera, nakładane po kolei na tag `v5.3.0` |
 | `.github/workflows/build-windows.yml` | build Windows x64 z jądrami CUDA `sm_86` i OptiX (RTX 30xx) |
+| `.github/workflows/test-windows.yml`, `tests/` | testy gotowego buildu na Windows (render na CPU, wyniki w gałęziach `test-results/N`) |
 
 Źródła Blendera nie są trzymane w tym repozytorium: CI pobiera oficjalny tag
 `v5.3.0` z `github.com/blender/blender`, biblioteki z `projects.blender.org`

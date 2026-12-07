@@ -1,8 +1,16 @@
 diff --git a/intern/cycles/app/cycles_xml.cpp b/intern/cycles/app/cycles_xml.cpp
-index b50d7fd5..aac6e26a 100644
+index b50d7fd5..2548d087 100644
 --- a/intern/cycles/app/cycles_xml.cpp
 +++ b/intern/cycles/app/cycles_xml.cpp
-@@ -27,6 +27,8 @@
+@@ -16,6 +16,7 @@
+ #include "scene/object.h"
+ #include "scene/osl.h"
+ #include "scene/scene.h"
++#include "scene/heightfield_graph.h"
+ #include "scene/shader.h"
+ #include "scene/shader_graph.h"
+ #include "scene/shader_nodes.h"
+@@ -27,6 +28,8 @@
  #include "util/transform.h"
  #include "util/xml.h"
  
@@ -11,52 +19,94 @@ index b50d7fd5..aac6e26a 100644
  #include "app/cycles_xml.h"
  
  CCL_NAMESPACE_BEGIN
-@@ -349,6 +351,60 @@ static void xml_read_shader_graph(XMLReadState &state, Shader *shader, const xml
+@@ -349,6 +352,102 @@ static void xml_read_shader_graph(XMLReadState &state, Shader *shader, const xml
      }
    }
  
 +  /* Ray-traced heightfield displacement, e.g.
 +   *   heightfield="height.exr" heightfield_scale="0.05" heightfield_midlevel="0.5"
-+   *   heightfield_tiling="4 4" heightfield_offset="0 0" */
++   *   heightfield_tiling="4 4" heightfield_offset="0 0"
++   * or heightfield="auto" to read it from the Displacement output of the graph. */
 +  string heightfield_file;
 +  if (xml_read_string(&heightfield_file, graph_node, "heightfield")) {
 +    ShaderHeightfield hf;
 +    hf.use = true;
-+    xml_read_float(&hf.scale, graph_node, "heightfield_scale");
-+    xml_read_float(&hf.midlevel, graph_node, "heightfield_midlevel");
++    HeightfieldSource src;
++    string filepath;
++    bool convert_srgb = false;
++    const bool from_graph = (heightfield_file == "auto");
++    if (from_graph) {
++      string error;
++      if (heightfield_from_graph(state.scene, graph.get(), src, error)) {
++        filepath = src.image_node->get_filename().string();
++        convert_srgb = (src.image_node->get_colorspace() != u_colorspace_data &&
++                        src.image_node->get_colorspace() != u_colorspace_scene_linear);
++        heightfield_source_apply(src, hf);
++      }
++      else {
++        LOG_ERROR << "Heightfield of " << shader->name << " not read from the graph: " << error;
++      }
++    }
++    else {
++      filepath = path_join(state.base, heightfield_file);
++      const float3 gray = make_float3(
++          state.scene->shader_manager->linear_rgb_to_gray(make_float3(1.0f, 0.0f, 0.0f)),
++          state.scene->shader_manager->linear_rgb_to_gray(make_float3(0.0f, 1.0f, 0.0f)),
++          state.scene->shader_manager->linear_rgb_to_gray(make_float3(0.0f, 0.0f, 1.0f)));
++      src.ops.push_back([gray](HeightfieldValue &x) { x.value = dot(x.color, gray); });
++      xml_read_float(&hf.scale, graph_node, "heightfield_scale");
++      xml_read_float(&hf.midlevel, graph_node, "heightfield_midlevel");
++      vector<float> values;
++      if (xml_read_float_array(values, graph_node, "heightfield_tiling") && values.size() == 2) {
++        hf.uv_transform[0] = values[0];
++        hf.uv_transform[4] = values[1];
++      }
++      values.clear();
++      if (xml_read_float_array(values, graph_node, "heightfield_offset") && values.size() == 2) {
++        hf.uv_transform[2] = values[0];
++        hf.uv_transform[5] = values[1];
++      }
++    }
 +    xml_read_float(&hf.filter_radius, graph_node, "heightfield_filter");
 +    xml_read_int(&hf.max_resolution, graph_node, "heightfield_resolution");
-+    vector<float> values;
-+    if (xml_read_float_array(values, graph_node, "heightfield_tiling") && values.size() == 2) {
-+      hf.uv_transform[0] = values[0];
-+      hf.uv_transform[4] = values[1];
-+    }
-+    if (xml_read_float_array(values, graph_node, "heightfield_offset") && values.size() == 2) {
-+      hf.uv_transform[2] = values[0];
-+      hf.uv_transform[5] = values[1];
-+    }
 +
-+    const string filepath = path_join(state.base, heightfield_file);
-+    unique_ptr<OIIO::ImageInput> in = OIIO::ImageInput::open(filepath);
++    unique_ptr<OIIO::ImageInput> in = filepath.empty() ? nullptr :
++                                                         OIIO::ImageInput::open(filepath);
 +    if (in) {
 +      const OIIO::ImageSpec &spec = in->spec();
 +      const int channels = spec.nchannels;
++      const bool is_float = spec.format.is_floating_point();
 +      vector<float> pixels(size_t(spec.width) * spec.height * channels);
 +      if (in->read_image(0, 0, 0, channels, OIIO::TypeDesc::FLOAT, pixels.data())) {
 +        hf.width = spec.width;
 +        hf.height = spec.height;
 +        hf.pixels.resize(size_t(hf.width) * hf.height);
++        auto to_linear = [&](const float c) {
++          if (!convert_srgb || is_float) {
++            return c;
++          }
++          return (c <= 0.04045f) ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
++        };
 +        /* Images are stored top row first, heightfields bottom row first. */
 +        for (int y = 0; y < hf.height; y++) {
 +          for (int x = 0; x < hf.width; x++) {
-+            hf.pixels[size_t(y) * hf.width + x] =
-+                pixels[(size_t(hf.height - 1 - y) * hf.width + x) * channels];
++            const float *p = &pixels[(size_t(hf.height - 1 - y) * hf.width + x) * channels];
++            const float3 color = (channels >= 3) ?
++                                     make_float3(to_linear(p[0]), to_linear(p[1]), to_linear(p[2])) :
++                                     make_float3(to_linear(p[0]));
++            const float alpha = (channels == 4) ? p[3] : (channels == 2) ? p[1] : 1.0f;
++            hf.pixels[size_t(y) * hf.width + x] = heightfield_source_eval(src, color, alpha);
 +          }
 +        }
 +      }
 +      in->close();
 +    }
 +    if (hf.is_valid()) {
++      LOG_INFO << "Heightfield of " << shader->name << ": " << filepath << " " << hf.width << "x"
++               << hf.height << ", " << src.ops.size() << " value operations, scale " << hf.scale
++               << ", midlevel " << hf.midlevel << ", uv " << hf.uv_transform[0] << " "
++               << hf.uv_transform[1] << " " << hf.uv_transform[2] << " / " << hf.uv_transform[3]
++               << " " << hf.uv_transform[4] << " " << hf.uv_transform[5];
 +      shader->set_heightfield(std::move(hf));
 +      /* The heightfield replaces displacement. */
 +      ShaderInput *displacement = graph->output()->input("Displacement");
@@ -446,18 +496,18 @@ index 00000000..8f99b394
 +    img.update()
 +    return img
 diff --git a/intern/cycles/blender/addon/operators.py b/intern/cycles/blender/addon/operators.py
-index 40237380..05dce558 100644
+index 40237380..5d528e1e 100644
 --- a/intern/cycles/blender/addon/operators.py
 +++ b/intern/cycles/blender/addon/operators.py
-@@ -148,10 +148,165 @@ class CYCLES_OT_merge_images(Operator):
+@@ -148,10 +148,166 @@ class CYCLES_OT_merge_images(Operator):
          return {'FINISHED'}
  
  
 +class CYCLES_OT_heightfield_from_displacement(Operator):
-+    """Fill the ray-traced heightfield settings from the Displacement node of the material """ \
-+        """(height image, scale, midlevel, UV map and mapping)"""
++    """Bake the height of the Displacement node into an image and use it for the ray-traced """ \
++        """heightfield, for nodes it can't read directly"""
 +    bl_idname = "cycles.heightfield_from_displacement"
-+    bl_label = "Set Up from Displacement Nodes"
++    bl_label = "Bake Height Image"
 +    bl_options = {'REGISTER', 'UNDO'}
 +
 +    @classmethod
@@ -592,6 +642,7 @@ index 40237380..05dce558 100644
 +            warnings.append("the image is always repeated")
 +
 +        cmat.use_heightfield = True
++        cmat.heightfield_source = 'IMAGE'
 +        cmat.heightfield_image = height_image
 +        cmat.heightfield_scale = scale
 +        cmat.heightfield_midlevel = midlevel
@@ -617,7 +668,7 @@ index 40237380..05dce558 100644
  
  
 diff --git a/intern/cycles/blender/addon/properties.py b/intern/cycles/blender/addon/properties.py
-index 1d140a11..beccec90 100644
+index 1d140a11..48007600 100644
 --- a/intern/cycles/blender/addon/properties.py
 +++ b/intern/cycles/blender/addon/properties.py
 @@ -10,6 +10,7 @@ from bpy.props import (
@@ -628,7 +679,19 @@ index 1d140a11..beccec90 100644
      IntProperty,
      PointerProperty,
      StringProperty,
-@@ -1253,6 +1254,80 @@ class CyclesMaterialSettings(bpy.types.PropertyGroup):
+@@ -408,6 +409,11 @@ def update_render_engine(self, context):
+     scene.update_render_engine()
+ 
+ 
++def update_heightfield(self, context):
++    # Tag the material, so scripts that change these settings also update renders.
++    self.id_data.update_tag()
++
++
+ def update_world(self, context):
+     # Force a depsgraph update, because add-on properties don't.
+     # (at least not from the UI, see #138071)
+@@ -1253,6 +1259,104 @@ class CyclesMaterialSettings(bpy.types.PropertyGroup):
          min=0.001, max=1000.0, soft_min=0.1, soft_max=10.0, precision=4
      )
  
@@ -637,11 +700,27 @@ index 1d140a11..beccec90 100644
 +        description="Displace the surface with a height texture by ray tracing it directly, "
 +                    "without subdividing the mesh. Replaces the Displacement socket of the material",
 +        default=False,
++        update=update_heightfield,
++    )
++    heightfield_source: EnumProperty(
++        name="Source",
++        description="Where the height texture and its mapping come from",
++        items=(
++            ('DISPLACEMENT', "Material Displacement",
++             "Image texture of the Displacement node connected to the material output, with its "
++             "Mapping, Scale and Midlevel. Changes of these nodes are used right away", 0),
++            ('IMAGE', "Image",
++             "Height image and mapping set here, for example baked from displacement nodes that "
++             "can't be used directly", 1),
++        ),
++        default='DISPLACEMENT',
++        update=update_heightfield,
 +    )
 +    heightfield_image: PointerProperty(
 +        name="Height Image",
 +        description="Height texture, the luminance of each pixel is the height",
 +        type=bpy.types.Image,
++        update=update_heightfield,
 +    )
 +    heightfield_scale: FloatProperty(
 +        name="Scale",
@@ -650,6 +729,7 @@ index 1d140a11..beccec90 100644
 +        soft_min=-1.0, soft_max=1.0,
 +        subtype='DISTANCE',
 +        precision=4,
++        update=update_heightfield,
 +    )
 +    heightfield_midlevel: FloatProperty(
 +        name="Midlevel",
@@ -657,6 +737,7 @@ index 1d140a11..beccec90 100644
 +        default=0.5,
 +        soft_min=0.0, soft_max=1.0,
 +        precision=3,
++        update=update_heightfield,
 +    )
 +    heightfield_filter: FloatProperty(
 +        name="Filter Radius",
@@ -664,6 +745,7 @@ index 1d140a11..beccec90 100644
 +        default=0.0,
 +        min=0.0, soft_max=16.0,
 +        subtype='PIXEL',
++        update=update_heightfield,
 +    )
 +    heightfield_resolution: EnumProperty(
 +        name="Level of Detail",
@@ -680,17 +762,20 @@ index 1d140a11..beccec90 100644
 +            ('256', "256", "", 256),
 +        ),
 +        default='2048',
++        update=update_heightfield,
 +    )
 +    heightfield_uv_map: StringProperty(
 +        name="UV Map",
 +        description="UV map for the height texture, the active render UV map when empty",
 +        default="",
++        update=update_heightfield,
 +    )
 +    heightfield_tiling: FloatVectorProperty(
 +        name="Tiling",
 +        description="Number of texture repeats per UV unit (like the Scale of a Mapping node)",
 +        size=2,
 +        default=(1.0, 1.0),
++        update=update_heightfield,
 +    )
 +    heightfield_offset: FloatVectorProperty(
 +        name="Offset",
@@ -698,25 +783,87 @@ index 1d140a11..beccec90 100644
 +        size=2,
 +        default=(0.0, 0.0),
 +        subtype='TRANSLATION',
++        update=update_heightfield,
 +    )
 +    heightfield_rotation: FloatProperty(
 +        name="Rotation",
 +        description="Texture rotation (like the Z Rotation of a Mapping node)",
 +        default=0.0,
 +        subtype='ANGLE',
++        update=update_heightfield,
 +    )
 +
      @classmethod
      def register(cls):
          bpy.types.Material.cycles = PointerProperty(
 diff --git a/intern/cycles/blender/addon/ui.py b/intern/cycles/blender/addon/ui.py
-index fac30423..2fbf2315 100644
+index fac30423..b0db1538 100644
 --- a/intern/cycles/blender/addon/ui.py
 +++ b/intern/cycles/blender/addon/ui.py
-@@ -2079,6 +2079,45 @@ class CYCLES_MATERIAL_PT_settings_surface(CyclesButtonsPanel, Panel):
+@@ -2079,6 +2079,124 @@ class CYCLES_MATERIAL_PT_settings_surface(CyclesButtonsPanel, Panel):
          self.draw_shared(self, context.material)
  
  
++# Nodes the heightfield can read between the image and the Displacement node, see
++# heightfield_trace_height() in blender/shader.cpp.
++_HEIGHTFIELD_VALUE_NODES = {
++    'REROUTE', 'MATH', 'MAP_RANGE', 'CLAMP', 'INVERT', 'GAMMA', 'BRIGHTCONTRAST', 'RGBTOBW',
++    'SEPARATE_COLOR', 'VALTORGB', 'CURVE_RGB', 'CURVE_FLOAT', 'GROUP', 'GROUP_INPUT',
++}
++
++
++def heightfield_status(mat):
++    """(image, problem) of the height read from the Displacement output of the material."""
++    tree = mat.node_tree
++    if tree is None:
++        return None, "The material has no nodes"
++    output = None
++    for node in tree.nodes:
++        if node.type == 'OUTPUT_MATERIAL' and node.target in {'ALL', 'CYCLES'}:
++            if output is None or node.is_active_output:
++                output = node
++    if output is None:
++        return None, "No material output"
++
++    def linked(socket):
++        while socket.is_linked:
++            link = socket.links[0]
++            if link.is_muted:
++                return None
++            node = link.from_node
++            if node.type == 'REROUTE' or node.mute:
++                if not node.inputs:
++                    return None
++                socket = node.inputs[0]
++                continue
++            return node
++        return None
++
++    disp = linked(output.inputs["Displacement"])
++    if disp is None:
++        return None, "Nothing is connected to the Displacement output"
++    if disp.type != 'DISPLACEMENT':
++        return None, "The Displacement output needs a Displacement node"
++    node = linked(disp.inputs["Height"])
++    for _ in range(64):
++        if node is None:
++            return None, "No image texture is connected to the Height"
++        if node.type == 'TEX_IMAGE':
++            if node.image is None:
++                return None, "The image texture node has no image"
++            return node.image, None
++        if node.type not in _HEIGHTFIELD_VALUE_NODES:
++            return None, "Node \"%s\" can't be read, bake a height image" % node.name
++        if node.type == 'GROUP':
++            # Followed when rendering.
++            return None, None
++        inputs = [i for i in node.inputs if i.is_linked]
++        if len(inputs) != 1:
++            return None, "Node \"%s\" needs exactly one linked input" % node.name
++        node = linked(inputs[0])
++    return None, "Too many nodes before the Height"
++
++
 +class CYCLES_MATERIAL_PT_heightfield(CyclesButtonsPanel, Panel):
 +    bl_label = "Ray-Traced Heightfield"
 +    bl_context = "material"
@@ -735,11 +882,28 @@ index fac30423..2fbf2315 100644
 +        layout.use_property_split = True
 +        layout.use_property_decorate = False
 +
-+        cmat = context.material.cycles
-+        layout.operator("cycles.heightfield_from_displacement", icon='NODETREE')
++        mat = context.material
++        cmat = mat.cycles
 +
 +        col = layout.column()
 +        col.active = cmat.use_heightfield
++        col.prop(cmat, "heightfield_source")
++
++        if cmat.heightfield_source == 'DISPLACEMENT':
++            image, problem = heightfield_status(mat)
++            row = col.row()
++            if problem:
++                row.label(text=problem, icon='ERROR')
++                if cmat.heightfield_image:
++                    col.label(text="Using the image below instead", icon='INFO')
++            elif image:
++                row.label(text=image.name, icon='IMAGE_DATA')
++            col.prop(cmat, "heightfield_filter")
++            col.prop(cmat, "heightfield_resolution")
++            if problem:
++                col.operator("cycles.heightfield_from_displacement", icon='RENDER_RESULT')
++            return
++
 +        col.template_ID(cmat, "heightfield_image", open="image.open")
 +        col.prop(cmat, "heightfield_scale")
 +        col.prop(cmat, "heightfield_midlevel")
@@ -754,12 +918,14 @@ index fac30423..2fbf2315 100644
 +        col.prop(cmat, "heightfield_tiling")
 +        col.prop(cmat, "heightfield_offset")
 +        col.prop(cmat, "heightfield_rotation")
++        col.separator()
++        col.operator("cycles.heightfield_from_displacement", icon='RENDER_RESULT')
 +
 +
  class CYCLES_MATERIAL_PT_settings_volume(CyclesButtonsPanel, Panel):
      bl_label = "Volume"
      bl_translation_context = i18n_contexts.id_id
-@@ -2671,6 +2710,7 @@ classes = (
+@@ -2671,6 +2789,7 @@ classes = (
      CYCLES_MATERIAL_PT_settings,
      CYCLES_MATERIAL_PT_settings_surface,
      CYCLES_MATERIAL_PT_settings_volume,
@@ -768,10 +934,23 @@ index fac30423..2fbf2315 100644
      CYCLES_RENDER_PT_bake_influence,
      CYCLES_RENDER_PT_bake_selected_to_active,
 diff --git a/intern/cycles/blender/shader.cpp b/intern/cycles/blender/shader.cpp
-index eb35726b..2cfb0bc0 100644
+index eb35726b..46fc3fda 100644
 --- a/intern/cycles/blender/shader.cpp
 +++ b/intern/cycles/blender/shader.cpp
-@@ -24,6 +24,8 @@
+@@ -2,6 +2,7 @@
+  *
+  * SPDX-License-Identifier: Apache-2.0 */
+ 
++#include "scene/heightfield_graph.h"
+ #include "scene/shader.h"
+ #include "kernel/svm/types.h"
+ #include "scene/background.h"
+@@ -21,9 +22,13 @@
+ #include "util/string.h"
+ #include "util/task.h"
+ 
++#include <unordered_map>
++
  #include "BLI_listbase.hh"
  
  #include "BKE_duplilist.hh"
@@ -780,7 +959,7 @@ index eb35726b..2cfb0bc0 100644
  #include "BKE_node.hh"
  #include "BKE_node_runtime.hh"
  
-@@ -33,6 +35,7 @@
+@@ -33,6 +38,7 @@
  
  #include "DEG_depsgraph_query.hh"
  
@@ -788,58 +967,82 @@ index eb35726b..2cfb0bc0 100644
  #include "DNA_light_types.h"
  #include "DNA_material_types.h"
  #include "DNA_world_types.h"
-@@ -84,6 +87,115 @@ static int validate_enum_value(const int value, const int num_values, const int
+@@ -84,6 +90,175 @@ static int validate_enum_value(const int value, const int num_values, const int
    return value;
  }
  
-+/* Ray-traced heightfield displacement, from the Cycles material settings. */
++/* Ray-traced heightfield displacement.
++ *
++ * By default the height comes from the Displacement output of the material: a Displacement node
++ * whose Height is an image texture (through value nodes like Math, Map Range or Color Ramp) with
++ * UV coordinates (through Mapping nodes). The heightfield is read from the shader graph on every
++ * sync, so edits of these nodes update the displacement right away. Alternatively the material
++ * settings give an image and its tiling directly. */
++
++/* Image texture nodes of the graph being synced and the Blender images they read, filled by
++ * add_node(). Materials are synced one at a time on the thread of their session. */
++struct HeightfieldImageNode {
++  blender::Image *image = nullptr;
++  blender::ImageUser iuser;
++};
++static thread_local std::unordered_map<const ShaderNode *, HeightfieldImageNode>
++    heightfield_image_nodes;
++
 +static float heightfield_srgb_to_linear(const float c)
 +{
 +  return (c <= 0.04045f) ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
 +}
 +
-+static bool heightfield_load_image(blender::Image *b_image, ShaderHeightfield &hf)
++/* Read the heights of the image, through the operations of the source. Blender images are
++ * stored bottom row first, like heightfields. */
++static bool heightfield_load_image(blender::Image *b_image,
++                                   const blender::ImageUser &b_iuser,
++                                   const HeightfieldSource &src,
++                                   ShaderHeightfield &hf)
 +{
-+  blender::ImageUser iuser;
-+  BKE_imageuser_default(&iuser);
-+
++  blender::ImageUser iuser = b_iuser;
 +  void *lock;
 +  blender::ImBuf *ibuf = BKE_image_acquire_ibuf(b_image, &iuser, &lock);
 +  bool ok = false;
-+  if (ibuf && ibuf->x > 0 && ibuf->y > 0) {
-+    const size_t num_pixels = size_t(ibuf->x) * size_t(ibuf->y);
-+    hf.width = ibuf->x;
-+    hf.height = ibuf->y;
-+    hf.pixels.resize(num_pixels);
++  if (ibuf && ibuf->x > 0 && ibuf->y > 0 && ibuf->x <= 16384 && ibuf->y <= 16384 &&
++      (ibuf->float_data() || ibuf->byte_data()))
++  {
++    const int width = ibuf->x;
++    const int height = ibuf->y;
++    hf.width = width;
++    hf.height = height;
++    hf.pixels.resize(size_t(width) * size_t(height));
 +
-+    /* Gray value of a pixel, matching the color to float conversion of shader nodes for gray
-+     * images (and the luminance of colored ones). */
-+    auto gray = [](const float r, const float g, const float b) {
-+      return 0.2126f * r + 0.7152f * g + 0.0722f * b;
-+    };
++    const float *in_float = ibuf->float_data();
++    const uint8_t *in_byte = ibuf->byte_data();
++    const int channels = ibuf->channels;
++    float table[256];
++    const bool is_data = in_byte && ibuf->colorspace_is_data();
++    for (int i = 0; i < 256; i++) {
++      const float c = float(i) / 255.0f;
++      table[i] = is_data ? c : heightfield_srgb_to_linear(c);
++    }
 +
-+    if (const float *in = ibuf->float_data()) {
-+      /* Float buffers are in scene linear (or data) already. */
-+      const int channels = ibuf->channels;
-+      for (size_t i = 0; i < num_pixels; i++) {
-+        const float *p = in + i * channels;
-+        hf.pixels[i] = (channels >= 3) ? gray(p[0], p[1], p[2]) : p[0];
++    parallel_for(0, height, [&](const int y) {
++      for (int x = 0; x < width; x++) {
++        const size_t i = size_t(y) * width + x;
++        float3 color;
++        float alpha = 1.0f;
++        if (in_float) {
++          /* Float buffers are in scene linear (or data) already. */
++          const float *p = in_float + i * channels;
++          color = (channels >= 3) ? make_float3(p[0], p[1], p[2]) : make_float3(p[0]);
++          alpha = (channels == 4) ? p[3] : (channels == 2) ? p[1] : 1.0f;
++        }
++        else {
++          const uint8_t *p = in_byte + i * 4;
++          color = make_float3(table[p[0]], table[p[1]], table[p[2]]);
++          alpha = float(p[3]) / 255.0f;
++        }
++        hf.pixels[i] = heightfield_source_eval(src, color, alpha);
 +      }
-+      ok = true;
-+    }
-+    else if (const uint8_t *in = ibuf->byte_data()) {
-+      const bool is_data = ibuf->colorspace_is_data();
-+      float table[256];
-+      for (int i = 0; i < 256; i++) {
-+        const float c = float(i) / 255.0f;
-+        table[i] = is_data ? c : heightfield_srgb_to_linear(c);
-+      }
-+      for (size_t i = 0; i < num_pixels; i++) {
-+        const uint8_t *p = in + i * 4;
-+        hf.pixels[i] = gray(table[p[0]], table[p[1]], table[p[2]]);
-+      }
-+      ok = true;
-+    }
++    });
++    ok = true;
 +  }
 +  BKE_image_release_ibuf(b_image, ibuf, lock);
 +
@@ -850,45 +1053,81 @@ index eb35726b..2cfb0bc0 100644
 +  return ok;
 +}
 +
-+static void sync_heightfield(Shader *shader, ShaderGraph *graph, blender::PointerRNA &cmat)
++static void sync_heightfield(Scene *scene,
++                             Shader *shader,
++                             ShaderGraph *graph,
++                             blender::PointerRNA &cmat)
 +{
 +  ShaderHeightfield hf;
 +
 +  if (get_boolean(cmat, "use_heightfield")) {
-+    blender::PointerRNA image_ptr = RNA_pointer_get(&cmat, "heightfield_image");
-+    blender::Image *b_image = static_cast<blender::Image *>(image_ptr.data);
-+    if (b_image && heightfield_load_image(b_image, hf)) {
-+      /* The 16384 limit comes from the node packing in the kernel. */
-+      if (hf.width > 16384 || hf.height > 16384) {
-+        LOG_WARNING << "Heightfield image " << BKE_id_name(b_image->id)
-+                    << " is larger than 16384 pixels, not used";
-+        hf = ShaderHeightfield();
++    HeightfieldSource src;
++    blender::Image *b_image = nullptr;
++    blender::ImageUser b_iuser;
++    BKE_imageuser_default(&b_iuser);
++    string error;
++
++    /* 0: Displacement output of the material, 1: image of the material settings. */
++    if (get_enum(cmat, "heightfield_source") == 0) {
++      if (heightfield_from_graph(scene, graph, src, error)) {
++        const auto it = heightfield_image_nodes.find(src.image_node);
++        if (it != heightfield_image_nodes.end()) {
++          b_image = it->second.image;
++          b_iuser = it->second.iuser;
++        }
++        else {
++          error = "the image texture node has no image";
++        }
 +      }
-+      else {
-+        hf.use = true;
++      if (b_image == nullptr) {
++        LOG_WARNING << "Heightfield of " << shader->name
++                    << " not read from the Displacement output: " << error;
++      }
++    }
++    if (b_image == nullptr) {
++      /* Image of the material settings, also when the graph can't be read and an image was
++       * baked for it. */
++      blender::PointerRNA image_ptr = RNA_pointer_get(&cmat, "heightfield_image");
++      b_image = static_cast<blender::Image *>(image_ptr.data);
++      src = HeightfieldSource();
++      if (b_image) {
++        const float3 gray = make_float3(
++            scene->shader_manager->linear_rgb_to_gray(make_float3(1.0f, 0.0f, 0.0f)),
++            scene->shader_manager->linear_rgb_to_gray(make_float3(0.0f, 1.0f, 0.0f)),
++            scene->shader_manager->linear_rgb_to_gray(make_float3(0.0f, 0.0f, 1.0f)));
++        src.ops.push_back([gray](HeightfieldValue &x) { x.value = dot(x.color, gray); });
++        src.scale = get_float(cmat, "heightfield_scale");
++        src.midlevel = get_float(cmat, "heightfield_midlevel");
++        src.uv_map = ustring(get_string(cmat, "heightfield_uv_map"));
++        /* Same as a Mapping node of type Point (rotation around Z) on the UV coordinates. */
++        const float2 tiling = get_float2(cmat, "heightfield_tiling");
++        const float2 offset = get_float2(cmat, "heightfield_offset");
++        const float rotation = get_float(cmat, "heightfield_rotation");
++        src.uv_tfm = transform_translate(make_float3(offset.x, offset.y, 0.0f)) *
++                     transform_rotate(rotation, make_float3(0.0f, 0.0f, 1.0f)) *
++                     transform_scale(make_float3(tiling.x, tiling.y, 1.0f));
 +      }
 +    }
 +
-+    hf.scale = get_float(cmat, "heightfield_scale");
-+    hf.midlevel = get_float(cmat, "heightfield_midlevel");
-+    hf.filter_radius = get_float(cmat, "heightfield_filter");
-+    hf.max_resolution = max(get_enum(cmat, "heightfield_resolution"), 0);
-+    const string uv_map = get_string(cmat, "heightfield_uv_map");
-+    hf.uv_map = ustring(uv_map);
-+
-+    /* Same as a Mapping node of type Point (rotation around Z) on the UV coordinates. */
-+    const float2 tiling = get_float2(cmat, "heightfield_tiling");
-+    const float2 offset = get_float2(cmat, "heightfield_offset");
-+    const float rotation = get_float(cmat, "heightfield_rotation");
-+    const float c = cosf(rotation);
-+    const float s = sinf(rotation);
-+    hf.uv_transform[0] = c * tiling.x;
-+    hf.uv_transform[1] = -s * tiling.y;
-+    hf.uv_transform[2] = offset.x;
-+    hf.uv_transform[3] = s * tiling.x;
-+    hf.uv_transform[4] = c * tiling.y;
-+    hf.uv_transform[5] = offset.y;
++    if (b_image && heightfield_load_image(b_image, b_iuser, src, hf)) {
++      hf.use = true;
++      heightfield_source_apply(src, hf);
++      hf.filter_radius = get_float(cmat, "heightfield_filter");
++      hf.max_resolution = max(get_enum(cmat, "heightfield_resolution"), 0);
++      LOG_INFO << "Heightfield of " << shader->name << ": image " << BKE_id_name(b_image->id)
++               << " " << hf.width << "x" << hf.height << ", " << src.ops.size()
++               << " value operations, scale " << hf.scale << ", midlevel " << hf.midlevel
++               << ", uv " << hf.uv_transform[0] << " " << hf.uv_transform[1] << " "
++               << hf.uv_transform[2] << " / " << hf.uv_transform[3] << " "
++               << hf.uv_transform[4] << " " << hf.uv_transform[5];
++    }
++    else if (b_image) {
++      LOG_WARNING << "Heightfield of " << shader->name << " not used: image "
++                  << BKE_id_name(b_image->id) << " could not be read or is larger than 16384";
++      hf = ShaderHeightfield();
++    }
 +  }
++  heightfield_image_nodes.clear();
 +
 +  if (hf.is_valid()) {
 +    /* The heightfield replaces displacement and bump from the displacement socket. */
@@ -904,11 +1143,29 @@ index eb35726b..2cfb0bc0 100644
  static DisplacementMethod get_displacement_method(blender::Material &b_mat)
  {
    const int value = b_mat.displacement_method;
-@@ -1769,6 +1881,7 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
+@@ -921,6 +1096,9 @@ static ShaderNode *add_node(Scene *scene,
+     get_tex_mapping(image, &b_texture_mapping);
+ 
+     if (b_image) {
++      /* For the heightfield of the material, see heightfield_from_graph(). */
++      heightfield_image_nodes[image] = HeightfieldImageNode{b_image, b_image_user};
++
+       const blender::eImageSource b_image_source = blender::eImageSource(b_image->source);
+       blender::PointerRNA image_rna_ptr = RNA_id_pointer_create(&b_image->id);
+       image->set_colorspace(ustring(b_image->colorspace_settings.name));
+@@ -1747,6 +1925,7 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
+ 
+       /* create nodes */
+       if (b_mat.nodetree) {
++        heightfield_image_nodes.clear();
+         add_nodes(scene, *b_engine, *b_data, *b_scene, b_depsgraph, graph.get(), *b_mat.nodetree);
+       }
+       else {
+@@ -1769,6 +1948,7 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
        shader->set_volume_interpolation_method(get_volume_interpolation(cmat));
        shader->set_volume_step_rate(get_float(cmat, "volume_step_rate"));
        shader->set_displacement_method(get_displacement_method(b_mat));
-+      sync_heightfield(shader, graph.get(), cmat);
++      sync_heightfield(scene, shader, graph.get(), cmat);
  
        shader->set_graph(std::move(graph));
  
@@ -1008,7 +1265,7 @@ index 07b00150..c2ba4d25 100644
   private:
    void set_tri_vertex_buffer(RTCGeometry geom_id, const Mesh *mesh, const bool update);
 diff --git a/intern/cycles/device/optix/device_impl.cpp b/intern/cycles/device/optix/device_impl.cpp
-index 3787f5e7..f50998c0 100644
+index 3787f5e7..fb4338a2 100644
 --- a/intern/cycles/device/optix/device_impl.cpp
 +++ b/intern/cycles/device/optix/device_impl.cpp
 @@ -16,6 +16,7 @@
@@ -1077,7 +1334,7 @@ index 3787f5e7..f50998c0 100644
  
      optix_assert(optixPipelineCreate(context,
                                       &pipeline_options,
-@@ -1656,6 +1679,49 @@ void OptiXDevice::build_bvh(BVH *bvh, Progress &progress, bool refit)
+@@ -1656,6 +1679,51 @@ void OptiXDevice::build_bvh(BVH *bvh, Progress &progress, bool refit)
          progress.set_error("Failed to build OptiX acceleration structure");
        }
      }
@@ -1117,8 +1374,10 @@ index 3787f5e7..f50998c0 100644
 +      build_input.customPrimitiveArray.strideInBytes = sizeof(OptixAabb);
 +      build_input.customPrimitiveArray.flags = &build_flags;
 +      build_input.customPrimitiveArray.numSbtRecords = 1;
-+      /* The intersection program reads the patch at this global index. */
-+      build_input.customPrimitiveArray.primitiveIndexOffset = mesh->heightfield_patch_offset;
++      /* Patch indices are local to the mesh, the intersection program adds the offset of the
++       * object (see heightfield_patch()). A global offset here would leave this BVH with stale
++       * indices when only the patches of other meshes change. */
++      build_input.customPrimitiveArray.primitiveIndexOffset = 0;
 +
 +      if (!build_optix_bvh(bvh_optix, operation, build_input, 1)) {
 +        progress.set_error("Failed to build OptiX acceleration structure");
@@ -1127,7 +1386,7 @@ index 3787f5e7..f50998c0 100644
      else if (geom->is_mesh() || geom->is_volume()) {
        /* Build BLAS for triangle primitives. */
        Mesh *const mesh = static_cast<Mesh *const>(geom);
-@@ -1894,6 +1960,10 @@ void OptiXDevice::build_bvh(BVH *bvh, Progress &progress, bool refit)
+@@ -1894,6 +1962,10 @@ void OptiXDevice::build_bvh(BVH *bvh, Progress &progress, bool refit)
          /* Also skip point clouds in local trace calls. */
          instance.visibilityMask |= 4;
        }
@@ -1497,7 +1756,7 @@ index 0b39a165..00795065 100644
  
  ccl_device_forceinline void kernel_embree_custom_occluded_volume_func_impl(
 diff --git a/intern/cycles/kernel/device/optix/bvh.h b/intern/cycles/kernel/device/optix/bvh.h
-index a9d8faf3..6a2a4e88 100644
+index a9d8faf3..3ded180a 100644
 --- a/intern/cycles/kernel/device/optix/bvh.h
 +++ b/intern/cycles/kernel/device/optix/bvh.h
 @@ -16,6 +16,7 @@
@@ -1652,17 +1911,18 @@ index a9d8faf3..6a2a4e88 100644
    else if (optixGetHitKind() != CUSTOM_PRIMITIVE_HIT_KIND_POINT) {
      const KernelCurveSegment segment = kernel_data_fetch(curve_segments, prim);
      optixSetPayload_1(optixGetAttribute_0()); /* Same as 'optixGetCurveParameter()' */
-@@ -388,6 +430,66 @@ extern "C" __global__ void __intersection__point()
+@@ -388,6 +430,67 @@ extern "C" __global__ void __intersection__point()
  }
  #endif
  
 +/* Triangles of meshes with heightfield shells. */
 +ccl_device_inline void optix_intersection_heightfield(const bool is_local)
 +{
-+  /* The primitive is a patch of a triangle, the BVH build input offsets its index to the global
-+   * patch index. */
-+  const int4 patch = kernel_data_fetch(heightfield_patches, optixGetPrimitiveIndex());
++  /* The primitive is a patch of a triangle. Its index is local to the mesh and the object gives
++   * the offset of the mesh patches, so the BVH stays valid when the patches of other meshes are
++   * added or removed. */
 +  const int object = get_object_id();
++  const int4 patch = heightfield_patch(nullptr, object, optixGetPrimitiveIndex());
 +
 +  /* Payload 4 is the visibility, except for local intersections where it is the object. */
 +  bool any_hit = false;
@@ -2834,6 +3094,18 @@ index d7b5f3cd..4de1ddf9 100644
  /* Patches */
  
  // NOLINTBEGIN
+diff --git a/intern/cycles/scene/CMakeLists.txt b/intern/cycles/scene/CMakeLists.txt
+index a4377db5..cd9f9726 100644
+--- a/intern/cycles/scene/CMakeLists.txt
++++ b/intern/cycles/scene/CMakeLists.txt
+@@ -66,6 +66,7 @@ set(SRC_HEADERS
+   devicescene.h
+   film.h
+   geometry.h
++  heightfield_graph.h
+   hair.h
+   image.h
+   image_cache.h
 diff --git a/intern/cycles/scene/devicescene.cpp b/intern/cycles/scene/devicescene.cpp
 index 56a0956b..735736aa 100644
 --- a/intern/cycles/scene/devicescene.cpp
@@ -2873,7 +3145,7 @@ index 0979d028..ebc6a343 100644
    device_vector<float> lookup_table;
  
 diff --git a/intern/cycles/scene/geometry.cpp b/intern/cycles/scene/geometry.cpp
-index 5f5a06ad..1c9807b0 100644
+index 5f5a06ad..3f19c542 100644
 --- a/intern/cycles/scene/geometry.cpp
 +++ b/intern/cycles/scene/geometry.cpp
 @@ -30,6 +30,7 @@
@@ -2914,7 +3186,7 @@ index 5f5a06ad..1c9807b0 100644
  bool Geometry::has_motion_blur() const
  {
    if (!use_motion_blur) {
-@@ -447,6 +471,301 @@ void GeometryManager::geom_calc_offset(Scene *scene, BVHLayout bvh_layout)
+@@ -447,6 +471,331 @@ void GeometryManager::geom_calc_offset(Scene *scene, BVHLayout bvh_layout)
    }
  }
  
@@ -2952,12 +3224,16 @@ index 5f5a06ad..1c9807b0 100644
 +  for (Geometry *geom : scene->geometry) {
 +    geom->heightfield_st_offset = -1;
 +    geom->heightfield_patch_offset = -1;
-+    geom->heightfield_patches.clear();
-+    geom->heightfield_patch_bounds.clear();
 +    if (supported && geom->use_heightfield_shells()) {
 +      const Mesh *mesh = static_cast<const Mesh *>(geom);
 +      geom->heightfield_st_offset = int(num_st);
 +      num_st += 3 * mesh->num_triangles();
++    }
++    else {
++      geom->heightfield_patches.clear();
++      geom->heightfield_patch_bounds.clear();
++      geom->heightfield_st.clear();
++      geom->heightfield_cache_prim_offset = -1;
 +    }
 +  }
 +
@@ -2974,6 +3250,30 @@ index 5f5a06ad..1c9807b0 100644
 +    Mesh *mesh = static_cast<Mesh *>(geom);
 +    float2 *mesh_st = st + geom->heightfield_st_offset;
 +    const size_t num_triangles = mesh->num_triangles();
++
++    /* Reuse the patches when neither the mesh nor the heightfields of its shaders changed, for
++     * example when only objects moved. */
++    bool reuse = !mesh->is_modified() && mesh->heightfield_cache_prim_offset >= 0 &&
++                 mesh->heightfield_st.size() == 3 * num_triangles &&
++                 !mesh->heightfield_patches.empty();
++    for (Node *node : mesh->get_used_shaders()) {
++      if (static_cast<const Shader *>(node)->need_update_heightfield) {
++        reuse = false;
++      }
++    }
++    if (reuse) {
++      std::copy(mesh->heightfield_st.begin(), mesh->heightfield_st.end(), mesh_st);
++      const int prim_delta = int(mesh->prim_offset) - mesh->heightfield_cache_prim_offset;
++      if (prim_delta != 0) {
++        for (int4 &patch : mesh->heightfield_patches) {
++          patch.x += prim_delta;
++        }
++      }
++      mesh->heightfield_cache_prim_offset = int(mesh->prim_offset);
++      mesh->heightfield_patch_offset = int(num_patches);
++      num_patches += mesh->heightfield_patches.size();
++      continue;
++    }
 +    const array<int> &tri_shader = mesh->get_shader();
 +    const array<bool> &tri_smooth = mesh->get_smooth();
 +    const packed_float3 *verts = mesh->get_position();
@@ -3195,6 +3495,8 @@ index 5f5a06ad..1c9807b0 100644
 +    });
 +
 +    num_patches += mesh_patches;
++    mesh->heightfield_st.assign(mesh_st, mesh_st + 3 * num_triangles);
++    mesh->heightfield_cache_prim_offset = int(mesh->prim_offset);
 +  }
 +
 +  /* All patches, in mesh order. */
@@ -3216,7 +3518,7 @@ index 5f5a06ad..1c9807b0 100644
  void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Progress &progress)
  {
    if (!need_update() && !need_flags_update) {
-@@ -511,6 +830,13 @@ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Pro
+@@ -511,6 +860,13 @@ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Pro
          }
        }
  
@@ -3230,7 +3532,7 @@ index 5f5a06ad..1c9807b0 100644
        if (shader->need_update_displacement) {
          /* tag displacement related sockets as modified */
          if (geom->is_mesh()) {
-@@ -995,6 +1321,7 @@ void GeometryManager::device_update(Device *device,
+@@ -995,6 +1351,7 @@ void GeometryManager::device_update(Device *device,
    const BVHLayout bvh_layout = BVHParams::best_bvh_layout(
        scene->params.bvh_layout, device->get_bvh_layout_mask(dscene->data.kernel_features));
    geom_calc_offset(scene, bvh_layout);
@@ -3238,7 +3540,7 @@ index 5f5a06ad..1c9807b0 100644
    if (true_displacement_used || curve_need_update_shadow_transparency) {
      const scoped_callback_timer timer([scene](double time) {
        if (scene->update_stats) {
-@@ -1154,6 +1481,7 @@ void GeometryManager::device_update(Device *device,
+@@ -1154,6 +1511,7 @@ void GeometryManager::device_update(Device *device,
      shader->need_update_uvs = false;
      shader->need_update_attribute = false;
      shader->need_update_displacement = false;
@@ -3246,7 +3548,7 @@ index 5f5a06ad..1c9807b0 100644
      shader->need_update_shadow_transparency = false;
      shader->shadow_transparency_needs_realloc = false;
    }
-@@ -1291,6 +1619,8 @@ void GeometryManager::device_free(Device *device, DeviceScene *dscene, bool forc
+@@ -1291,6 +1649,8 @@ void GeometryManager::device_free(Device *device, DeviceScene *dscene, bool forc
    dscene->attributes_normal.free_if_need_realloc(force_free);
    dscene->attributes_quaternion.free_if_need_realloc(force_free);
    dscene->attributes_spherical_harmonics_rest.free_if_need_realloc(force_free);
@@ -3256,10 +3558,10 @@ index 5f5a06ad..1c9807b0 100644
    /* Signal for shaders like displacement not to do ray tracing. */
    dscene->data.bvh.bvh_layout = BVH_LAYOUT_NONE;
 diff --git a/intern/cycles/scene/geometry.h b/intern/cycles/scene/geometry.h
-index 4366c6f8..4204b722 100644
+index 4366c6f8..5554922a 100644
 --- a/intern/cycles/scene/geometry.h
 +++ b/intern/cycles/scene/geometry.h
-@@ -188,6 +188,21 @@ class Geometry : public Node {
+@@ -188,6 +188,26 @@ class Geometry : public Node {
  
    bool has_true_displacement() const;
    virtual bool has_motion_blur() const;
@@ -3278,10 +3580,15 @@ index 4366c6f8..4204b722 100644
 +  vector<int4> heightfield_patches;
 +  vector<BoundBox> heightfield_patch_bounds;
 +  int heightfield_patch_offset = -1;
++  /* Texture coordinates of the triangles, kept with the patches for updates where neither the
++   * mesh nor its heightfields changed. The patches refer to the triangles with this prim
++   * offset. */
++  vector<float2> heightfield_st;
++  int heightfield_cache_prim_offset = -1;
    bool has_voxel_attributes() const;
  
    bool is_mesh() const
-@@ -299,6 +314,7 @@ class GeometryManager {
+@@ -299,6 +319,7 @@ class GeometryManager {
  
    /* Compute verts/triangles/curves offsets in global arrays. */
    void geom_calc_offset(Scene *scene, BVHLayout bvh_layout);
@@ -3289,6 +3596,524 @@ index 4366c6f8..4204b722 100644
  
    void device_update_object(Device *device, DeviceScene *dscene, Scene *scene, Progress &progress);
  
+diff --git a/intern/cycles/scene/heightfield_graph.h b/intern/cycles/scene/heightfield_graph.h
+new file mode 100644
+index 00000000..5d6d6e2d
+--- /dev/null
++++ b/intern/cycles/scene/heightfield_graph.h
+@@ -0,0 +1,512 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++/* Reading a ray-traced heightfield from the Displacement output of a shader graph.
++ *
++ * The height must come from an image texture through value nodes (Math, Map Range, Color Ramp
++ * and similar) into a Displacement node connected to the output, with UV coordinates through
++ * Mapping nodes. The result is the image node, operations to run on its pixels, and the mapping
++ * from UV to image coordinates. */
++
++#pragma once
++
++#include "scene/scene.h"
++#include "scene/shader.h"
++#include "scene/shader_graph.h"
++#include "scene/shader_nodes.h"
++
++#include "kernel/svm/color_util.h"
++#include "kernel/svm/math_util.h"
++#include "kernel/svm/ramp_util.h"
++
++#include "util/string.h"
++#include "util/transform.h"
++
++#include <functional>
++
++CCL_NAMESPACE_BEGIN
++
++/* Value of a pixel on its way from the height image to the Displacement node. Nodes read and
++ * write the color for color and vector sockets, and the value for float sockets. */
++struct HeightfieldValue {
++  float3 color;
++  float value;
++};
++using HeightfieldOp = std::function<void(HeightfieldValue &)>;
++
++struct HeightfieldSource {
++  /* Image texture node of the height, when read from the graph. */
++  ImageTextureNode *image_node = nullptr;
++  /* The Alpha output of the image node instead of Color. */
++  bool use_alpha = false;
++  /* Operations from the image to the height, in that order. */
++  vector<HeightfieldOp> ops;
++  /* s, t of the image from u, v, as in ShaderHeightfield. */
++  Transform uv_tfm = transform_identity();
++  ustring uv_map;
++  float scale = 1.0f;
++  float midlevel = 0.5f;
++};
++
++inline bool heightfield_is_convert(const ShaderNode *node)
++{
++  return string_startswith(node->type->name.string(), "convert_");
++}
++
++/* Follow links through reroutes, muted nodes and group sockets (all proxy convert nodes between
++ * sockets of the same type). */
++inline ShaderOutput *heightfield_skip_proxies(ShaderOutput *out)
++{
++  for (int i = 0; out && i < 256; i++) {
++    ShaderNode *node = out->parent;
++    if (!heightfield_is_convert(node) || node->inputs.empty() ||
++        node->inputs[0]->type() != out->type())
++    {
++      break;
++    }
++    out = node->inputs[0]->link;
++  }
++  return out;
++}
++
++/* The single linked input of a node among the given ones, others must be constants. */
++inline ShaderInput *heightfield_linked_input(ShaderNode *node,
++                                             const std::initializer_list<const char *> names,
++                                             int *index)
++{
++  ShaderInput *linked = nullptr;
++  int i = 0;
++  for (const char *name : names) {
++    ShaderInput *in = node->input(name);
++    if (in && in->link) {
++      if (linked) {
++        return nullptr;
++      }
++      linked = in;
++      if (index) {
++        *index = i;
++      }
++    }
++    i++;
++  }
++  return linked;
++}
++
++inline bool heightfield_unlinked(ShaderNode *node, const std::initializer_list<const char *> names)
++{
++  for (const char *name : names) {
++    const ShaderInput *in = node->input(name);
++    if (in && in->link) {
++      return false;
++    }
++  }
++  return true;
++}
++
++/* Texture coordinates of the image node: Mapping nodes on a UV map. */
++inline bool heightfield_trace_uv(ImageTextureNode *image, HeightfieldSource &src, string &error)
++{
++  if (image->get_projection() != NODE_IMAGE_PROJ_FLAT) {
++    error = "the image texture does not use Flat projection";
++    return false;
++  }
++
++  Transform tfm = transform_identity();
++  if (!image->tex_mapping.skip()) {
++    if (image->tex_mapping.use_minmax) {
++      error = "the image texture clips its texture mapping";
++      return false;
++    }
++    tfm = image->tex_mapping.compute_transform();
++  }
++
++  ShaderOutput *out = heightfield_skip_proxies(image->input("Vector")->link);
++  for (int depth = 0; depth < 64; depth++) {
++    if (out == nullptr) {
++      if (depth == 0) {
++        /* Unlinked vector: the default UV map. */
++        src.uv_tfm = tfm;
++        return true;
++      }
++      error = "the texture coordinates are constant";
++      return false;
++    }
++    ShaderNode *node = out->parent;
++    if (node->type == MappingNode::get_node_type()) {
++      MappingNode *mapping = static_cast<MappingNode *>(node);
++      if (!heightfield_unlinked(node, {"Location", "Rotation", "Scale"})) {
++        error = "a Mapping node has linked Location, Rotation or Scale";
++        return false;
++      }
++      const float3 loc = mapping->get_location();
++      const float3 scale = mapping->get_scale();
++      const Transform rot = euler_to_transform(mapping->get_rotation());
++      Transform m;
++      switch (mapping->get_mapping_type()) {
++        case NODE_MAPPING_TYPE_POINT:
++          m = transform_translate(loc) * rot * transform_scale(scale);
++          break;
++        case NODE_MAPPING_TYPE_VECTOR:
++          m = rot * transform_scale(scale);
++          break;
++        case NODE_MAPPING_TYPE_TEXTURE:
++          if (scale.x == 0.0f || scale.y == 0.0f || scale.z == 0.0f) {
++            error = "a Mapping node of type Texture has a zero scale";
++            return false;
++          }
++          m = transform_scale(one_float3() / scale) * transform_inverse(rot) *
++              transform_translate(-loc);
++          break;
++        default:
++          error = "a Mapping node of type Normal is used";
++          return false;
++      }
++      /* Nodes closer to the UV map are applied first. */
++      tfm = tfm * m;
++      out = heightfield_skip_proxies(node->input("Vector")->link);
++      continue;
++    }
++    if (node->type == TextureCoordinateNode::get_node_type()) {
++      const TextureCoordinateNode *texco = static_cast<const TextureCoordinateNode *>(node);
++      if (out->name() != "UV" || texco->get_from_dupli()) {
++        error = "the texture coordinates are not UV coordinates of the mesh";
++        return false;
++      }
++      src.uv_tfm = tfm;
++      return true;
++    }
++    if (node->type == UVMapNode::get_node_type()) {
++      const UVMapNode *uvmap = static_cast<const UVMapNode *>(node);
++      if (uvmap->get_from_dupli()) {
++        error = "the UV Map node takes UVs from the instancer";
++        return false;
++      }
++      src.uv_tfm = tfm;
++      src.uv_map = uvmap->get_attribute();
++      return true;
++    }
++    error = string("the texture coordinates come from a node that is not supported (") +
++            node->type->name.string() + ")";
++    return false;
++  }
++  error = "the texture coordinates go through too many nodes";
++  return false;
++}
++
++/* Height from the image through value nodes. */
++inline bool heightfield_trace_height(Scene *scene,
++                                     ShaderOutput *out,
++                                     HeightfieldSource &src,
++                                     string &error)
++{
++  ShaderManager *shader_manager = scene->shader_manager.get();
++  const float3 gray = make_float3(shader_manager->linear_rgb_to_gray(make_float3(1, 0, 0)),
++                                  shader_manager->linear_rgb_to_gray(make_float3(0, 1, 0)),
++                                  shader_manager->linear_rgb_to_gray(make_float3(0, 0, 1)));
++
++  /* Operations from the Displacement node towards the image. */
++  vector<HeightfieldOp> ops;
++
++  for (int depth = 0; depth < 64; depth++) {
++    if (out == nullptr) {
++      error = "the height is a constant";
++      return false;
++    }
++    ShaderNode *node = out->parent;
++    const NodeType *type = node->type;
++
++    if (type == ImageTextureNode::get_node_type()) {
++      src.image_node = static_cast<ImageTextureNode *>(node);
++      src.use_alpha = (out->name() == "Alpha");
++      src.ops.assign(ops.rbegin(), ops.rend());
++      return heightfield_trace_uv(static_cast<ImageTextureNode *>(node), src, error);
++    }
++
++    ShaderInput *in = nullptr;
++    if (heightfield_is_convert(node)) {
++      in = node->inputs.empty() ? nullptr : node->inputs[0];
++      const SocketType::Type from = in ? in->type() : SocketType::UNDEFINED;
++      const SocketType::Type to = out->type();
++      auto is_color = [](const SocketType::Type t) {
++        return t == SocketType::COLOR || t == SocketType::VECTOR || t == SocketType::POINT ||
++               t == SocketType::NORMAL;
++      };
++      if (from == SocketType::FLOAT && to == SocketType::FLOAT) {
++      }
++      else if (is_color(from) && is_color(to)) {
++      }
++      else if (from == SocketType::COLOR && to == SocketType::FLOAT) {
++        ops.push_back([gray](HeightfieldValue &x) { x.value = dot(x.color, gray); });
++      }
++      else if (is_color(from) && to == SocketType::FLOAT) {
++        ops.push_back([](HeightfieldValue &x) { x.value = average(x.color); });
++      }
++      else if (from == SocketType::FLOAT && is_color(to)) {
++        ops.push_back([](HeightfieldValue &x) { x.color = make_float3(x.value); });
++      }
++      else {
++        error = "the height goes through a conversion that is not supported";
++        return false;
++      }
++    }
++    else if (type == MathNode::get_node_type()) {
++      const MathNode *math = static_cast<const MathNode *>(node);
++      int slot = 0;
++      in = heightfield_linked_input(node, {"Value1", "Value2", "Value3"}, &slot);
++      const NodeMathType math_type = math->get_math_type();
++      const float v[3] = {math->get_value1(), math->get_value2(), math->get_value3()};
++      const bool use_clamp = math->get_use_clamp();
++      ops.push_back([math_type, v, slot, use_clamp](HeightfieldValue &x) {
++        float a[3] = {v[0], v[1], v[2]};
++        a[slot] = x.value;
++        const float r = svm_math(math_type, a[0], a[1], a[2]);
++        x.value = use_clamp ? saturatef(r) : r;
++      });
++    }
++    else if (type == MapRangeNode::get_node_type()) {
++      const MapRangeNode *map = static_cast<const MapRangeNode *>(node);
++      if (!heightfield_unlinked(node, {"From Min", "From Max", "To Min", "To Max", "Steps"})) {
++        error = "a Map Range node has linked ranges";
++        return false;
++      }
++      in = node->input("Value");
++      const float from_min = map->get_from_min();
++      const float from_max = map->get_from_max();
++      const float to_min = map->get_to_min();
++      const float to_max = map->get_to_max();
++      const float steps = map->get_steps();
++      const NodeMapRangeType range_type = map->get_range_type();
++      const bool use_clamp = map->get_clamp();
++      ops.push_back([=](HeightfieldValue &x) {
++        if (from_max == from_min) {
++          x.value = 0.0f;
++          return;
++        }
++        float f = (x.value - from_min) / (from_max - from_min);
++        switch (range_type) {
++          case NODE_MAP_RANGE_STEPPED:
++            f = (steps > 0.0f) ? floorf(f * (steps + 1.0f)) / steps : 0.0f;
++            break;
++          case NODE_MAP_RANGE_SMOOTHSTEP:
++            f = (from_min > from_max) ? 1.0f - smoothstep(from_max, from_min, x.value) :
++                                        smoothstep(from_min, from_max, x.value);
++            break;
++          case NODE_MAP_RANGE_SMOOTHERSTEP: {
++            const float e0 = min(from_min, from_max);
++            const float e1 = max(from_min, from_max);
++            float t = clamp((x.value - e0) / (e1 - e0), 0.0f, 1.0f);
++            t = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
++            f = (from_min > from_max) ? 1.0f - t : t;
++            break;
++          }
++          default:
++            break;
++        }
++        float r = to_min + f * (to_max - to_min);
++        if (use_clamp && range_type != NODE_MAP_RANGE_SMOOTHSTEP &&
++            range_type != NODE_MAP_RANGE_SMOOTHERSTEP)
++        {
++          r = (to_max > to_min) ? clamp(r, to_min, to_max) : clamp(r, to_max, to_min);
++        }
++        x.value = r;
++      });
++    }
++    else if (type == ClampNode::get_node_type()) {
++      const ClampNode *cl = static_cast<const ClampNode *>(node);
++      if (!heightfield_unlinked(node, {"Min", "Max"})) {
++        error = "a Clamp node has linked limits";
++        return false;
++      }
++      in = node->input("Value");
++      float lo = cl->get_min();
++      float hi = cl->get_max();
++      if (cl->get_clamp_type() == NODE_CLAMP_RANGE && lo > hi) {
++        std::swap(lo, hi);
++      }
++      ops.push_back([lo, hi](HeightfieldValue &x) { x.value = clamp(x.value, lo, hi); });
++    }
++    else if (type == InvertNode::get_node_type()) {
++      if (!heightfield_unlinked(node, {"Fac"})) {
++        error = "an Invert node has a linked factor";
++        return false;
++      }
++      in = node->input("Color");
++      const float fac = static_cast<const InvertNode *>(node)->get_fac();
++      ops.push_back(
++          [fac](HeightfieldValue &x) { x.color = interp(x.color, one_float3() - x.color, fac); });
++    }
++    else if (type == GammaNode::get_node_type()) {
++      if (!heightfield_unlinked(node, {"Gamma"})) {
++        error = "a Gamma node has a linked gamma";
++        return false;
++      }
++      in = node->input("Color");
++      const float g = static_cast<const GammaNode *>(node)->get_gamma();
++      ops.push_back([g](HeightfieldValue &x) { x.color = svm_math_gamma_color(x.color, g); });
++    }
++    else if (type == BrightContrastNode::get_node_type()) {
++      if (!heightfield_unlinked(node, {"Bright", "Contrast"})) {
++        error = "a Brightness/Contrast node has linked settings";
++        return false;
++      }
++      in = node->input("Color");
++      const BrightContrastNode *bc = static_cast<const BrightContrastNode *>(node);
++      const float bright = bc->get_bright();
++      const float contrast = bc->get_contrast();
++      ops.push_back([bright, contrast](HeightfieldValue &x) {
++        x.color = svm_brightness_contrast(x.color, bright, contrast);
++      });
++    }
++    else if (type == RGBToBWNode::get_node_type()) {
++      in = node->input("Color");
++      ops.push_back([gray](HeightfieldValue &x) { x.value = dot(x.color, gray); });
++    }
++    else if (type == SeparateColorNode::get_node_type()) {
++      const SeparateColorNode *sep = static_cast<const SeparateColorNode *>(node);
++      if (sep->get_color_type() != NODE_COMBSEP_COLOR_RGB) {
++        error = "a Separate Color node is not in RGB mode";
++        return false;
++      }
++      in = node->input("Color");
++      const int channel = (out->name() == "Red") ? 0 : (out->name() == "Green") ? 1 : 2;
++      ops.push_back([channel](HeightfieldValue &x) { x.value = x.color[channel]; });
++    }
++    else if (type == RGBRampNode::get_node_type()) {
++      const RGBRampNode *ramp = static_cast<const RGBRampNode *>(node);
++      if (ramp->get_ramp().size() < 2 || ramp->get_ramp().size() != ramp->get_ramp_alpha().size())
++      {
++        error = "a Color Ramp node is empty";
++        return false;
++      }
++      in = node->input("Fac");
++      const array<packed_float3> colors = ramp->get_ramp();
++      const array<float> alphas = ramp->get_ramp_alpha();
++      const bool interpolate = ramp->get_interpolate();
++      if (out->name() == "Alpha") {
++        ops.push_back([alphas, interpolate](HeightfieldValue &x) {
++          x.value = float_ramp_lookup(alphas.data(), x.value, interpolate, false, alphas.size());
++        });
++      }
++      else {
++        ops.push_back([colors, interpolate](HeightfieldValue &x) {
++          x.color = rgb_ramp_lookup(colors.data(), x.value, interpolate, false, colors.size());
++        });
++      }
++    }
++    else if (type == RGBCurvesNode::get_node_type()) {
++      const RGBCurvesNode *curves = static_cast<const RGBCurvesNode *>(node);
++      if (!heightfield_unlinked(node, {"Fac"})) {
++        error = "an RGB Curves node has a linked factor";
++        return false;
++      }
++      in = node->input("Color");
++      const array<packed_float3> table = curves->get_curves();
++      if (table.size() >= 2) {
++        const float min_x = curves->get_min_x();
++        const float max_x = curves->get_max_x();
++        const float fac = curves->get_fac();
++        const bool extrapolate = curves->get_extrapolate();
++        ops.push_back([=](HeightfieldValue &x) {
++          const float3 pos = (x.color - make_float3(min_x)) / (max_x - min_x);
++          float3 r;
++          r.x = rgb_ramp_lookup(table.data(), pos.x, true, extrapolate, table.size()).x;
++          r.y = rgb_ramp_lookup(table.data(), pos.y, true, extrapolate, table.size()).y;
++          r.z = rgb_ramp_lookup(table.data(), pos.z, true, extrapolate, table.size()).z;
++          x.color = interp(x.color, r, fac);
++        });
++      }
++    }
++    else if (type == FloatCurveNode::get_node_type()) {
++      const FloatCurveNode *curve = static_cast<const FloatCurveNode *>(node);
++      if (!heightfield_unlinked(node, {"Factor"})) {
++        error = "a Float Curve node has a linked factor";
++        return false;
++      }
++      in = node->input("Value");
++      const array<float> table = curve->get_curve();
++      if (table.size() >= 2) {
++        const float min_x = curve->get_min_x();
++        const float max_x = curve->get_max_x();
++        const float fac = curve->get_fac();
++        const bool extrapolate = curve->get_extrapolate();
++        ops.push_back([=](HeightfieldValue &x) {
++          const float pos = (x.value - min_x) / (max_x - min_x);
++          const float r = float_ramp_lookup(table.data(), pos, true, extrapolate, table.size());
++          x.value += fac * (r - x.value);
++        });
++      }
++    }
++    else {
++      error = string("the height comes from a node that is not supported (") +
++              type->name.string() + "), use Bake Height Image";
++      return false;
++    }
++
++    if (in == nullptr) {
++      error = string("a ") + type->name.string() + " node has no single linked input";
++      return false;
++    }
++    out = in->link;
++  }
++
++  error = "the height goes through too many nodes";
++  return false;
++}
++
++/* Height source from the Displacement output of the material. */
++inline bool heightfield_from_graph(Scene *scene,
++                                   ShaderGraph *graph,
++                                   HeightfieldSource &src,
++                                   string &error)
++{
++  ShaderOutput *out = heightfield_skip_proxies(graph->output()->input("Displacement")->link);
++  if (out == nullptr) {
++    error = "nothing is connected to the Displacement output";
++    return false;
++  }
++  if (out->parent->type != DisplacementNode::get_node_type()) {
++    error = string("the Displacement output is not a Displacement node (") +
++            out->parent->type->name.string() + ")";
++    return false;
++  }
++  DisplacementNode *disp = static_cast<DisplacementNode *>(out->parent);
++  if (!heightfield_unlinked(disp, {"Midlevel", "Scale"})) {
++    error = "the Displacement node has a linked Midlevel or Scale";
++    return false;
++  }
++  src.scale = disp->get_scale();
++  src.midlevel = disp->get_midlevel();
++  return heightfield_trace_height(scene, disp->input("Height")->link, src, error);
++}
++
++/* Height of a pixel with this color and alpha. */
++inline float heightfield_source_eval(const HeightfieldSource &src,
++                                     const float3 color,
++                                     const float alpha)
++{
++  HeightfieldValue v;
++  v.color = color;
++  /* Image Color into the float Height always goes through a convert node in the graph. */
++  v.value = src.use_alpha ? alpha : 0.0f;
++  for (const HeightfieldOp &op : src.ops) {
++    op(v);
++  }
++  return isfinite_safe(v.value) ? v.value : 0.0f;
++}
++
++/* Settings of the heightfield from the source, except the pixels. */
++inline void heightfield_source_apply(const HeightfieldSource &src, ShaderHeightfield &hf)
++{
++  hf.scale = src.scale;
++  hf.midlevel = src.midlevel;
++  hf.uv_map = src.uv_map;
++  hf.uv_transform[0] = src.uv_tfm.x.x;
++  hf.uv_transform[1] = src.uv_tfm.x.y;
++  hf.uv_transform[2] = src.uv_tfm.x.w;
++  hf.uv_transform[3] = src.uv_tfm.y.x;
++  hf.uv_transform[4] = src.uv_tfm.y.y;
++  hf.uv_transform[5] = src.uv_tfm.y.w;
++}
++
++CCL_NAMESPACE_END
 diff --git a/intern/cycles/scene/object.cpp b/intern/cycles/scene/object.cpp
 index 399000d2..2f8be371 100644
 --- a/intern/cycles/scene/object.cpp
@@ -3347,7 +4172,7 @@ index 399000d2..2f8be371 100644
      if (geom->is_mesh()) {
        Mesh *mesh = static_cast<Mesh *>(geom);
 diff --git a/intern/cycles/scene/shader.cpp b/intern/cycles/scene/shader.cpp
-index 0a51f9d2..45ab205c 100644
+index 0a51f9d2..18014efc 100644
 --- a/intern/cycles/scene/shader.cpp
 +++ b/intern/cycles/scene/shader.cpp
 @@ -23,6 +23,7 @@
@@ -3358,29 +4183,37 @@ index 0a51f9d2..45ab205c 100644
  #include "util/transform.h"
  
  #include "scene/shader.tables"
-@@ -122,6 +123,145 @@ Shader::Shader() : Node(get_node_type())
+@@ -122,6 +123,163 @@ Shader::Shader() : Node(get_node_type())
    shadow_transparency_needs_realloc = true;
  }
  
-+uint64_t ShaderHeightfield::hash() const
++uint64_t ShaderHeightfield::pixels_hash() const
 +{
 +  if (!is_valid()) {
 +    return 0;
 +  }
 +  uint32_t h = util_murmur_hash3(pixels.data(), pixels.size() * sizeof(float), 0);
-+  const float params[9] = {scale,
++  const int params[3] = {width, height, max_resolution};
++  h = util_murmur_hash3(params, sizeof(params), h);
++  h = util_murmur_hash3(&filter_radius, sizeof(filter_radius), h);
++  return (uint64_t(h) << 1) | 1;
++}
++
++uint64_t ShaderHeightfield::hash(const uint64_t pixels) const
++{
++  if (!is_valid()) {
++    return 0;
++  }
++  uint32_t h = util_murmur_hash3(&pixels, sizeof(pixels), 0);
++  const float params[8] = {scale,
 +                           midlevel,
 +                           uv_transform[0],
 +                           uv_transform[1],
 +                           uv_transform[2],
 +                           uv_transform[3],
 +                           uv_transform[4],
-+                           uv_transform[5],
-+                           filter_radius};
++                           uv_transform[5]};
 +  h = util_murmur_hash3(params, sizeof(params), h);
-+  h = util_murmur_hash3(&max_resolution, sizeof(max_resolution), h);
-+  const int dims[2] = {width, height};
-+  h = util_murmur_hash3(dims, sizeof(dims), h);
 +  h = util_murmur_hash3(uv_map.c_str(), uv_map.length(), h);
 +  return (uint64_t(h) << 1) | 1;
 +}
@@ -3472,16 +4305,25 @@ index 0a51f9d2..45ab205c 100644
 +  }
 +
 +  /* Compare the unfiltered input, to skip all work when nothing changed. */
-+  const uint64_t new_hash = new_heightfield.hash();
++  const uint64_t new_pixels_hash = new_heightfield.pixels_hash();
++  const uint64_t new_hash = new_heightfield.hash(new_pixels_hash);
 +  if (new_hash == heightfield_hash) {
 +    return;
 +  }
 +
 +  if (new_heightfield.is_valid()) {
-+    if (new_heightfield.filter_radius > 0.0f) {
-+      heightfield_blur(new_heightfield);
++    if (new_pixels_hash == heightfield_pixels_hash && heightfield.is_valid()) {
++      /* Only the mapping, scale or midlevel changed: keep the filtered heights. */
++      new_heightfield.pixels = std::move(heightfield.pixels);
++      new_heightfield.width = heightfield.width;
++      new_heightfield.height = heightfield.height;
 +    }
-+    heightfield_downsample(new_heightfield);
++    else {
++      if (new_heightfield.filter_radius > 0.0f) {
++        heightfield_blur(new_heightfield);
++      }
++      heightfield_downsample(new_heightfield);
++    }
 +
 +    float vmin = FLT_MAX;
 +    float vmax = -FLT_MAX;
@@ -3497,6 +4339,7 @@ index 0a51f9d2..45ab205c 100644
 +
 +  heightfield = std::move(new_heightfield);
 +  heightfield_hash = new_hash;
++  heightfield_pixels_hash = new_pixels_hash;
 +  need_update_heightfield = true;
 +  tag_modified();
 +}
@@ -3504,7 +4347,7 @@ index 0a51f9d2..45ab205c 100644
  static float3 output_estimate_emission(ShaderOutput *output, bool &is_constant)
  {
    /* Only supports a few nodes for now, not arbitrary shader graphs. */
-@@ -396,6 +536,23 @@ void Shader::tag_update(Scene *scene)
+@@ -396,6 +554,23 @@ void Shader::tag_update(Scene *scene)
      node->global_attributes(this, &global_attributes);
    }
  
@@ -3528,7 +4371,7 @@ index 0a51f9d2..45ab205c 100644
    if (has_displacement) {
      if (displacement_method == DISPLACE_BOTH) {
        attributes.add(ATTR_STD_POSITION_UNDISPLACED);
-@@ -448,7 +605,8 @@ void Shader::tag_used(Scene *scene)
+@@ -448,7 +623,8 @@ void Shader::tag_used(Scene *scene)
  
  bool Shader::need_update_geometry() const
  {
@@ -3538,7 +4381,7 @@ index 0a51f9d2..45ab205c 100644
  }
  
  /* Shader Manager */
-@@ -610,6 +768,162 @@ void ShaderManager::device_update_post(Device *device,
+@@ -610,6 +786,162 @@ void ShaderManager::device_update_post(Device *device,
    /* This runs after kernels have been loaded, so can copy to device. */
    dscene->shaders.copy_to_device_if_modified();
    dscene->svm_nodes.copy_to_device_if_modified();
@@ -3701,7 +4544,7 @@ index 0a51f9d2..45ab205c 100644
  }
  
  void ShaderManager::device_update_common(Device * /*device*/,
-@@ -626,6 +940,9 @@ void ShaderManager::device_update_common(Device * /*device*/,
+@@ -626,6 +958,9 @@ void ShaderManager::device_update_common(Device * /*device*/,
    KernelShader *kshader = dscene->shaders.alloc(scene->shaders.size());
    bool has_transparent_shadow = false;
  
@@ -3711,7 +4554,7 @@ index 0a51f9d2..45ab205c 100644
    for (Shader *shader : scene->shaders) {
      uint flag = 0;
  
-@@ -712,6 +1029,8 @@ void ShaderManager::device_update_common(Device * /*device*/,
+@@ -712,6 +1047,8 @@ void ShaderManager::device_update_common(Device * /*device*/,
      kshader->constant_emission[1] = shader->emission_estimate.y;
      kshader->constant_emission[2] = shader->emission_estimate.z;
      kshader->cryptomatte_id = util_hash_to_float(cryptomatte_id);
@@ -3720,7 +4563,7 @@ index 0a51f9d2..45ab205c 100644
      kshader++;
  
      has_transparent_shadow |= (flag & SD_HAS_TRANSPARENT_SHADOW) != 0;
-@@ -763,6 +1082,9 @@ void ShaderManager::device_free_common(Device * /*device*/, DeviceScene *dscene,
+@@ -763,6 +1100,9 @@ void ShaderManager::device_free_common(Device * /*device*/, DeviceScene *dscene,
    thin_film_table_offset_ = TABLE_OFFSET_INVALID;
  
    dscene->shaders.free();
@@ -3731,7 +4574,7 @@ index 0a51f9d2..45ab205c 100644
  
  void ShaderManager::add_default(Scene *scene)
 diff --git a/intern/cycles/scene/shader.h b/intern/cycles/scene/shader.h
-index 6c13f3ba..a4731eb5 100644
+index 6c13f3ba..2261a54d 100644
 --- a/intern/cycles/scene/shader.h
 +++ b/intern/cycles/scene/shader.h
 @@ -24,6 +24,7 @@
@@ -3742,7 +4585,7 @@ index 6c13f3ba..a4731eb5 100644
  
  CCL_NAMESPACE_BEGIN
  
-@@ -68,6 +69,40 @@ enum DisplacementMethod {
+@@ -68,6 +69,42 @@ enum DisplacementMethod {
   * volume and displacement, that the shader manager will compile and execute
   * separately. */
  
@@ -3777,19 +4620,22 @@ index 6c13f3ba..a4731eb5 100644
 +  {
 +    return use && width > 0 && height > 0 && pixels.size() == size_t(width) * size_t(height);
 +  }
-+  uint64_t hash() const;
++  /* Hash of the input heights and their filtering, and of everything given the former. */
++  uint64_t pixels_hash() const;
++  uint64_t hash(uint64_t pixels_hash) const;
 +};
 +
  class Shader : public Node {
   public:
    NODE_DECLARE
-@@ -88,6 +123,18 @@ class Shader : public Node {
+@@ -88,6 +125,19 @@ class Shader : public Node {
    /* displacement */
    NODE_SOCKET_API(DisplacementMethod, displacement_method)
  
 +  /* Ray-traced heightfield, set with set_heightfield(). */
 +  ShaderHeightfield heightfield;
 +  uint64_t heightfield_hash = 0;
++  uint64_t heightfield_pixels_hash = 0;
 +  bool need_update_heightfield = false;
 +
 +  /* Replace the heightfield, tagging geometry for update if anything changed. */
@@ -3802,7 +4648,7 @@ index 6c13f3ba..a4731eb5 100644
    float prev_volume_step_rate;
    bool prev_has_surface_shadow_transparency;
  
-@@ -279,6 +326,7 @@ class ShaderManager {
+@@ -279,6 +329,7 @@ class ShaderManager {
                                        Progress &progress) = 0;
  
    void device_update_common(Device *device, DeviceScene *dscene, Scene *scene, Progress &progress);
