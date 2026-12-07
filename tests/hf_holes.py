@@ -227,34 +227,39 @@ def render(sc, name, kind):
     stats.append(line)
 
 
-img = None
-for obj in objects:
-    center = (0, 0, 0) if obj == "cube" else (0, -4.1138, 0)
-    scale = 0.93 if obj == "cube" else 0.32
-    for mode in modes:
-        for kind in ("beauty", "diag", "close", "inside"):
-            diag = kind != "beauty"
-            sc = scene(diag)
-            img = height_image()
-            mat = material("M_" + mode, img, scale, mode, diag)
-            if obj == "cube":
-                make_cube(mat)
-            else:
-                make_rock(mat, center)
-            if kind in ("beauty", "diag"):
-                # Camera of the report (looks at the cube, the rock is to its left).
-                cam = camera(sc, (7.3589, -6.9258, 4.9583), rot=(1.1093, 0.0, 0.8149))
-                if obj == "rock":
-                    camera(sc, (4.2, -9.6, 3.0), target=center, lens=50)
-            elif kind == "close":
-                c = Vector(center)
-                camera(sc, tuple(c + Vector((2.6, -2.2, 2.0))), target=tuple(c + Vector((0.6, -0.6, 0.5))),
-                       lens=35)
-            else:
-                camera(sc, center, rot=(math.radians(90), 0, 0), pano=True)
-                sc.render.resolution_x, sc.render.resolution_y = 720, 360
-            render(sc, "%s_%s_%s" % (kind, obj, mode.lower()), kind)
+def main():
+    img = None
+    for obj in objects:
+        center = (0, 0, 0) if obj == "cube" else (0, -4.1138, 0)
+        scale = 0.93 if obj == "cube" else 0.32
+        for mode in modes:
+            for kind in ("beauty", "diag", "close", "inside"):
+                diag = kind != "beauty"
+                sc = scene(diag)
+                img = height_image()
+                mat = material("M_" + mode, img, scale, mode, diag)
+                if obj == "cube":
+                    make_cube(mat)
+                else:
+                    make_rock(mat, center)
+                if kind in ("beauty", "diag"):
+                    # Camera of the report (looks at the cube, the rock is to its left).
+                    cam = camera(sc, (7.3589, -6.9258, 4.9583), rot=(1.1093, 0.0, 0.8149))
+                    if obj == "rock":
+                        camera(sc, (4.2, -9.6, 3.0), target=center, lens=50)
+                elif kind == "close":
+                    c = Vector(center)
+                    camera(sc, tuple(c + Vector((2.6, -2.2, 2.0))), target=tuple(c + Vector((0.6, -0.6, 0.5))),
+                           lens=35)
+                else:
+                    camera(sc, center, rot=(math.radians(90), 0, 0), pano=True)
+                    sc.render.resolution_x, sc.render.resolution_y = 720, 360
+                render(sc, "%s_%s_%s" % (kind, obj, mode.lower()), kind)
 
-with open(os.path.join(out, "stats.txt"), "w") as f:
-    f.write("\n".join(stats) + "\n")
-print("\n".join(stats))
+    with open(os.path.join(out, "stats.txt"), "w") as f:
+        f.write("\n".join(stats) + "\n")
+    print("\n".join(stats))
+
+
+if __name__ == "__main__":
+    main()
