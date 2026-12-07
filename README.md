@@ -36,9 +36,11 @@ Uwagi:
 - **Level of Detail** (domyślnie 2048) zmniejsza mapę wysokości przed renderem, jak w Octane:
   niżej = szybciej i mniej pamięci. „Original” używa pełnej rozdzielczości.
 - Obraz zawsze się powtarza (tiling). Maksymalny rozmiar: 16384 px.
-- Najszybciej działa na siatkach o małej liczbie dużych trójkątów (podłoże, ściany).
-  Na gęstych siatkach z dużym displacementem powłoki trójkątów mocno na siebie
-  zachodzą i render jest wolniejszy.
+- Każdy trójkąt jest w BVH dzielony na łatki ok. 32×32 teksele, a pudełko każdej łatki
+  jest liczone z tego samego przekształcenia co w jądrze, z wysokości pod łatką. Dzięki temu
+  duża skala displacementu na zakrzywionych siatkach kosztuje niewiele: kula z teksturą
+  kamienia renderuje się przy Scale 0.1 / 0.5 / 1.5 w 3.9 / 5.1 / 9.8 s (wcześniej
+  8.4 / 52 / 423 s, CPU, 2 wątki).
 - Obsługiwane urządzenia: **OptiX** i **CPU**. Na CUDA bez OptiX, HIP itp. powierzchnia
   renderuje się płasko.
 - Siatki z motion blur renderują się płasko.

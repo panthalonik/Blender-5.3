@@ -3145,18 +3145,20 @@ index 0979d028..ebc6a343 100644
    device_vector<float> lookup_table;
  
 diff --git a/intern/cycles/scene/geometry.cpp b/intern/cycles/scene/geometry.cpp
-index 5f5a06ad..3f19c542 100644
+index 5f5a06ad..2601eeca 100644
 --- a/intern/cycles/scene/geometry.cpp
 +++ b/intern/cycles/scene/geometry.cpp
-@@ -30,6 +30,7 @@
+@@ -30,6 +30,9 @@
  #include "util/log.h"
  #include "util/progress.h"
  #include "util/task.h"
 +#include "util/tbb.h"
++
++#include <atomic>
  
  CCL_NAMESPACE_BEGIN
  
-@@ -193,6 +194,29 @@ bool Geometry::has_true_displacement() const
+@@ -193,6 +196,29 @@ bool Geometry::has_true_displacement() const
    return false;
  }
  
@@ -3186,7 +3188,7 @@ index 5f5a06ad..3f19c542 100644
  bool Geometry::has_motion_blur() const
  {
    if (!use_motion_blur) {
-@@ -447,6 +471,331 @@ void GeometryManager::geom_calc_offset(Scene *scene, BVHLayout bvh_layout)
+@@ -447,6 +473,454 @@ void GeometryManager::geom_calc_offset(Scene *scene, BVHLayout bvh_layout)
    }
  }
  
@@ -3206,12 +3208,256 @@ index 5f5a06ad..3f19c542 100644
 + * texels, each a custom primitive with bounds from the heights under it. Ray tracing hardware
 + * (or Embree) then skips most of the shell, and the intersection program only walks a small
 + * part of the height texture. Regular triangles of such meshes are a single patch. */
-+#define HEIGHTFIELD_PATCH_TEXELS 16.0f
++#define HEIGHTFIELD_PATCH_TEXELS 32.0f
 +#define HEIGHTFIELD_MAX_PATCHES_PER_MESH (4 * 1024 * 1024)
 +
 +static float heightfield_triangle_span(const float2 st[3])
 +{
 +  return max(max(len(st[1] - st[0]), len(st[2] - st[1])), len(st[0] - st[2]));
++}
++
++/* Affine maps from (u, v, h) of a triangle (base barycentrics and height) to the object space
++ * position in its shell, one for each tetrahedron of the prism exactly as in
++ * heightfield_prism_setup() in the kernel. A surface point in a patch is the image of a point of
++ * the patch prism (the sub-triangle times the height range of the patch) under the map of one
++ * tetrahedron, so the images of the six patch prism corners under all maps bound it. */
++struct HeightfieldShellMaps {
++  int num = 0;
++  Transform map[3];
++  /* Size of the shell, for tolerances. */
++  float size = 0.0f;
++};
++
++static bool heightfield_affine_map(const float3 p[4], const float3 X[4], Transform &tfm)
++{
++  /* X = M * p + c, with M = dX * inverse(dp). */
++  const float3 dp1 = p[1] - p[0], dp2 = p[2] - p[0], dp3 = p[3] - p[0];
++  const float3 dX1 = X[1] - X[0], dX2 = X[2] - X[0], dX3 = X[3] - X[0];
++  const float3 c23 = cross(dp2, dp3);
++  const float det = dot(dp1, c23);
++  if (!(fabsf(det) > 1e-30f)) {
++    return false;
++  }
++  /* Rows of the inverse of the matrix with columns dp1, dp2, dp3. */
++  const float3 r0 = c23 / det;
++  const float3 r1 = cross(dp3, dp1) / det;
++  const float3 r2 = cross(dp1, dp2) / det;
++  /* M = [dX1 dX2 dX3] * [r0; r1; r2]: row k of M is dX1[k] * r0 + dX2[k] * r1 + dX3[k] * r2. */
++  const float3 m0 = dX1.x * r0 + dX2.x * r1 + dX3.x * r2;
++  const float3 m1 = dX1.y * r0 + dX2.y * r1 + dX3.y * r2;
++  const float3 m2 = dX1.z * r0 + dX2.z * r1 + dX3.z * r2;
++  tfm.x = make_float4(m0.x, m0.y, m0.z, X[0].x - dot(m0, p[0]));
++  tfm.y = make_float4(m1.x, m1.y, m1.z, X[0].y - dot(m1, p[0]));
++  tfm.z = make_float4(m2.x, m2.y, m2.z, X[0].z - dot(m2, p[0]));
++  return true;
++}
++
++static void heightfield_shell_maps(const Mesh *mesh,
++                                   const size_t i,
++                                   const ShaderHeightfield &hf,
++                                   const packed_normal *vertex_normal,
++                                   const packed_normal *corner_normal,
++                                   HeightfieldShellMaps &maps)
++{
++  const Mesh::Triangle tri = mesh->get_triangle(i);
++  const packed_float3 *verts = mesh->get_position();
++  const float3 V[3] = {float3(verts[tri.v[0]]), float3(verts[tri.v[1]]), float3(verts[tri.v[2]])};
++
++  /* Offset directions. Heightfield meshes never have their transform applied, so the face
++   * normal is not flipped for negative scale. */
++  const float3 Ng = safe_normalize(cross(V[1] - V[0], V[2] - V[0]));
++  float3 N[3] = {Ng, Ng, Ng};
++  const array<bool> &tri_smooth = mesh->get_smooth();
++  if (i < tri_smooth.size() && tri_smooth[i] && (vertex_normal || corner_normal)) {
++    for (int k = 0; k < 3; k++) {
++      N[k] = safe_normalize(corner_normal ? corner_normal[i * 3 + k].decode() :
++                                            vertex_normal[tri.v[k]].decode());
++      if (is_zero(N[k])) {
++        N[k] = Ng;
++      }
++    }
++  }
++  const bool affine = (N[0] == N[1] && N[1] == N[2]);
++
++  /* Corners sorted by vertex index. */
++  int c[3] = {0, 1, 2};
++  if (tri.v[c[0]] > tri.v[c[1]]) {
++    std::swap(c[0], c[1]);
++  }
++  if (tri.v[c[1]] > tri.v[c[2]]) {
++    std::swap(c[1], c[2]);
++  }
++  if (tri.v[c[0]] > tri.v[c[1]]) {
++    std::swap(c[0], c[1]);
++  }
++
++  float lo = hf.lo;
++  float hi = hf.hi;
++  const float min_thickness = 1e-5f * (len(V[1] - V[0]) + len(V[2] - V[0])) + 1e-7f;
++  if (hi - lo < min_thickness) {
++    const float mid = 0.5f * (lo + hi);
++    lo = mid - 0.5f * min_thickness;
++    hi = mid + 0.5f * min_thickness;
++  }
++
++  /* Prism vertices and their (u, v, h). */
++  const float2 bary[3] = {make_float2(0.0f, 0.0f), make_float2(1.0f, 0.0f), make_float2(0.0f, 1.0f)};
++  float3 P[6], T[6];
++  BoundBox shell = BoundBox::empty;
++  for (int k = 0; k < 3; k++) {
++    P[k] = V[c[k]] + N[c[k]] * lo;
++    P[k + 3] = V[c[k]] + N[c[k]] * hi;
++    T[k] = make_float3(bary[c[k]].x, bary[c[k]].y, lo);
++    T[k + 3] = make_float3(bary[c[k]].x, bary[c[k]].y, hi);
++    shell.grow(P[k]);
++    shell.grow(P[k + 3]);
++  }
++  maps.size = len(shell.size());
++
++  /* Tetrahedra as in heightfield_tet_indices(), the first one covers an affine prism. */
++  const int tets[3][4] = {{0, 1, 2, 5}, {0, 1, 4, 5}, {0, 3, 4, 5}};
++  maps.num = 0;
++  for (int t = 0; t < (affine ? 1 : 3); t++) {
++    const float3 p[4] = {T[tets[t][0]], T[tets[t][1]], T[tets[t][2]], T[tets[t][3]]};
++    const float3 X[4] = {P[tets[t][0]], P[tets[t][1]], P[tets[t][2]], P[tets[t][3]]};
++    if (heightfield_affine_map(p, X, maps.map[maps.num])) {
++      maps.num++;
++    }
++  }
++}
++
++/* Range of heights under the part of the texture with these texel coordinates. */
++static void heightfield_height_range(const ShaderHeightfield &hf,
++                                     const float2 st[3],
++                                     float &h_lo,
++                                     float &h_hi)
++{
++  const float2 st_min = min(min(st[0], st[1]), st[2]);
++  const float2 st_max = max(max(st[0], st[1]), st[2]);
++  if (!(st_max.x - st_min.x < 1024.0f && st_max.y - st_min.y < 1024.0f)) {
++    h_lo = hf.lo;
++    h_hi = hf.hi;
++    return;
++  }
++  /* The surface between texel centers interpolates the texels around it. */
++  const int x0 = int(floorf(st_min.x));
++  const int y0 = int(floorf(st_min.y));
++  const int x1 = int(floorf(st_max.x)) + 1;
++  const int y1 = int(floorf(st_max.y)) + 1;
++  float v_min = FLT_MAX;
++  float v_max = -FLT_MAX;
++  for (int y = y0; y <= y1; y++) {
++    const int yw = ((y % hf.height) + hf.height) % hf.height;
++    const float *row = hf.pixels.data() + size_t(yw) * hf.width;
++    for (int x = x0; x <= x1; x++) {
++      const int xw = ((x % hf.width) + hf.width) % hf.width;
++      v_min = min(v_min, row[xw]);
++      v_max = max(v_max, row[xw]);
++    }
++  }
++  const float a = (v_min - hf.midlevel) * hf.scale;
++  const float b = (v_max - hf.midlevel) * hf.scale;
++  /* Slightly enlarged for the 16 bit quantization of the heights. */
++  const float q = 2.0f * (hf.hi - hf.lo) / 65535.0f;
++  h_lo = min(a, b) - q;
++  h_hi = max(a, b) + q;
++}
++
++/* Add the patch (n, pi, pj, down) of a heightfield triangle. */
++static void heightfield_add_patch(const HeightfieldShellMaps &maps,
++                                  const ShaderHeightfield &hf,
++                                  const int base_prim,
++                                  const float2 tst[3],
++                                  const int n,
++                                  const int pi,
++                                  const int pj,
++                                  const bool down,
++                                  vector<int4> &patches,
++                                  vector<BoundBox> &bounds)
++{
++  /* Corners of the sub-triangle in base barycentrics (u, v), and in texels. */
++  const double inv_n = 1.0 / double(n);
++  float2 b[3];
++  if (!down) {
++    b[0] = make_float2(float(pi * inv_n), float(pj * inv_n));
++    b[1] = make_float2(float((pi + 1) * inv_n), float(pj * inv_n));
++    b[2] = make_float2(float(pi * inv_n), float((pj + 1) * inv_n));
++  }
++  else {
++    b[0] = make_float2(float((pi + 1) * inv_n), float(pj * inv_n));
++    b[1] = make_float2(float((pi + 1) * inv_n), float((pj + 1) * inv_n));
++    b[2] = make_float2(float(pi * inv_n), float((pj + 1) * inv_n));
++  }
++  float2 st[3];
++  for (int k = 0; k < 3; k++) {
++    st[k] = tst[0] * (1.0f - b[k].x - b[k].y) + tst[1] * b[k].x + tst[2] * b[k].y;
++  }
++
++  float h_lo, h_hi;
++  heightfield_height_range(hf, st, h_lo, h_hi);
++
++  /* Bounds of the patch prism under the maps of the shell. */
++  BoundBox box = BoundBox::empty;
++  for (int t = 0; t < maps.num; t++) {
++    for (int k = 0; k < 3; k++) {
++      box.grow(transform_point(&maps.map[t], make_float3(b[k].x, b[k].y, h_lo)));
++      box.grow(transform_point(&maps.map[t], make_float3(b[k].x, b[k].y, h_hi)));
++    }
++  }
++
++  /* Tolerance for the clipping of rays to tetrahedra and patches in the kernel. */
++  const float slack = 1e-4f * maps.size + 1e-7f;
++  box.min -= make_float3(slack);
++  box.max += make_float3(slack);
++  patches.push_back(make_int4(base_prim, n, pi, 2 * pj + (down ? 1 : 0)));
++  bounds.push_back(box);
++}
++
++/* All patches of a triangle, a single one for triangles without heightfield. */
++static void heightfield_triangle_patches(const Mesh *mesh,
++                                         const size_t i,
++                                         const Shader *shader,
++                                         const float2 tst[3],
++                                         const packed_normal *vertex_normal,
++                                         const packed_normal *corner_normal,
++                                         const float patch_texels,
++                                         vector<int4> &patches,
++                                         vector<BoundBox> &bounds)
++{
++  const int base_prim = int(mesh->prim_offset + i);
++  if (!shader) {
++    /* Regular triangle. */
++    BoundBox box = BoundBox::empty;
++    mesh->get_triangle(i).bounds_grow(mesh->get_position(), box);
++    patches.push_back(make_int4(base_prim, 1, 0, 0));
++    bounds.push_back(box);
++    return;
++  }
++
++  const ShaderHeightfield &hf = shader->heightfield;
++  HeightfieldShellMaps maps;
++  heightfield_shell_maps(mesh, i, hf, vertex_normal, corner_normal, maps);
++  if (maps.num == 0) {
++    /* Degenerate triangle, bounded by its shell. */
++    BoundBox box = BoundBox::empty;
++    mesh->get_triangle(i).bounds_grow(mesh->get_position(), box);
++    const float extent = max(fabsf(hf.lo), fabsf(hf.hi)) + 1e-6f;
++    box.min -= make_float3(extent);
++    box.max += make_float3(extent);
++    patches.push_back(make_int4(base_prim, 1, 0, 0));
++    bounds.push_back(box);
++    return;
++  }
++
++  const int n = clamp(int(ceilf(heightfield_triangle_span(tst) / patch_texels)), 1, 4096);
++  for (int pj = 0; pj < n; pj++) {
++    for (int pi = 0; pi + pj < n; pi++) {
++      heightfield_add_patch(maps, hf, base_prim, tst, n, pi, pj, false, patches, bounds);
++      if (pi + pj + 1 < n) {
++        heightfield_add_patch(maps, hf, base_prim, tst, n, pi, pj, true, patches, bounds);
++      }
++    }
++  }
 +}
 +
 +void GeometryManager::device_update_heightfield_st(DeviceScene *dscene,
@@ -3275,8 +3521,6 @@ index 5f5a06ad..3f19c542 100644
 +      continue;
 +    }
 +    const array<int> &tri_shader = mesh->get_shader();
-+    const array<bool> &tri_smooth = mesh->get_smooth();
-+    const packed_float3 *verts = mesh->get_position();
 +
 +    const Attribute *attr_vN = mesh->attributes.find(ATTR_STD_VERTEX_NORMAL);
 +    const Attribute *attr_cN = mesh->attributes.find(ATTR_STD_CORNER_NORMAL);
@@ -3321,178 +3565,59 @@ index 5f5a06ad..3f19c542 100644
 +      }
 +    }
 +
-+    /* Number of patches per triangle edge, with a larger patch size for huge meshes. */
++    /* Patches of every triangle, a grid of about HEIGHTFIELD_PATCH_TEXELS texels. Triangles are
++     * processed in blocks in parallel, the patches of a block are in order of its triangles. */
 +    float patch_texels = HEIGHTFIELD_PATCH_TEXELS;
-+    vector<int> tri_n(num_triangles, 1);
-+    for (int attempt = 0; attempt < 16; attempt++) {
-+      size_t total = 0;
-+      for (size_t i = 0; i < num_triangles; i++) {
-+        int n = 1;
-+        if (shaders[i]) {
-+          const float span = heightfield_triangle_span(&mesh_st[i * 3]);
-+          n = clamp(int(ceilf(span / patch_texels)), 1, 4096);
++    const size_t block_size = 256;
++    const size_t num_blocks = divide_up(num_triangles, block_size);
++    vector<vector<int4>> block_patches(num_blocks);
++    vector<vector<BoundBox>> block_bounds(num_blocks);
++
++    for (int attempt = 0; attempt < 32; attempt++) {
++      std::atomic<size_t> total = 0;
++      parallel_for(size_t(0), num_blocks, [&](const size_t block) {
++        vector<int4> &out_patches = block_patches[block];
++        vector<BoundBox> &out_bounds = block_bounds[block];
++        out_patches.clear();
++        out_bounds.clear();
++        const size_t end = min(num_triangles, (block + 1) * block_size);
++        for (size_t i = block * block_size; i < end; i++) {
++          heightfield_triangle_patches(mesh,
++                                       i,
++                                       shaders[i],
++                                       &mesh_st[i * 3],
++                                       vertex_normal,
++                                       corner_normal,
++                                       patch_texels,
++                                       out_patches,
++                                       out_bounds);
 +        }
-+        tri_n[i] = n;
-+        total += size_t(n) * n;
-+      }
++        total += out_patches.size();
++      });
 +      if (total <= HEIGHTFIELD_MAX_PATCHES_PER_MESH) {
 +        break;
 +      }
++      /* Too many patches for a huge mesh: use larger ones. */
 +      patch_texels *= 1.5f;
 +    }
 +
 +    size_t mesh_patches = 0;
-+    for (size_t i = 0; i < num_triangles; i++) {
-+      mesh_patches += size_t(tri_n[i]) * tri_n[i];
++    for (size_t block = 0; block < num_blocks; block++) {
++      mesh_patches += block_patches[block].size();
 +    }
 +    mesh->heightfield_patch_offset = int(num_patches);
-+    mesh->heightfield_patches.resize(mesh_patches);
-+    mesh->heightfield_patch_bounds.resize(mesh_patches);
-+
-+    /* Patches in order of triangles. */
-+    vector<size_t> tri_first_patch(num_triangles + 1, 0);
-+    for (size_t i = 0; i < num_triangles; i++) {
-+      tri_first_patch[i + 1] = tri_first_patch[i] + size_t(tri_n[i]) * tri_n[i];
++    mesh->heightfield_patches.clear();
++    mesh->heightfield_patch_bounds.clear();
++    mesh->heightfield_patches.reserve(mesh_patches);
++    mesh->heightfield_patch_bounds.reserve(mesh_patches);
++    for (size_t block = 0; block < num_blocks; block++) {
++      mesh->heightfield_patches.insert(mesh->heightfield_patches.end(),
++                                       block_patches[block].begin(),
++                                       block_patches[block].end());
++      mesh->heightfield_patch_bounds.insert(mesh->heightfield_patch_bounds.end(),
++                                            block_bounds[block].begin(),
++                                            block_bounds[block].end());
 +    }
-+
-+    parallel_for(size_t(0), num_triangles, [&](const size_t i) {
-+      const Mesh::Triangle tri = mesh->get_triangle(i);
-+      const int base_prim = int(mesh->prim_offset + i);
-+      const int n = tri_n[i];
-+      int4 *patches = mesh->heightfield_patches.data() + tri_first_patch[i];
-+      BoundBox *bounds = mesh->heightfield_patch_bounds.data() + tri_first_patch[i];
-+
-+      const float3 V[3] = {float3(verts[tri.v[0]]), float3(verts[tri.v[1]]), float3(verts[tri.v[2]])};
-+      const Shader *shader = shaders[i];
-+
-+      if (!shader) {
-+        /* Regular triangle. */
-+        patches[0] = make_int4(base_prim, 1, 0, 0);
-+        bounds[0] = BoundBox::empty;
-+        tri.bounds_grow(verts, bounds[0]);
-+        return;
-+      }
-+
-+      const ShaderHeightfield &hf = shader->heightfield;
-+      const float global_extent = max(fabsf(hf.lo), fabsf(hf.hi));
-+
-+      /* Offset directions, as in heightfield_prism_setup() in the kernel. */
-+      float3 N[3];
-+      float3 Ng = safe_normalize(cross(V[1] - V[0], V[2] - V[0]));
-+      if (i < tri_smooth.size() && tri_smooth[i] && (vertex_normal || corner_normal)) {
-+        for (int k = 0; k < 3; k++) {
-+          N[k] = safe_normalize(corner_normal ? corner_normal[i * 3 + k].decode() :
-+                                                vertex_normal[tri.v[k]].decode());
-+          if (is_zero(N[k])) {
-+            N[k] = Ng;
-+          }
-+        }
-+      }
-+      else {
-+        /* The kernel uses the face normal with its orientation for negative scale, so bound both
-+         * directions. */
-+        N[0] = N[1] = N[2] = Ng;
-+      }
-+      const bool flat_normals = (N[0] == N[1] && N[1] == N[2]);
-+      const float normal_spread = max(max(len(N[0] - N[1]), len(N[1] - N[2])),
-+                                      len(N[0] - N[2]));
-+      const float3 n_min = min(min(N[0], N[1]), N[2]);
-+      const float3 n_max = max(max(N[0], N[1]), N[2]);
-+
-+      const float2 *tst = &mesh_st[i * 3];
-+      const float inv_n = 1.0f / float(n);
-+      int index = 0;
-+      for (int pj = 0; pj < n; pj++) {
-+        for (int pi = 0; pi + pj < n; pi++) {
-+          for (int down = 0; down < 2; down++) {
-+            if (down && pi + pj + 1 >= n) {
-+              continue;
-+            }
-+            /* Corners of the sub-triangle in base barycentrics (u, v). */
-+            float2 b[3];
-+            if (!down) {
-+              b[0] = make_float2(pi * inv_n, pj * inv_n);
-+              b[1] = make_float2((pi + 1) * inv_n, pj * inv_n);
-+              b[2] = make_float2(pi * inv_n, (pj + 1) * inv_n);
-+            }
-+            else {
-+              b[0] = make_float2((pi + 1) * inv_n, pj * inv_n);
-+              b[1] = make_float2((pi + 1) * inv_n, (pj + 1) * inv_n);
-+              b[2] = make_float2(pi * inv_n, (pj + 1) * inv_n);
-+            }
-+
-+            /* Heights under the patch. */
-+            float2 st_min = make_float2(FLT_MAX, FLT_MAX);
-+            float2 st_max = make_float2(-FLT_MAX, -FLT_MAX);
-+            BoundBox box = BoundBox::empty;
-+            for (int k = 0; k < 3; k++) {
-+              const float w0 = 1.0f - b[k].x - b[k].y;
-+              const float2 pst = tst[0] * w0 + tst[1] * b[k].x + tst[2] * b[k].y;
-+              st_min = min(st_min, pst);
-+              st_max = max(st_max, pst);
-+              box.grow(V[0] * w0 + V[1] * b[k].x + V[2] * b[k].y);
-+            }
-+            float h_lo = hf.lo;
-+            float h_hi = hf.hi;
-+            if (st_max.x - st_min.x < 1024.0f && st_max.y - st_min.y < 1024.0f) {
-+              const int x0 = int(floorf(st_min.x));
-+              const int y0 = int(floorf(st_min.y));
-+              const int x1 = int(floorf(st_max.x)) + 1;
-+              const int y1 = int(floorf(st_max.y)) + 1;
-+              float v_min = FLT_MAX;
-+              float v_max = -FLT_MAX;
-+              for (int y = y0; y <= y1; y++) {
-+                const int yw = ((y % hf.height) + hf.height) % hf.height;
-+                const float *row = hf.pixels.data() + size_t(yw) * hf.width;
-+                for (int x = x0; x <= x1; x++) {
-+                  const int xw = ((x % hf.width) + hf.width) % hf.width;
-+                  v_min = min(v_min, row[xw]);
-+                  v_max = max(v_max, row[xw]);
-+                }
-+              }
-+              const float a = (v_min - hf.midlevel) * hf.scale;
-+              const float c = (v_max - hf.midlevel) * hf.scale;
-+              /* Slightly enlarged for the 16 bit quantization of the heights. */
-+              const float q = 2.0f * (hf.hi - hf.lo) / 65535.0f;
-+              h_lo = min(a, c) - q;
-+              h_hi = max(a, c) + q;
-+            }
-+
-+            /* Surface points are V + h * n2 + lo * (n1 - n2) with n1, n2 convex combinations of
-+             * the vertex normals (see kernel/geom/heightfield.h). */
-+            float3 offset_min, offset_max;
-+            if (flat_normals && shader) {
-+              const float3 a = N[0] * h_lo;
-+              const float3 c = N[0] * h_hi;
-+              offset_min = min(a, c);
-+              offset_max = max(a, c);
-+            }
-+            else {
-+              const float3 p0 = n_min * h_lo, p1 = n_min * h_hi, p2 = n_max * h_lo,
-+                           p3 = n_max * h_hi;
-+              offset_min = min(min(p0, p1), min(p2, p3));
-+              offset_max = max(max(p0, p1), max(p2, p3));
-+            }
-+            const float slack = global_extent * normal_spread +
-+                                1e-5f * (len(box.size()) + global_extent) + 1e-7f;
-+            /* Flat (unsmoothed) faces use the face normal, possibly flipped for negative scale. */
-+            if (!(i < tri_smooth.size() && tri_smooth[i])) {
-+              const float3 a = min(offset_min, -offset_max);
-+              const float3 c = max(offset_max, -offset_min);
-+              offset_min = a;
-+              offset_max = c;
-+            }
-+            box.min += offset_min - make_float3(slack);
-+            box.max += offset_max + make_float3(slack);
-+
-+            patches[index] = make_int4(base_prim, n, pi, 2 * pj + down);
-+            bounds[index] = box;
-+            index++;
-+          }
-+        }
-+      }
-+      assert(index == n * n);
-+    });
 +
 +    num_patches += mesh_patches;
 +    mesh->heightfield_st.assign(mesh_st, mesh_st + 3 * num_triangles);
@@ -3518,7 +3643,7 @@ index 5f5a06ad..3f19c542 100644
  void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Progress &progress)
  {
    if (!need_update() && !need_flags_update) {
-@@ -511,6 +860,13 @@ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Pro
+@@ -511,6 +985,13 @@ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Pro
          }
        }
  
@@ -3532,7 +3657,7 @@ index 5f5a06ad..3f19c542 100644
        if (shader->need_update_displacement) {
          /* tag displacement related sockets as modified */
          if (geom->is_mesh()) {
-@@ -995,6 +1351,7 @@ void GeometryManager::device_update(Device *device,
+@@ -995,6 +1476,7 @@ void GeometryManager::device_update(Device *device,
    const BVHLayout bvh_layout = BVHParams::best_bvh_layout(
        scene->params.bvh_layout, device->get_bvh_layout_mask(dscene->data.kernel_features));
    geom_calc_offset(scene, bvh_layout);
@@ -3540,7 +3665,7 @@ index 5f5a06ad..3f19c542 100644
    if (true_displacement_used || curve_need_update_shadow_transparency) {
      const scoped_callback_timer timer([scene](double time) {
        if (scene->update_stats) {
-@@ -1154,6 +1511,7 @@ void GeometryManager::device_update(Device *device,
+@@ -1154,6 +1636,7 @@ void GeometryManager::device_update(Device *device,
      shader->need_update_uvs = false;
      shader->need_update_attribute = false;
      shader->need_update_displacement = false;
@@ -3548,7 +3673,7 @@ index 5f5a06ad..3f19c542 100644
      shader->need_update_shadow_transparency = false;
      shader->shadow_transparency_needs_realloc = false;
    }
-@@ -1291,6 +1649,8 @@ void GeometryManager::device_free(Device *device, DeviceScene *dscene, bool forc
+@@ -1291,6 +1774,8 @@ void GeometryManager::device_free(Device *device, DeviceScene *dscene, bool forc
    dscene->attributes_normal.free_if_need_realloc(force_free);
    dscene->attributes_quaternion.free_if_need_realloc(force_free);
    dscene->attributes_spherical_harmonics_rest.free_if_need_realloc(force_free);
