@@ -1,0 +1,3295 @@
+diff --git a/intern/cycles/app/cycles_xml.cpp b/intern/cycles/app/cycles_xml.cpp
+index b50d7fd5..ff51b3a9 100644
+--- a/intern/cycles/app/cycles_xml.cpp
++++ b/intern/cycles/app/cycles_xml.cpp
+@@ -27,6 +27,8 @@
+ #include "util/transform.h"
+ #include "util/xml.h"
+ 
++#include <OpenImageIO/imageio.h>
++
+ #include "app/cycles_xml.h"
+ 
+ CCL_NAMESPACE_BEGIN
+@@ -349,6 +351,58 @@ static void xml_read_shader_graph(XMLReadState &state, Shader *shader, const xml
+     }
+   }
+ 
++  /* Ray-traced heightfield displacement, e.g.
++   *   heightfield="height.exr" heightfield_scale="0.05" heightfield_midlevel="0.5"
++   *   heightfield_tiling="4 4" heightfield_offset="0 0" */
++  string heightfield_file;
++  if (xml_read_string(&heightfield_file, graph_node, "heightfield")) {
++    ShaderHeightfield hf;
++    hf.use = true;
++    xml_read_float(&hf.scale, graph_node, "heightfield_scale");
++    xml_read_float(&hf.midlevel, graph_node, "heightfield_midlevel");
++    vector<float> values;
++    if (xml_read_float_array(values, graph_node, "heightfield_tiling") && values.size() == 2) {
++      hf.uv_transform[0] = values[0];
++      hf.uv_transform[4] = values[1];
++    }
++    if (xml_read_float_array(values, graph_node, "heightfield_offset") && values.size() == 2) {
++      hf.uv_transform[2] = values[0];
++      hf.uv_transform[5] = values[1];
++    }
++
++    const string filepath = path_join(state.base, heightfield_file);
++    unique_ptr<OIIO::ImageInput> in = OIIO::ImageInput::open(filepath);
++    if (in) {
++      const OIIO::ImageSpec &spec = in->spec();
++      const int channels = spec.nchannels;
++      vector<float> pixels(size_t(spec.width) * spec.height * channels);
++      if (in->read_image(0, 0, 0, channels, OIIO::TypeDesc::FLOAT, pixels.data())) {
++        hf.width = spec.width;
++        hf.height = spec.height;
++        hf.pixels.resize(size_t(hf.width) * hf.height);
++        /* Images are stored top row first, heightfields bottom row first. */
++        for (int y = 0; y < hf.height; y++) {
++          for (int x = 0; x < hf.width; x++) {
++            hf.pixels[size_t(y) * hf.width + x] =
++                pixels[(size_t(hf.height - 1 - y) * hf.width + x) * channels];
++          }
++        }
++      }
++      in->close();
++    }
++    if (hf.is_valid()) {
++      shader->set_heightfield(std::move(hf));
++      /* The heightfield replaces displacement. */
++      ShaderInput *displacement = graph->output()->input("Displacement");
++      if (displacement->link) {
++        graph->disconnect(displacement);
++      }
++    }
++    else {
++      LOG_ERROR << "Failed to load heightfield " << filepath;
++    }
++  }
++
+   shader->set_graph(std::move(graph));
+   shader->tag_update(state.scene);
+ }
+diff --git a/intern/cycles/blender/CMakeLists.txt b/intern/cycles/blender/CMakeLists.txt
+index 50828515..a9665b1d 100644
+--- a/intern/cycles/blender/CMakeLists.txt
++++ b/intern/cycles/blender/CMakeLists.txt
+@@ -85,6 +85,7 @@ set(ADDON_FILES
+   addon/__init__.py
+   addon/camera.py
+   addon/engine.py
++  addon/heightfield.py
+   addon/maketx.py
+   addon/operators.py
+   addon/osl.py
+diff --git a/intern/cycles/blender/addon/heightfield.py b/intern/cycles/blender/addon/heightfield.py
+new file mode 100644
+index 00000000..8f99b394
+--- /dev/null
++++ b/intern/cycles/blender/addon/heightfield.py
+@@ -0,0 +1,355 @@
++# SPDX-FileCopyrightText: 2026 Blender Authors
++#
++# SPDX-License-Identifier: Apache-2.0
++
++"""Baking of the height of a material into a heightfield image.
++
++The ray-traced heightfield needs the height as a single repeating image. When the Displacement
++node gets its height from an image through other nodes (ColorRamp, Math, Map Range, ...), those
++nodes are evaluated with numpy at every texel of the image, giving an image with the final
++heights. Only nodes that are pointwise functions of the image are supported."""
++
++from __future__ import annotations
++
++import math
++
++import numpy as np
++
++LUMA = np.array([0.2126, 0.7152, 0.0722])
++
++
++class Unsupported(Exception):
++    pass
++
++
++def _srgb_to_linear(c):
++    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
++
++
++_PIX_CACHE = {}
++
++
++def image_pixels(img):
++    """(h, w, 4) float32 array, in the values the shader sees (byte sRGB images linearised)."""
++    key = (img.name_full, tuple(img.size), img.colorspace_settings.name)
++    arr = _PIX_CACHE.get(key)
++    if arr is not None:
++        return arr
++    w, h = img.size
++    if w == 0 or h == 0:
++        raise Unsupported(f"image '{img.name}' has no pixels")
++    a = np.empty(w * h * 4, np.float32)
++    img.pixels.foreach_get(a)
++    a = a.reshape(h, w, 4)
++    if not img.is_float and img.colorspace_settings.name.lower().startswith("srgb"):
++        a[..., :3] = _srgb_to_linear(a[..., :3])
++    _PIX_CACHE.clear()                       # keep at most one big image around
++    _PIX_CACHE[key] = a
++    return a
++
++
++def image_range(img):
++    a = image_pixels(img)[..., :3]
++    lum = a @ LUMA.astype(np.float32)
++    return float(lum.min()), float(lum.max())
++
++
++def _wrap(c, ext):
++    if ext == "EXTEND":
++        return np.clip(c, 0.0, 1.0 - 1e-7)
++    if ext == "MIRROR":
++        f = np.mod(c, 2.0)
++        return np.where(f > 1.0, 2.0 - f, f).clip(0.0, 1.0 - 1e-7)
++    return np.mod(c, 1.0)
++
++
++def _as_float(v):
++    return v if v.ndim == 1 else v @ LUMA
++
++
++def _as_vec(v):
++    return v if v.ndim == 2 else np.repeat(v[:, None], 3, 1)
++
++
++class Evaluator:
++    def __init__(self, base_image, n):
++        self.base_image = base_image
++        self.cache = {}
++        self.n = n
++
++    # -------------------------------------------------------------- sockets
++    def inp(self, node, key):
++        if isinstance(key, int):
++            s = node.inputs[key]
++        else:
++            s = next((x for x in node.inputs if x.identifier == key), None) or node.inputs[key]
++        links = [l for l in s.links if not l.is_muted]
++        if links:
++            l = links[0]
++            fn = l.from_node
++            if fn.type in ("TEX_COORD", "UVMAP", "ATTRIBUTE", "UV_ALONG_STROKE", "NEW_GEOMETRY"):
++                raise Unsupported("texture coordinates used outside the height image")
++            return self.out(fn, l.from_socket)
++        v = getattr(s, "default_value", 0.0)
++        try:
++            v = np.array(v[:3], np.float64)
++            return np.repeat(v[None], self.n, 0)
++        except TypeError:
++            return np.full(self.n, float(v))
++
++    def out(self, node, sock):
++        key = (node.name, sock.identifier)
++        if key not in self.cache:
++            self.cache[key] = self.eval(node, sock)
++        return self.cache[key]
++
++    # -------------------------------------------------------------- nodes
++    def eval(self, n, sock):
++        t = n.type
++        sid = sock.identifier
++        if t == "REROUTE":
++            return self.inp(n, 0)
++        if t == "TEX_IMAGE":
++            if n != self.base_image:
++                raise Unsupported("more than one image texture in the height")
++            if n.image is None:
++                raise Unsupported("image texture without image")
++            # The base image is evaluated at its own texel centers.
++            px = image_pixels(n.image)
++            s = px.reshape(-1, 4)
++            if sid == "Alpha":
++                return s[:, 3].astype(np.float64)
++            return s[:, :3].astype(np.float64)
++            if n.inputs["Vector"].is_linked:
++                uv = _as_vec(self.inp(n, "Vector"))
++            else:
++                uv = self.uv
++            px = image_pixels(n.image)
++            h, w = px.shape[:2]
++            u = _wrap(uv[:, 0], n.extension)
++            v = _wrap(uv[:, 1], n.extension)
++            xi = np.minimum((u * w).astype(np.int64), w - 1)
++            yi = np.minimum((v * h).astype(np.int64), h - 1)
++            s = px[yi, xi]
++            if n.extension == "CLIP":
++                inside = (uv[:, 0] >= 0) & (uv[:, 0] < 1) & (uv[:, 1] >= 0) & (uv[:, 1] < 1)
++                s = s * inside[:, None]
++            if sid == "Alpha":
++                return s[:, 3].astype(np.float64)
++            return s[:, :3].astype(np.float64)
++        if t == "MAPPING":
++            v = _as_vec(self.inp(n, "Vector"))
++            if n.vector_type in ("VECTOR", "NORMAL"):
++                raise Unsupported("Mapping of type Vector/Normal")
++            loc = self.inp(n, "Location")[0] if n.vector_type != "VECTOR" else np.zeros(3)
++            rot = self.inp(n, "Rotation")[0]
++            scl = self.inp(n, "Scale")[0]
++            from mathutils import Euler
++            R = np.array(Euler(rot.tolist(), "XYZ").to_matrix())
++            if n.vector_type == "POINT":
++                return (v * scl) @ R.T + loc
++            # TEXTURE: inverse transform
++            safe = np.where(np.abs(scl) > 1e-12, scl, 1e-12)
++            return ((v - loc) @ R) / safe
++        if t == "MATH":
++            a = _as_float(self.inp(n, 0))
++            b = _as_float(self.inp(n, 1))
++            c = _as_float(self.inp(n, 2))
++            r = _math(n.operation, a, b, c)
++            return np.clip(r, 0.0, 1.0) if n.use_clamp else r
++        if t == "MIX":
++            dt = n.data_type
++            if dt == "FLOAT":
++                fac = _as_float(self.inp(n, "Factor_Float"))
++                a, b = _as_float(self.inp(n, "A_Float")), _as_float(self.inp(n, "B_Float"))
++            elif dt == "VECTOR":
++                if n.factor_mode != "UNIFORM":
++                    raise Unsupported("non-uniform vector mix")
++                fac = _as_float(self.inp(n, "Factor_Float"))
++                a, b = _as_vec(self.inp(n, "A_Vector")), _as_vec(self.inp(n, "B_Vector"))
++            else:
++                fac = _as_float(self.inp(n, "Factor_Float"))
++                a, b = _as_vec(self.inp(n, "A_Color")), _as_vec(self.inp(n, "B_Color"))
++            if n.clamp_factor:
++                fac = np.clip(fac, 0.0, 1.0)
++            blend = n.blend_type if dt == "RGBA" else "MIX"
++            r = _blend(blend, fac, a, b)
++            if dt == "RGBA" and n.clamp_result:
++                r = np.clip(r, 0.0, 1.0)
++            return r
++        if t == "MIX_RGB":
++            fac = _as_float(self.inp(n, 0))
++            a, b = _as_vec(self.inp(n, 1)), _as_vec(self.inp(n, 2))
++            r = _blend(n.blend_type, fac, a, b)
++            return np.clip(r, 0.0, 1.0) if n.use_clamp else r
++        if t == "VALTORGB":
++            f = _as_float(self.inp(n, 0))
++            return _ramp(n.color_ramp, f, sid == "Alpha")
++        if t == "MAP_RANGE":
++            if n.data_type != "FLOAT" or n.interpolation_type not in ("LINEAR", "STEPPED"):
++                raise Unsupported("Map Range mode")
++            v = _as_float(self.inp(n, "Value"))
++            fmin, fmax = _as_float(self.inp(n, "From Min")), _as_float(self.inp(n, "From Max"))
++            tmin, tmax = _as_float(self.inp(n, "To Min")), _as_float(self.inp(n, "To Max"))
++            den = np.where(np.abs(fmax - fmin) > 1e-12, fmax - fmin, 1e-12)
++            f = (v - fmin) / den
++            if n.interpolation_type == "STEPPED":
++                st = _as_float(self.inp(n, "Steps"))
++                f = np.where(st > 0, np.floor(f * (st + 1)) / np.maximum(st, 1e-12), f)
++            r = tmin + f * (tmax - tmin)
++            if n.clamp:
++                r = np.clip(r, np.minimum(tmin, tmax), np.maximum(tmin, tmax))
++            return r
++        if t == "INVERT":
++            fac = _as_float(self.inp(n, "Fac"))
++            c = self.inp(n, "Color")
++            fac = fac if c.ndim == 1 else fac[:, None]
++            return c + fac * ((1.0 - c) - c)
++        if t == "GAMMA":
++            c = self.inp(n, "Color")
++            g = _as_float(self.inp(n, "Gamma"))
++            g = g if c.ndim == 1 else g[:, None]
++            return np.where(c > 0, np.power(np.maximum(c, 0), g), c)
++        if t == "BRIGHTCONTRAST":
++            c = _as_vec(self.inp(n, "Color"))
++            br = _as_float(self.inp(n, "Bright"))[:, None]
++            co = _as_float(self.inp(n, "Contrast"))[:, None]
++            return np.maximum((1.0 + co) * c + (br - co * 0.5), 0.0)
++        if t in ("SEPARATE_COLOR", "SEPRGB", "SEPXYZ"):
++            if t == "SEPARATE_COLOR" and n.mode != "RGB":
++                raise Unsupported("Separate Color HSV/HSL")
++            c = _as_vec(self.inp(n, 0))
++            idx = [s.identifier for s in n.outputs].index(sid)
++            return c[:, idx]
++        if t in ("COMBINE_COLOR", "COMBRGB", "COMBXYZ"):
++            if t == "COMBINE_COLOR" and n.mode != "RGB":
++                raise Unsupported("Combine Color HSV/HSL")
++            return np.stack([_as_float(self.inp(n, i)) for i in range(3)], 1)
++        if t == "RGBTOBW":
++            return _as_float(_as_vec(self.inp(n, 0)))
++        if t == "CLAMP":
++            v = _as_float(self.inp(n, "Value"))
++            lo, hi = _as_float(self.inp(n, "Min")), _as_float(self.inp(n, "Max"))
++            if n.clamp_type == "RANGE":
++                lo, hi = np.minimum(lo, hi), np.maximum(lo, hi)
++            return np.minimum(np.maximum(v, lo), hi)
++        if t == "VALUE":
++            return np.full(self.n, float(n.outputs[0].default_value))
++        if t == "RGB":
++            return np.repeat(np.array(n.outputs[0].default_value[:3])[None], self.n, 0)
++        raise Unsupported(f"node '{n.name}' ({n.bl_label})")
++
++
++def _math(op, a, b, c):
++    with np.errstate(all="ignore"):
++        f = {
++            "ADD": lambda: a + b, "SUBTRACT": lambda: a - b, "MULTIPLY": lambda: a * b,
++            "DIVIDE": lambda: np.where(b != 0, a / np.where(b != 0, b, 1), 0.0),
++            "MULTIPLY_ADD": lambda: a * b + c,
++            "POWER": lambda: np.where(a >= 0, np.power(np.abs(a), b), 0.0),
++            "MINIMUM": lambda: np.minimum(a, b), "MAXIMUM": lambda: np.maximum(a, b),
++            "ABSOLUTE": lambda: np.abs(a), "SQRT": lambda: np.sqrt(np.maximum(a, 0)),
++            "LESS_THAN": lambda: (a < b).astype(float), "GREATER_THAN": lambda: (a > b).astype(float),
++            "FLOOR": lambda: np.floor(a), "CEIL": lambda: np.ceil(a), "FRACT": lambda: a - np.floor(a),
++            "ROUND": lambda: np.floor(a + 0.5), "SIGN": lambda: np.sign(a),
++            "MODULO": lambda: np.where(b != 0, np.fmod(a, np.where(b != 0, b, 1)), 0.0),
++            "FLOORED_MODULO": lambda: np.where(b != 0, a - np.floor(a / np.where(b != 0, b, 1)) * b, 0.0),
++            "SINE": lambda: np.sin(a), "COSINE": lambda: np.cos(a),
++            "SMOOTH_MIN": lambda: _smin(a, b, c), "SMOOTH_MAX": lambda: -_smin(-a, -b, c),
++            "INVERSE_SQRT": lambda: np.where(a > 0, 1 / np.sqrt(np.maximum(a, 1e-30)), 0.0),
++            "EXPONENT": lambda: np.exp(a), "LOGARITHM": lambda: np.where((a > 0) & (b > 0), np.log(np.maximum(a, 1e-30)) / np.log(np.maximum(b, 1e-30)), 0.0),
++            "WRAP": lambda: np.where(b - c != 0, a - (b - c) * np.floor((a - c) / np.where(b - c != 0, b - c, 1)), c),
++            "PINGPONG": lambda: np.where(b != 0, np.abs(np.mod(a - b, 2 * np.where(b != 0, b, 1)) - b), 0.0),
++            "SNAP": lambda: np.where(b != 0, np.floor(a / np.where(b != 0, b, 1)) * b, 0.0),
++            "COMPARE": lambda: (np.abs(a - b) <= np.maximum(c, 1e-5)).astype(float),
++            "TRUNC": lambda: np.trunc(a),
++        }.get(op)
++        if f is None:
++            raise Unsupported(f"Math '{op}'")
++        return f()
++
++
++def _smin(a, b, k):
++    k = np.maximum(k, 0.0)
++    h = np.maximum(k - np.abs(a - b), 0.0) / np.where(k != 0, k, 1)
++    return np.where(k != 0, np.minimum(a, b) - h * h * h * k * (1.0 / 6.0), np.minimum(a, b))
++
++
++def _blend(mode, fac, a, b):
++    f = fac if a.ndim == 1 else fac[:, None]
++    if mode == "MIX":
++        return a + f * (b - a)
++    if mode == "MULTIPLY":
++        return a + f * (a * b - a)
++    if mode == "ADD":
++        return a + f * b
++    if mode == "SUBTRACT":
++        return a - f * b
++    if mode == "SCREEN":
++        return 1.0 - (1.0 - f + f * (1.0 - b)) * (1.0 - a)
++    if mode == "DARKEN":
++        return a + f * (np.minimum(a, b) - a)
++    if mode == "LIGHTEN":
++        return a + f * (np.maximum(a, b) - a)
++    if mode == "DIFFERENCE":
++        return a + f * (np.abs(a - b) - a)
++    if mode == "OVERLAY":
++        o = np.where(a < 0.5, 2 * a * b, 1 - 2 * (1 - a) * (1 - b))
++        return a + f * (o - a)
++    raise Unsupported(f"Mix '{mode}'")
++
++
++def _ramp(ramp, f, alpha=False):
++    el = sorted(ramp.elements, key=lambda e: e.position)
++    pos = np.array([e.position for e in el])
++    col = np.array([e.color[3] if alpha else e.color[:3] for e in el], np.float64)
++    if ramp.interpolation == "CONSTANT":
++        idx = np.clip(np.searchsorted(pos, f, side="right") - 1, 0, len(el) - 1)
++        return col[idx]
++    if ramp.interpolation not in ("LINEAR", "EASE", "B_SPLINE", "CARDINAL"):
++        raise Unsupported("ColorRamp interpolation")
++    if alpha:
++        return np.interp(f, pos, col)
++    return np.stack([np.interp(f, pos, col[:, i]) for i in range(3)], 1)
++
++
++def bake_height(height_socket, base_image_node):
++    """Heights (rows bottom to top) of the subgraph feeding height_socket, evaluated at every texel
++    of the image of base_image_node. Raises Unsupported for graphs that are not pointwise
++    functions of that image."""
++    img = base_image_node.image
++    w, h = img.size
++    _PIX_CACHE.clear()
++    ev = Evaluator(base_image_node, w * h)
++    links = [l for l in height_socket.links if not l.is_muted]
++    if not links:
++        raise Unsupported("height socket is not linked")
++    link = links[0]
++    values = _as_float(ev.out(link.from_node, link.from_socket))
++    values = np.nan_to_num(np.asarray(values, np.float64), nan=0.0, posinf=0.0, neginf=0.0)
++    if values.ndim != 1 or values.size != w * h:
++        raise Unsupported("unexpected result size")
++    return values.reshape(h, w).astype(np.float32)
++
++
++def store_height_image(name, heights):
++    """Store heights in a float image (packed into the .blend file), reusing an image of that name."""
++    import bpy
++    h, w = heights.shape
++    img = bpy.data.images.get(name)
++    if img is not None and (tuple(img.size) != (w, h) or not img.is_float or
++                            (img.source != 'GENERATED' and img.packed_file is None) or
++                            not img.colorspace_settings.is_data):
++        bpy.data.images.remove(img)
++        img = None
++    if img is None:
++        img = bpy.data.images.new(name, w, h, alpha=False, float_buffer=True, is_data=True)
++    rgba = np.empty((h, w, 4), np.float32)
++    rgba[..., 0] = rgba[..., 1] = rgba[..., 2] = heights
++    rgba[..., 3] = 1.0
++    # Note: changing the color space after this would regenerate (clear) the pixels.
++    img.pixels.foreach_set(rgba.ravel())
++    img.file_format = 'OPEN_EXR'
++    img.pack()
++    img.update()
++    return img
+diff --git a/intern/cycles/blender/addon/operators.py b/intern/cycles/blender/addon/operators.py
+index 40237380..05dce558 100644
+--- a/intern/cycles/blender/addon/operators.py
++++ b/intern/cycles/blender/addon/operators.py
+@@ -148,10 +148,165 @@ class CYCLES_OT_merge_images(Operator):
+         return {'FINISHED'}
+ 
+ 
++class CYCLES_OT_heightfield_from_displacement(Operator):
++    """Fill the ray-traced heightfield settings from the Displacement node of the material """ \
++        """(height image, scale, midlevel, UV map and mapping)"""
++    bl_idname = "cycles.heightfield_from_displacement"
++    bl_label = "Set Up from Displacement Nodes"
++    bl_options = {'REGISTER', 'UNDO'}
++
++    @classmethod
++    def poll(cls, context):
++        mat = getattr(context, "material", None)
++        return mat is not None and mat.node_tree is not None
++
++    @staticmethod
++    def _linked_node(socket):
++        """Node linked into an input socket, skipping reroutes."""
++        while socket.is_linked:
++            link = socket.links[0]
++            if not link.is_valid or link.is_muted:
++                return None, None
++            node = link.from_node
++            if node.type == 'REROUTE':
++                socket = node.inputs[0]
++                continue
++            return node, link.from_socket
++        return None, None
++
++    def _find_image_node(self, socket, depth=0):
++        """First Image Texture node upstream of a socket."""
++        node, _ = self._linked_node(socket)
++        if node is None or depth > 16:
++            return None, False
++        if node.type == 'TEX_IMAGE':
++            return node, True
++        for inp in node.inputs:
++            if inp.is_linked:
++                found, _exact = self._find_image_node(inp, depth + 1)
++                if found:
++                    return found, False
++        return None, False
++
++    def execute(self, context):
++        import math
++        mat = context.material
++        cmat = mat.cycles
++        tree = mat.node_tree
++
++        output = None
++        for node in tree.nodes:
++            if node.type == 'OUTPUT_MATERIAL' and node.target in {'ALL', 'CYCLES'}:
++                if output is None or node.is_active_output:
++                    output = node
++        if output is None:
++            self.report({'ERROR'}, "No material output node")
++            return {'CANCELLED'}
++
++        disp, _ = self._linked_node(output.inputs["Displacement"])
++        if disp is None:
++            self.report({'ERROR'}, "Nothing is connected to the Displacement socket of the output")
++            return {'CANCELLED'}
++
++        scale = 1.0
++        midlevel = 0.0
++        height_socket = None
++        if disp.type == 'DISPLACEMENT':
++            height_socket = disp.inputs["Height"]
++            if not disp.inputs["Scale"].is_linked:
++                scale = disp.inputs["Scale"].default_value
++            if not disp.inputs["Midlevel"].is_linked:
++                midlevel = disp.inputs["Midlevel"].default_value
++            if disp.space == 'WORLD':
++                self.report({'WARNING'}, "World space displacement is used as object space")
++        else:
++            self.report({'ERROR'}, "Expected a Displacement node connected to the output")
++            return {'CANCELLED'}
++
++        image_node, exact = self._find_image_node(height_socket)
++        if image_node is None or image_node.image is None:
++            self.report({'ERROR'}, "No Image Texture node with an image found for the height")
++            return {'CANCELLED'}
++
++        tiling = (1.0, 1.0)
++        offset = (0.0, 0.0)
++        rotation = 0.0
++        uv_map = ""
++        warnings = []
++
++        vector = image_node.inputs["Vector"]
++        mapping, _ = self._linked_node(vector)
++        source = mapping
++        if mapping is not None and mapping.type == 'MAPPING':
++            loc = mapping.inputs["Location"].default_value if "Location" in mapping.inputs else (0, 0, 0)
++            rot = mapping.inputs["Rotation"].default_value if "Rotation" in mapping.inputs else (0, 0, 0)
++            sca = mapping.inputs["Scale"].default_value if "Scale" in mapping.inputs else (1, 1, 1)
++            if mapping.vector_type == 'POINT':
++                tiling = (sca[0], sca[1])
++                offset = (loc[0], loc[1])
++                rotation = rot[2]
++            elif mapping.vector_type == 'TEXTURE':
++                # Inverse of a point mapping, exact for uniform scale.
++                c, s = math.cos(-rot[2]), math.sin(-rot[2])
++                sx = 1.0 / sca[0] if sca[0] != 0.0 else 1.0
++                sy = 1.0 / sca[1] if sca[1] != 0.0 else 1.0
++                ox, oy = -loc[0], -loc[1]
++                tiling = (sx, sy)
++                rotation = -rot[2]
++                offset = ((c * ox - s * oy) * sx, (s * ox + c * oy) * sy)
++                if abs(sca[0] - sca[1]) > 1e-6:
++                    warnings.append("non-uniform texture mapping is approximated")
++            else:
++                warnings.append("mapping type %s is ignored" % mapping.vector_type)
++            if abs(rot[0]) > 1e-6 or abs(rot[1]) > 1e-6:
++                warnings.append("X/Y rotation of the mapping is ignored")
++            for name in ("Location", "Rotation", "Scale"):
++                if name in mapping.inputs and mapping.inputs[name].is_linked:
++                    warnings.append("linked mapping inputs are ignored")
++                    break
++            source, _ = self._linked_node(mapping.inputs["Vector"])
++
++        if source is not None:
++            if source.type == 'UVMAP':
++                uv_map = source.uv_map
++            elif source.type == 'TEX_COORD':
++                pass
++            else:
++                warnings.append("texture coordinates from %s are not supported, UV is used" % source.name)
++
++        height_image = image_node.image
++        if not exact:
++            # Bake the nodes between the image and the displacement into a new image.
++            from . import heightfield
++            try:
++                heights = heightfield.bake_height(height_socket, image_node)
++                height_image = heightfield.store_height_image(mat.name + " Heightfield", heights)
++            except heightfield.Unsupported as ex:
++                warnings.append("nodes between the image and the displacement are ignored (%s)" % ex)
++        if image_node.extension != 'REPEAT':
++            warnings.append("the image is always repeated")
++
++        cmat.use_heightfield = True
++        cmat.heightfield_image = height_image
++        cmat.heightfield_scale = scale
++        cmat.heightfield_midlevel = midlevel
++        cmat.heightfield_uv_map = uv_map
++        cmat.heightfield_tiling = tiling
++        cmat.heightfield_offset = offset
++        cmat.heightfield_rotation = rotation
++
++        if warnings:
++            self.report({'WARNING'}, "Heightfield set up, but " + "; ".join(warnings))
++        else:
++            self.report({'INFO'}, "Heightfield set up from " + height_image.name)
++        return {'FINISHED'}
++
++
+ classes = (
+     CYCLES_OT_use_shading_nodes,
+     CYCLES_OT_denoise_animation,
+-    CYCLES_OT_merge_images
++    CYCLES_OT_merge_images,
++    CYCLES_OT_heightfield_from_displacement,
+ )
+ 
+ 
+diff --git a/intern/cycles/blender/addon/properties.py b/intern/cycles/blender/addon/properties.py
+index 1d140a11..ed0b85a0 100644
+--- a/intern/cycles/blender/addon/properties.py
++++ b/intern/cycles/blender/addon/properties.py
+@@ -10,6 +10,7 @@ from bpy.props import (
+     CollectionProperty,
+     EnumProperty,
+     FloatProperty,
++    FloatVectorProperty,
+     IntProperty,
+     PointerProperty,
+     StringProperty,
+@@ -1253,6 +1254,57 @@ class CyclesMaterialSettings(bpy.types.PropertyGroup):
+         min=0.001, max=1000.0, soft_min=0.1, soft_max=10.0, precision=4
+     )
+ 
++    use_heightfield: BoolProperty(
++        name="Ray-Traced Heightfield",
++        description="Displace the surface with a height texture by ray tracing it directly, "
++                    "without subdividing the mesh. Replaces the Displacement socket of the material",
++        default=False,
++    )
++    heightfield_image: PointerProperty(
++        name="Height Image",
++        description="Height texture, the luminance of each pixel is the height",
++        type=bpy.types.Image,
++    )
++    heightfield_scale: FloatProperty(
++        name="Scale",
++        description="Displacement along the normal for a height difference of 1, in object space",
++        default=0.1,
++        soft_min=-1.0, soft_max=1.0,
++        subtype='DISTANCE',
++        precision=4,
++    )
++    heightfield_midlevel: FloatProperty(
++        name="Midlevel",
++        description="Height that stays on the surface, lower heights go into the surface",
++        default=0.5,
++        soft_min=0.0, soft_max=1.0,
++        precision=3,
++    )
++    heightfield_uv_map: StringProperty(
++        name="UV Map",
++        description="UV map for the height texture, the active render UV map when empty",
++        default="",
++    )
++    heightfield_tiling: FloatVectorProperty(
++        name="Tiling",
++        description="Number of texture repeats per UV unit (like the Scale of a Mapping node)",
++        size=2,
++        default=(1.0, 1.0),
++    )
++    heightfield_offset: FloatVectorProperty(
++        name="Offset",
++        description="Texture offset (like the Location of a Mapping node)",
++        size=2,
++        default=(0.0, 0.0),
++        subtype='TRANSLATION',
++    )
++    heightfield_rotation: FloatProperty(
++        name="Rotation",
++        description="Texture rotation (like the Z Rotation of a Mapping node)",
++        default=0.0,
++        subtype='ANGLE',
++    )
++
+     @classmethod
+     def register(cls):
+         bpy.types.Material.cycles = PointerProperty(
+diff --git a/intern/cycles/blender/addon/ui.py b/intern/cycles/blender/addon/ui.py
+index fac30423..03dd3577 100644
+--- a/intern/cycles/blender/addon/ui.py
++++ b/intern/cycles/blender/addon/ui.py
+@@ -2079,6 +2079,43 @@ class CYCLES_MATERIAL_PT_settings_surface(CyclesButtonsPanel, Panel):
+         self.draw_shared(self, context.material)
+ 
+ 
++class CYCLES_MATERIAL_PT_heightfield(CyclesButtonsPanel, Panel):
++    bl_label = "Ray-Traced Heightfield"
++    bl_context = "material"
++    bl_options = {'DEFAULT_CLOSED'}
++
++    @classmethod
++    def poll(cls, context):
++        mat = context.material
++        return mat and (not mat.grease_pencil) and CyclesButtonsPanel.poll(context)
++
++    def draw_header(self, context):
++        self.layout.prop(context.material.cycles, "use_heightfield", text="")
++
++    def draw(self, context):
++        layout = self.layout
++        layout.use_property_split = True
++        layout.use_property_decorate = False
++
++        cmat = context.material.cycles
++        layout.operator("cycles.heightfield_from_displacement", icon='NODETREE')
++
++        col = layout.column()
++        col.active = cmat.use_heightfield
++        col.template_ID(cmat, "heightfield_image", open="image.open")
++        col.prop(cmat, "heightfield_scale")
++        col.prop(cmat, "heightfield_midlevel")
++        col.separator()
++        ob = context.object
++        if ob and ob.type == 'MESH':
++            col.prop_search(cmat, "heightfield_uv_map", ob.data, "uv_layers", icon='GROUP_UVS')
++        else:
++            col.prop(cmat, "heightfield_uv_map")
++        col.prop(cmat, "heightfield_tiling")
++        col.prop(cmat, "heightfield_offset")
++        col.prop(cmat, "heightfield_rotation")
++
++
+ class CYCLES_MATERIAL_PT_settings_volume(CyclesButtonsPanel, Panel):
+     bl_label = "Volume"
+     bl_translation_context = i18n_contexts.id_id
+@@ -2671,6 +2708,7 @@ classes = (
+     CYCLES_MATERIAL_PT_settings,
+     CYCLES_MATERIAL_PT_settings_surface,
+     CYCLES_MATERIAL_PT_settings_volume,
++    CYCLES_MATERIAL_PT_heightfield,
+     CYCLES_RENDER_PT_bake,
+     CYCLES_RENDER_PT_bake_influence,
+     CYCLES_RENDER_PT_bake_selected_to_active,
+diff --git a/intern/cycles/blender/shader.cpp b/intern/cycles/blender/shader.cpp
+index eb35726b..396b4970 100644
+--- a/intern/cycles/blender/shader.cpp
++++ b/intern/cycles/blender/shader.cpp
+@@ -24,6 +24,8 @@
+ #include "BLI_listbase.hh"
+ 
+ #include "BKE_duplilist.hh"
++#include "BKE_image.hh"
++#include "IMB_imbuf_types.hh"
+ #include "BKE_node.hh"
+ #include "BKE_node_runtime.hh"
+ 
+@@ -33,6 +35,7 @@
+ 
+ #include "DEG_depsgraph_query.hh"
+ 
++#include "DNA_image_types.h"
+ #include "DNA_light_types.h"
+ #include "DNA_material_types.h"
+ #include "DNA_world_types.h"
+@@ -84,6 +87,113 @@ static int validate_enum_value(const int value, const int num_values, const int
+   return value;
+ }
+ 
++/* Ray-traced heightfield displacement, from the Cycles material settings. */
++static float heightfield_srgb_to_linear(const float c)
++{
++  return (c <= 0.04045f) ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
++}
++
++static bool heightfield_load_image(blender::Image *b_image, ShaderHeightfield &hf)
++{
++  blender::ImageUser iuser;
++  BKE_imageuser_default(&iuser);
++
++  void *lock;
++  blender::ImBuf *ibuf = BKE_image_acquire_ibuf(b_image, &iuser, &lock);
++  bool ok = false;
++  if (ibuf && ibuf->x > 0 && ibuf->y > 0) {
++    const size_t num_pixels = size_t(ibuf->x) * size_t(ibuf->y);
++    hf.width = ibuf->x;
++    hf.height = ibuf->y;
++    hf.pixels.resize(num_pixels);
++
++    /* Gray value of a pixel, matching the color to float conversion of shader nodes for gray
++     * images (and the luminance of colored ones). */
++    auto gray = [](const float r, const float g, const float b) {
++      return 0.2126f * r + 0.7152f * g + 0.0722f * b;
++    };
++
++    if (const float *in = ibuf->float_data()) {
++      /* Float buffers are in scene linear (or data) already. */
++      const int channels = ibuf->channels;
++      for (size_t i = 0; i < num_pixels; i++) {
++        const float *p = in + i * channels;
++        hf.pixels[i] = (channels >= 3) ? gray(p[0], p[1], p[2]) : p[0];
++      }
++      ok = true;
++    }
++    else if (const uint8_t *in = ibuf->byte_data()) {
++      const bool is_data = ibuf->colorspace_is_data();
++      float table[256];
++      for (int i = 0; i < 256; i++) {
++        const float c = float(i) / 255.0f;
++        table[i] = is_data ? c : heightfield_srgb_to_linear(c);
++      }
++      for (size_t i = 0; i < num_pixels; i++) {
++        const uint8_t *p = in + i * 4;
++        hf.pixels[i] = gray(table[p[0]], table[p[1]], table[p[2]]);
++      }
++      ok = true;
++    }
++  }
++  BKE_image_release_ibuf(b_image, ibuf, lock);
++
++  if (!ok) {
++    hf.width = hf.height = 0;
++    hf.pixels.clear();
++  }
++  return ok;
++}
++
++static void sync_heightfield(Shader *shader, ShaderGraph *graph, blender::PointerRNA &cmat)
++{
++  ShaderHeightfield hf;
++
++  if (get_boolean(cmat, "use_heightfield")) {
++    blender::PointerRNA image_ptr = RNA_pointer_get(&cmat, "heightfield_image");
++    blender::Image *b_image = static_cast<blender::Image *>(image_ptr.data);
++    if (b_image && heightfield_load_image(b_image, hf)) {
++      /* The 16384 limit comes from the node packing in the kernel. */
++      if (hf.width > 16384 || hf.height > 16384) {
++        LOG_WARNING << "Heightfield image " << BKE_id_name(b_image->id)
++                    << " is larger than 16384 pixels, not used";
++        hf = ShaderHeightfield();
++      }
++      else {
++        hf.use = true;
++      }
++    }
++
++    hf.scale = get_float(cmat, "heightfield_scale");
++    hf.midlevel = get_float(cmat, "heightfield_midlevel");
++    const string uv_map = get_string(cmat, "heightfield_uv_map");
++    hf.uv_map = ustring(uv_map);
++
++    /* Same as a Mapping node of type Point (rotation around Z) on the UV coordinates. */
++    const float2 tiling = get_float2(cmat, "heightfield_tiling");
++    const float2 offset = get_float2(cmat, "heightfield_offset");
++    const float rotation = get_float(cmat, "heightfield_rotation");
++    const float c = cosf(rotation);
++    const float s = sinf(rotation);
++    hf.uv_transform[0] = c * tiling.x;
++    hf.uv_transform[1] = -s * tiling.y;
++    hf.uv_transform[2] = offset.x;
++    hf.uv_transform[3] = s * tiling.x;
++    hf.uv_transform[4] = c * tiling.y;
++    hf.uv_transform[5] = offset.y;
++  }
++
++  if (hf.is_valid()) {
++    /* The heightfield replaces displacement and bump from the displacement socket. */
++    ShaderInput *displacement = graph->output()->input("Displacement");
++    if (displacement->link) {
++      graph->disconnect(displacement);
++    }
++  }
++
++  shader->set_heightfield(std::move(hf));
++}
++
+ static DisplacementMethod get_displacement_method(blender::Material &b_mat)
+ {
+   const int value = b_mat.displacement_method;
+@@ -1769,6 +1879,7 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
+       shader->set_volume_interpolation_method(get_volume_interpolation(cmat));
+       shader->set_volume_step_rate(get_float(cmat, "volume_step_rate"));
+       shader->set_displacement_method(get_displacement_method(b_mat));
++      sync_heightfield(shader, graph.get(), cmat);
+ 
+       shader->set_graph(std::move(graph));
+ 
+diff --git a/intern/cycles/bvh/embree.cpp b/intern/cycles/bvh/embree.cpp
+index caf56aa9..0c17b666 100644
+--- a/intern/cycles/bvh/embree.cpp
++++ b/intern/cycles/bvh/embree.cpp
+@@ -26,6 +26,7 @@
+ #  include "scene/mesh.h"
+ #  include "scene/object.h"
+ #  include "scene/pointcloud.h"
++#  include "scene/shader.h"
+ 
+ #  include "util/log.h"
+ #  include "util/progress.h"
+@@ -243,7 +244,12 @@ void BVHEmbree::add_object(Object *ob, const int i)
+   if (geom->is_mesh() || geom->is_volume()) {
+     Mesh *mesh = static_cast<Mesh *>(geom);
+     if (mesh->num_triangles() > 0) {
+-      add_triangles(ob, mesh, i);
++      if (mesh->heightfield_st_offset >= 0) {
++        add_heightfield_triangles(ob, mesh, i);
++      }
++      else {
++        add_triangles(ob, mesh, i);
++      }
+     }
+   }
+   else if (geom->is_hair()) {
+@@ -642,6 +648,58 @@ void BVHEmbree::add_points(const Object *ob, const PointCloud *pointcloud, const
+   rtcReleaseGeometry(geom_id);
+ }
+ 
++/* Bounds of a triangle of a mesh with heightfield shells. The shell lies within the triangle
++ * offset along unit normals by at most the largest displacement. */
++static void heightfield_bounds_func(const RTCBoundsFunctionArguments *args)
++{
++  const auto *mesh = reinterpret_cast<const Mesh *>(args->geometryUserPtr);
++  const Mesh::Triangle tri = mesh->get_triangle(args->primID);
++  const packed_float3 *verts = mesh->get_position();
++
++  float extent = 0.0f;
++  const int shader_index = mesh->get_shader()[args->primID];
++  if (shader_index >= 0 && size_t(shader_index) < mesh->get_used_shaders().size()) {
++    const Shader *shader = static_cast<const Shader *>(mesh->get_used_shaders()[shader_index]);
++    if (shader->use_heightfield()) {
++      extent = max(fabsf(shader->heightfield.lo), fabsf(shader->heightfield.hi));
++    }
++  }
++
++  BoundBox bounds = BoundBox::empty;
++  for (int k = 0; k < 3; k++) {
++    bounds.grow(float3(verts[tri.v[k]]));
++  }
++  /* Extra margin for the minimum shell thickness used for flat textures. */
++  const float3 size = bounds.size();
++  extent = extent * 1.001f + 1e-5f * (size.x + size.y + size.z) + 1e-6f;
++
++  RTCBounds *bounds_o = args->bounds_o;
++  bounds_o->lower_x = bounds.min.x - extent;
++  bounds_o->lower_y = bounds.min.y - extent;
++  bounds_o->lower_z = bounds.min.z - extent;
++  bounds_o->upper_x = bounds.max.x + extent;
++  bounds_o->upper_y = bounds.max.y + extent;
++  bounds_o->upper_z = bounds.max.z + extent;
++}
++
++void BVHEmbree::add_heightfield_triangles(const Object *ob, const Mesh *mesh, const int i)
++{
++  RTCGeometry geom_id = rtcNewGeometry(rtc_device, RTC_GEOMETRY_TYPE_USER);
++
++  rtcSetGeometryBuildQuality(geom_id, build_quality);
++
++  rtcSetGeometryUserData(geom_id, const_cast<Mesh *>(mesh));
++  rtcSetGeometryMask(geom_id, ob->visibility_for_tracing());
++
++  rtcSetGeometryUserPrimitiveCount(geom_id, mesh->num_triangles());
++  rtcSetGeometryTimeStepCount(geom_id, 1);
++  rtcSetGeometryBoundsFunction(geom_id, heightfield_bounds_func, nullptr);
++
++  rtcCommitGeometry(geom_id);
++  rtcAttachGeometryByID(scene, geom_id, i * 2);
++  rtcReleaseGeometry(geom_id);
++}
++
+ static void gsplat_bounds_func(const RTCBoundsFunctionArguments *args)
+ {
+   const auto *pointcloud = reinterpret_cast<const PointCloud *>(args->geometryUserPtr);
+@@ -786,7 +844,14 @@ void BVHEmbree::refit(Progress &progress)
+         Mesh *mesh = static_cast<Mesh *>(geom);
+         if (mesh->num_triangles() > 0) {
+           RTCGeometry geom = rtcGetGeometry(scene, geom_id);
+-          set_tri_vertex_buffer(geom, mesh, true);
++          if (mesh->heightfield_st_offset >= 0) {
++            rtcSetGeometryUserData(geom, mesh);
++            rtcSetGeometryUserPrimitiveCount(geom, mesh->num_triangles());
++            rtcSetGeometryBoundsFunction(geom, heightfield_bounds_func, nullptr);
++          }
++          else {
++            set_tri_vertex_buffer(geom, mesh, true);
++          }
+           rtcCommitGeometry(geom);
+         }
+       }
+diff --git a/intern/cycles/bvh/embree.h b/intern/cycles/bvh/embree.h
+index 07b00150..c2ba4d25 100644
+--- a/intern/cycles/bvh/embree.h
++++ b/intern/cycles/bvh/embree.h
+@@ -48,6 +48,7 @@ class BVHEmbree : public BVH {
+   void add_points(const Object *ob, const PointCloud *pointcloud, const int i);
+   void add_gsplats(const Object *ob, const PointCloud *pointcloud, const int i);
+   void add_triangles(const Object *ob, const Mesh *mesh, const int i);
++  void add_heightfield_triangles(const Object *ob, const Mesh *mesh, const int i);
+ 
+  private:
+   void set_tri_vertex_buffer(RTCGeometry geom_id, const Mesh *mesh, const bool update);
+diff --git a/intern/cycles/device/optix/device_impl.cpp b/intern/cycles/device/optix/device_impl.cpp
+index 3787f5e7..e65d9bf2 100644
+--- a/intern/cycles/device/optix/device_impl.cpp
++++ b/intern/cycles/device/optix/device_impl.cpp
+@@ -16,6 +16,7 @@
+ #  include "scene/object.h"
+ #  include "scene/pointcloud.h"
+ #  include "scene/scene.h"
++#  include "scene/shader.h"
+ 
+ #  include "util/algorithm.h"
+ #  include "util/debug.h"
+@@ -420,9 +421,8 @@ bool OptiXDevice::load_kernels(const uint64_t kernel_features)
+     pipeline_options.usesPrimitiveTypeFlags |= OPTIX_PRIMITIVE_TYPE_FLAGS_ROUND_LINEAR |
+                                                OPTIX_PRIMITIVE_TYPE_FLAGS_ROUND_CATMULLROM;
+   }
+-  if (kernel_features & (KERNEL_FEATURE_HAIR_RIBBON | KERNEL_FEATURE_POINTCLOUD)) {
+-    pipeline_options.usesPrimitiveTypeFlags |= OPTIX_PRIMITIVE_TYPE_FLAGS_CUSTOM;
+-  }
++  /* Custom primitives are always enabled, for heightfield shells. */
++  pipeline_options.usesPrimitiveTypeFlags |= OPTIX_PRIMITIVE_TYPE_FLAGS_CUSTOM;
+ 
+   /* Keep track of whether motion blur is enabled, so to enable/disable motion in BVH builds
+    * This is necessary since objects may be reported to have motion if the Vector pass is
+@@ -732,6 +732,25 @@ bool OptiXDevice::load_kernels(const uint64_t kernel_features)
+     group_descs[PG_HITL].hitgroup.entryFunctionNameAH = "__anyhit__kernel_optix_local_hit";
+   }
+ 
++  /* Meshes with heightfield shells. The local hit group only has an any-hit program when local
++   * intersections are used. */
++  group_descs[PG_HITD_HEIGHTFIELD] = group_descs[PG_HITD];
++  group_descs[PG_HITD_HEIGHTFIELD].hitgroup.moduleIS = optix_module;
++  group_descs[PG_HITD_HEIGHTFIELD].hitgroup.entryFunctionNameIS = "__intersection__heightfield";
++  group_descs[PG_HITS_HEIGHTFIELD] = group_descs[PG_HITS];
++  group_descs[PG_HITS_HEIGHTFIELD].hitgroup.moduleIS = optix_module;
++  group_descs[PG_HITS_HEIGHTFIELD].hitgroup.entryFunctionNameIS = "__intersection__heightfield";
++  if (group_descs[PG_HITL].kind == OPTIX_PROGRAM_GROUP_KIND_HITGROUP) {
++    group_descs[PG_HITL_HEIGHTFIELD] = group_descs[PG_HITL];
++    group_descs[PG_HITL_HEIGHTFIELD].hitgroup.moduleIS = optix_module;
++    group_descs[PG_HITL_HEIGHTFIELD].hitgroup.entryFunctionNameIS =
++        "__intersection__heightfield_local";
++  }
++  else {
++    group_descs[PG_HITL_HEIGHTFIELD] = ignore_desc;
++  }
++  group_descs[PG_HITV_HEIGHTFIELD] = ignore_desc;
++
+   /* Shader ray-tracing replaces some functions with direct callables. */
+   if (use_shader_raytrace) {
+     group_descs[PG_RGEN_SHADE_SURFACE_RAYTRACE].kind = OPTIX_PROGRAM_GROUP_KIND_RAYGEN;
+@@ -935,6 +954,10 @@ bool OptiXDevice::load_kernels(const uint64_t kernel_features)
+       pipeline_groups.push_back(groups[PG_HITD_POINTCLOUD]);
+       pipeline_groups.push_back(groups[PG_HITS_POINTCLOUD]);
+     }
++    pipeline_groups.push_back(groups[PG_HITD_HEIGHTFIELD]);
++    pipeline_groups.push_back(groups[PG_HITS_HEIGHTFIELD]);
++    pipeline_groups.push_back(groups[PG_HITL_HEIGHTFIELD]);
++    pipeline_groups.push_back(groups[PG_HITV_HEIGHTFIELD]);
+ 
+     optix_assert(optixPipelineCreate(context,
+                                      &pipeline_options,
+@@ -1656,6 +1679,67 @@ void OptiXDevice::build_bvh(BVH *bvh, Progress &progress, bool refit)
+         progress.set_error("Failed to build OptiX acceleration structure");
+       }
+     }
++    else if (geom->is_mesh() && geom->heightfield_st_offset >= 0) {
++      /* Build BLAS for triangles with heightfield shells, as custom primitives. */
++      Mesh *const mesh = static_cast<Mesh *const>(geom);
++      const size_t num_triangles = mesh->num_triangles();
++      if (num_triangles == 0) {
++        return;
++      }
++
++      const packed_float3 *verts = mesh->get_position();
++      const array<int> &tri_shader = mesh->get_shader();
++
++      device_vector<OptixAabb> aabb_data(this, "optix temp aabb data", MEM_READ_ONLY);
++      aabb_data.alloc(num_triangles);
++
++      for (size_t i = 0; i < num_triangles; ++i) {
++        const Mesh::Triangle tri = mesh->get_triangle(i);
++        BoundBox bounds = BoundBox::empty;
++        tri.bounds_grow(verts, bounds);
++
++        /* The shell lies within the triangle offset along unit normals by at most the largest
++         * displacement, plus a margin for the minimum shell thickness of flat textures. */
++        float extent = 0.0f;
++        const int shader_index = tri_shader[i];
++        if (shader_index >= 0 && size_t(shader_index) < mesh->get_used_shaders().size()) {
++          const Shader *shader = static_cast<const Shader *>(
++              mesh->get_used_shaders()[shader_index]);
++          if (shader->use_heightfield()) {
++            extent = max(fabsf(shader->heightfield.lo), fabsf(shader->heightfield.hi));
++          }
++        }
++        const float3 size = bounds.size();
++        extent = extent * 1.001f + 1e-5f * (size.x + size.y + size.z) + 1e-6f;
++
++        aabb_data[i].minX = bounds.min.x - extent;
++        aabb_data[i].minY = bounds.min.y - extent;
++        aabb_data[i].minZ = bounds.min.z - extent;
++        aabb_data[i].maxX = bounds.max.x + extent;
++        aabb_data[i].maxY = bounds.max.y + extent;
++        aabb_data[i].maxZ = bounds.max.z + extent;
++      }
++
++      aabb_data.copy_to_device();
++
++      vector<device_ptr> aabb_ptrs;
++      aabb_ptrs.push_back(aabb_data.device_pointer);
++
++      /* Force a single any-hit call, so shadow record-all behavior works correctly. */
++      unsigned int build_flags = OPTIX_GEOMETRY_FLAG_REQUIRE_SINGLE_ANYHIT_CALL;
++      OptixBuildInput build_input = {};
++      build_input.type = OPTIX_BUILD_INPUT_TYPE_CUSTOM_PRIMITIVES;
++      build_input.customPrimitiveArray.aabbBuffers = (CUdeviceptr *)aabb_ptrs.data();
++      build_input.customPrimitiveArray.numPrimitives = num_triangles;
++      build_input.customPrimitiveArray.strideInBytes = sizeof(OptixAabb);
++      build_input.customPrimitiveArray.flags = &build_flags;
++      build_input.customPrimitiveArray.numSbtRecords = 1;
++      build_input.customPrimitiveArray.primitiveIndexOffset = mesh->prim_offset;
++
++      if (!build_optix_bvh(bvh_optix, operation, build_input, 1)) {
++        progress.set_error("Failed to build OptiX acceleration structure");
++      }
++    }
+     else if (geom->is_mesh() || geom->is_volume()) {
+       /* Build BLAS for triangle primitives. */
+       Mesh *const mesh = static_cast<Mesh *const>(geom);
+@@ -1894,6 +1978,10 @@ void OptiXDevice::build_bvh(BVH *bvh, Progress &progress, bool refit)
+         /* Also skip point clouds in local trace calls. */
+         instance.visibilityMask |= 4;
+       }
++      else if (ob->get_geometry()->is_mesh() && ob->get_geometry()->heightfield_st_offset >= 0) {
++        /* Use the hit group that has an intersection program for heightfield shells. */
++        instance.sbtOffset = PG_HITD_HEIGHTFIELD - PG_HITD;
++      }
+       {
+         /* Can disable __anyhit__kernel_optix_visibility_test by default (except for thick curves,
+          * since it needs to filter out end-caps there).
+diff --git a/intern/cycles/device/optix/device_impl.h b/intern/cycles/device/optix/device_impl.h
+index 7cc00c6c..fe211574 100644
+--- a/intern/cycles/device/optix/device_impl.h
++++ b/intern/cycles/device/optix/device_impl.h
+@@ -70,6 +70,11 @@ enum {
+   PG_HITS_POINTCLOUD,
+   PG_HITV_POINTCLOUD,
+   PG_HITL_POINTCLOUD,
++  /* Meshes with heightfield shells, in the order of the SBT offsets of the trace calls. */
++  PG_HITD_HEIGHTFIELD,
++  PG_HITS_HEIGHTFIELD,
++  PG_HITL_HEIGHTFIELD,
++  PG_HITV_HEIGHTFIELD,
+ 
+   /* Callable */
+   PG_CALL_SVM_AO,
+@@ -81,7 +86,7 @@ enum {
+ static const int MISS_PROGRAM_GROUP_OFFSET = PG_MISS;
+ static const int NUM_MISS_PROGRAM_GROUPS = 1;
+ static const int HIT_PROGAM_GROUP_OFFSET = PG_HITD;
+-static const int NUM_HIT_PROGRAM_GROUPS = 24;
++static const int NUM_HIT_PROGRAM_GROUPS = 28;
+ static const int CALLABLE_PROGRAM_GROUPS_BASE = PG_CALL_SVM_AO;
+ static const int NUM_CALLABLE_PROGRAM_GROUPS = 2;
+ 
+diff --git a/intern/cycles/kernel/CMakeLists.txt b/intern/cycles/kernel/CMakeLists.txt
+index 7d803ea1..66b05bc1 100644
+--- a/intern/cycles/kernel/CMakeLists.txt
++++ b/intern/cycles/kernel/CMakeLists.txt
+@@ -132,6 +132,7 @@ set(SRC_KERNEL_GEOM_HEADERS
+   geom/geom_intersect.h
+   geom/gsplat.h
+   geom/gsplat_intersect.h
++  geom/heightfield.h
+   geom/motion_curve.h
+   geom/motion_gsplat.h
+   geom/motion_point.h
+diff --git a/intern/cycles/kernel/data_arrays.h b/intern/cycles/kernel/data_arrays.h
+index 82587f15..9368019a 100644
+--- a/intern/cycles/kernel/data_arrays.h
++++ b/intern/cycles/kernel/data_arrays.h
+@@ -76,6 +76,15 @@ KERNEL_DATA_ARRAY(KernelParticle, particles)
+ KERNEL_DATA_ARRAY(uint, svm_nodes)
+ KERNEL_DATA_ARRAY(KernelShader, shaders)
+ 
++/* ray-traced heightfields */
++KERNEL_DATA_ARRAY(KernelHeightfield, heightfields)
++KERNEL_DATA_ARRAY(float, heightfield_texels)
++KERNEL_DATA_ARRAY(float2, heightfield_nodes)
++/* Texture coordinates (in texels) of the three corners of every heightfield triangle. */
++KERNEL_DATA_ARRAY(float2, heightfield_tri_st)
++/* Per object: offset into heightfield_tri_st of the first triangle of its mesh, or -1. */
++KERNEL_DATA_ARRAY(int, object_heightfield_offset)
++
+ /* lookup tables */
+ KERNEL_DATA_ARRAY(float, lookup_table)
+ 
+diff --git a/intern/cycles/kernel/device/cpu/bvh.h b/intern/cycles/kernel/device/cpu/bvh.h
+index 0b39a165..b5c1ee0b 100644
+--- a/intern/cycles/kernel/device/cpu/bvh.h
++++ b/intern/cycles/kernel/device/cpu/bvh.h
+@@ -22,6 +22,7 @@
+ #include "kernel/bvh/types.h"
+ #include "kernel/bvh/util.h"
+ #include "kernel/geom/gsplat_intersect.h"
++#include "kernel/geom/heightfield.h"
+ #include "kernel/geom/object.h"
+ #include "kernel/integrator/state.h"
+ #include "kernel/integrator/state_util.h"
+@@ -239,15 +240,14 @@ ccl_device_forceinline void kernel_embree_custom_intersection_func_impl(
+   kernel_assert(args->N == 1);
+   static_assert(RTC_MAX_INSTANCE_LEVEL_COUNT == 1);
+ 
+-#if defined(__GSPLATS__)
+   CCLFirstHitContext *ctx = (CCLFirstHitContext *)(args->context);
+   RTCRayHit *ray_hit = (RTCRayHit *)args->rayhit;
+ 
+-#  ifdef __KERNEL_ONEAPI__
++#ifdef __KERNEL_ONEAPI__
+   KernelGlobalsGPU *kg = nullptr;
+-#  else
++#else
+   const ThreadKernelGlobalsCPU *kg = ctx->kg;
+-#  endif
++#endif
+ 
+   if (!args->valid[0]) {
+     return;
+@@ -260,8 +260,53 @@ ccl_device_forceinline void kernel_embree_custom_intersection_func_impl(
+   const int prim_offset = kernel_data_fetch(object_prim_offset, object);
+   const int prim = args->primID + prim_offset;
+ 
+-  /* Currently only gaussian splats are handled via the custom geometry. */
+   const int primitive_type = kernel_data_fetch(objects, object).primitive_type;
++
++  if (primitive_type & PRIMITIVE_TRIANGLE) {
++    /* Mesh with heightfield shells. */
++    const Ray *cray = ctx->ray;
++    HeightfieldHit hf_hit;
++    bool is_shell;
++    if (!heightfield_mesh_triangle_intersect(kg,
++                                             ray_P,
++                                             ray_D,
++                                             ray_hit->ray.tnear,
++                                             ray_hit->ray.tfar,
++                                             object,
++                                             prim,
++                                             cray->self.object,
++                                             cray->self.prim,
++                                             cray->self.light_object,
++                                             cray->self.light_prim,
++                                             (ray_hit->ray.mask &
++                                              PATH_RAY_VISIBILITY_SHADOW_OPAQUE) != 0,
++                                             hf_hit,
++                                             is_shell))
++    {
++      args->valid[0] = 0;
++      return;
++    }
++#ifdef __SHADOW_LINKING__
++    if (intersection_skip_shadow_link(kg, cray->self, object)) {
++      args->valid[0] = 0;
++      return;
++    }
++#endif
++    ray_hit->ray.tfar = hf_hit.t;
++    ray_hit->hit.u = hf_hit.u;
++    ray_hit->hit.v = hf_hit.v;
++    ray_hit->hit.Ng_x = 0.0f;
++    ray_hit->hit.Ng_y = 0.0f;
++    ray_hit->hit.Ng_z = 1.0f;
++    ray_hit->hit.primID = args->primID;
++    ray_hit->hit.geomID = args->geomID;
++    ray_hit->hit.instID[0] = ctx->instID[0];
++    args->valid[0] = -1;
++    return;
++  }
++
++#if defined(__GSPLATS__)
++  /* Gaussian splats. */
+   kernel_assert(primitive_type & PRIMITIVE_GSPLAT);
+ 
+   float isect_t;
+@@ -318,7 +363,6 @@ ccl_device_forceinline void kernel_embree_custom_occluded_func_impl(
+   kernel_assert(args->N == 1);
+   static_assert(RTC_MAX_INSTANCE_LEVEL_COUNT == 1);
+ 
+-#if defined(__GSPLATS__)
+   if (!args->valid[0]) {
+     return;
+   }
+@@ -327,11 +371,11 @@ ccl_device_forceinline void kernel_embree_custom_occluded_func_impl(
+   RTCRay *ray = (RTCRay *)args->ray;
+   BVHShadowAllPayload &payload = *ctx->payload;
+ 
+-#  ifdef __KERNEL_ONEAPI__
++#ifdef __KERNEL_ONEAPI__
+   KernelGlobalsGPU *kg = nullptr;
+-#  else
++#else
+   const ThreadKernelGlobalsCPU *kg = ctx->kg;
+-#  endif
++#endif
+ 
+   const float3 ray_P = make_float3(ray->org_x, ray->org_y, ray->org_z);
+   const float3 ray_D = make_float3(ray->dir_x, ray->dir_y, ray->dir_z);
+@@ -340,8 +384,62 @@ ccl_device_forceinline void kernel_embree_custom_occluded_func_impl(
+   const int prim_offset = kernel_data_fetch(object_prim_offset, object);
+   const int prim = args->primID + prim_offset;
+ 
+-  /* Currently only gaussian splats are handled via the custom geometry. */
+   const int primitive_type = kernel_data_fetch(objects, object).primitive_type;
++
++  if (primitive_type & PRIMITIVE_TRIANGLE) {
++    /* Mesh with heightfield shells. */
++    const RaySelfPrimitives &ray_self = payload.base.ray_self;
++    HeightfieldHit hf_hit;
++    bool is_shell;
++    if (!heightfield_mesh_triangle_intersect(kg,
++                                             ray_P,
++                                             ray_D,
++                                             ray->tnear,
++                                             ray->tfar,
++                                             object,
++                                             prim,
++                                             ray_self.object,
++                                             ray_self.prim,
++                                             ray_self.light_object,
++                                             ray_self.light_prim,
++                                             false,
++                                             hf_hit,
++                                             is_shell))
++    {
++      args->valid[0] = 0;
++      return;
++    }
++
++    Intersection isect;
++    isect.t = hf_hit.t;
++    isect.u = hf_hit.u;
++    isect.v = hf_hit.v;
++    isect.prim = prim;
++    isect.object = object;
++    isect.type = primitive_type;
++
++    /* Self intersection was already handled, a shell can shadow itself. */
++    RaySelfPrimitives filter_self = ray_self;
++    if (is_shell && filter_self.object == object) {
++      filter_self.prim = PRIM_NONE;
++    }
++
++    if (bvh_shadow_all_anyhit_filter<ISECT_TEST_ALL & ~ISECT_TEST_VISIBILITY_FLAG>(
++            kg, payload.state, payload, filter_self, 0, isect))
++    {
++      args->valid[0] = 0;
++      return;
++    }
++
++    payload.throughput = zero_float3();
++
++    ray->tfar = -FLT_MAX;
++    args->valid[0] = -1;
++    return;
++  }
++
++#if defined(__GSPLATS__)
++  /* Gaussian splats. */
+   kernel_assert(primitive_type & PRIMITIVE_GSPLAT);
+ 
+   Intersection isect;
+@@ -376,15 +474,114 @@ ccl_device_forceinline void kernel_embree_custom_occluded_func_impl(
+ #endif
+ }
+ 
++#ifndef __KERNEL_ONEAPI__
++ccl_device_forceinline void kernel_embree_filter_occluded_local_func_impl(
++    const RTCFilterFunctionNArguments *args);
++#endif
++
+ ccl_device_forceinline void kernel_embree_custom_occluded_local_func_impl(
+     const RTCOccludedFunctionNArguments *args)
+ {
+   kernel_assert(args->N == 1);
+ 
+-  /* Ignore intersections with custom primitives.
+-   * Currently the only custom primitive is the Gaussian splat, which requires extra design work
+-   * to integrate into local intersection test. */
+-  args->valid[0] = 0;
++  if (!args->valid[0]) {
++    return;
++  }
++
++  CCLLocalContext *ctx = (CCLLocalContext *)(args->context);
++#ifdef __KERNEL_ONEAPI__
++  KernelGlobalsGPU *kg = nullptr;
++#else
++  const ThreadKernelGlobalsCPU *kg = ctx->kg;
++#endif
++  RTCRay *ray = (RTCRay *)args->ray;
++
++  /* Local intersections either traverse the BVH of the local object, or the scene BVH for
++   * objects with applied transform (which never have heightfield shells). */
++  const uint object = (ctx->is_sss) ? (uint)ctx->local_object_id :
++                                      custom_intersect_get_object(*ctx, args->geomID);
++  const int primitive_type = kernel_data_fetch(objects, object).primitive_type;
++
++  /* Only heightfield shells are supported, Gaussian splats require extra design work to integrate
++   * into local intersection test. Only the closest hit of a shell is reported. */
++  if (!(primitive_type & PRIMITIVE_TRIANGLE) || object != (uint)ctx->local_object_id) {
++    args->valid[0] = 0;
++    return;
++  }
++
++  const int prim_offset = kernel_data_fetch(object_prim_offset, object);
++  const int prim = args->primID + prim_offset;
++  const Ray *cray = ctx->ray;
++
++  const float3 ray_P = make_float3(ray->org_x, ray->org_y, ray->org_z);
++  const float3 ray_D = make_float3(ray->dir_x, ray->dir_y, ray->dir_z);
++
++  HeightfieldHit hf_hit;
++  bool is_shell;
++  if (!heightfield_mesh_triangle_intersect(kg,
++                                           ray_P,
++                                           ray_D,
++                                           ray->tnear,
++                                           ray->tfar,
++                                           object,
++                                           prim,
++                                           object,
++                                           cray->self.prim,
++                                           OBJECT_NONE,
++                                           PRIM_NONE,
++                                           false,
++                                           hf_hit,
++                                           is_shell))
++  {
++    args->valid[0] = 0;
++    return;
++  }
++
++  /* Go through the regular local filter, with a hit for which self intersection was handled. */
++  RTCHit hit;
++  hit.u = hf_hit.u;
++  hit.v = hf_hit.v;
++  hit.primID = args->primID;
++  hit.geomID = args->geomID;
++  hit.instID[0] = ctx->instID[0];
++  {
++    float3 P[3];
++    triangle_vertices(kg, object, prim, P);
++    const float3 Ng = cross(P[1] - P[0], P[2] - P[0]);
++    hit.Ng_x = Ng.x;
++    hit.Ng_y = Ng.y;
++    hit.Ng_z = Ng.z;
++  }
++
++  const float old_tfar = ray->tfar;
++  ray->tfar = hf_hit.t;
++
++  Ray filter_ray = *cray;
++  if (is_shell) {
++    filter_ray.self.prim = PRIM_NONE;
++  }
++  CCLLocalContext filter_ctx = *ctx;
++  filter_ctx.ray = &filter_ray;
++
++  int valid = -1;
++  RTCFilterFunctionNArguments filter_args;
++  filter_args.valid = &valid;
++  filter_args.geometryUserPtr = args->geometryUserPtr;
++  filter_args.context = &filter_ctx;
++  filter_args.ray = (RTCRayN *)ray;
++  filter_args.hit = (RTCHitN *)&hit;
++  filter_args.N = 1;
++  kernel_embree_filter_occluded_local_func_impl(&filter_args);
++
++  if (valid) {
++    /* No hits recorded, terminate on this one. */
++    ray->tfar = -FLT_MAX;
++    args->valid[0] = -1;
++  }
++  else {
++    ray->tfar = old_tfar;
++    args->valid[0] = 0;
++  }
+ }
+ 
+ ccl_device_forceinline void kernel_embree_custom_occluded_volume_func_impl(
+diff --git a/intern/cycles/kernel/device/optix/bvh.h b/intern/cycles/kernel/device/optix/bvh.h
+index a9d8faf3..22dbb408 100644
+--- a/intern/cycles/kernel/device/optix/bvh.h
++++ b/intern/cycles/kernel/device/optix/bvh.h
+@@ -16,6 +16,7 @@
+ 
+ #include "kernel/bvh/types.h"
+ #include "kernel/bvh/util.h"
++#include "kernel/geom/heightfield.h"
+ 
+ #define OPTIX_DEFINE_ABI_VERSION_ONLY
+ #include <optix_function_table.h>
+@@ -27,8 +28,22 @@ CCL_NAMESPACE_BEGIN
+ enum CustomPrimitiveHitKind {
+   CUSTOM_PRIMITIVE_HIT_KIND_CURVE,
+   CUSTOM_PRIMITIVE_HIT_KIND_POINT,
++  /* Triangle of a mesh with heightfield shells: the displaced surface of a shell, or a regular
++   * flat triangle. Self intersection was handled in the intersection program for both. */
++  CUSTOM_PRIMITIVE_HIT_KIND_HEIGHTFIELD_SHELL,
++  CUSTOM_PRIMITIVE_HIT_KIND_HEIGHTFIELD_TRIANGLE,
+ };
+ 
++ccl_device_forceinline bool optix_is_heightfield_hit()
++{
++  if (optixIsTriangleHit()) {
++    return false;
++  }
++  const uint kind = optixGetHitKind();
++  return kind == CUSTOM_PRIMITIVE_HIT_KIND_HEIGHTFIELD_SHELL ||
++         kind == CUSTOM_PRIMITIVE_HIT_KIND_HEIGHTFIELD_TRIANGLE;
++}
++
+ template<typename T> ccl_device_forceinline T *get_payload_ptr_0()
+ {
+   return pointer_unpack_from_uint<T>(optixGetPayload_0(), optixGetPayload_1());
+@@ -69,6 +84,12 @@ ccl_device_forceinline Intersection get_intersection()
+     isect.v = barycentrics.y;
+     isect.type = kernel_data_fetch(objects, isect.object).primitive_type;
+   }
++  else if (optix_is_heightfield_hit()) {
++    /* Triangle of a mesh with heightfield shells. */
++    isect.u = __uint_as_float(optixGetAttribute_0());
++    isect.v = __uint_as_float(optixGetAttribute_1());
++    isect.type = kernel_data_fetch(objects, isect.object).primitive_type;
++  }
+ #ifdef __HAIR__
+   else if (optixGetHitKind() != CUSTOM_PRIMITIVE_HIT_KIND_POINT) {
+     /* Curve. */
+@@ -109,12 +130,11 @@ extern "C" __global__ void __closesthit__kernel_optix_ignore() {}
+ 
+ extern "C" __global__ void __anyhit__kernel_optix_local_hit()
+ {
+-#if defined(__HAIR__) || defined(__POINTCLOUD__)
+-  if (!optixIsTriangleHit()) {
++  const bool is_heightfield = optix_is_heightfield_hit();
++  if (!optixIsTriangleHit() && !is_heightfield) {
+     /* Ignore curves and points. */
+     return optixIgnoreIntersection();
+   }
+-#endif
+ 
+ #ifdef __BVH_LOCAL__
+   const int object = get_object_id();
+@@ -125,7 +145,7 @@ extern "C" __global__ void __anyhit__kernel_optix_local_hit()
+ 
+   const int prim = optixGetPrimitiveIndex();
+   ccl_private Ray *const ray = get_payload_ptr_6<Ray>();
+-  if (intersection_skip_self_local(ray->self, prim)) {
++  if (!is_heightfield && intersection_skip_self_local(ray->self, prim)) {
+     return optixIgnoreIntersection();
+   }
+ 
+@@ -152,9 +172,15 @@ extern "C" __global__ void __anyhit__kernel_optix_local_hit()
+   isect->object = get_object_id();
+   isect->type = kernel_data_fetch(objects, isect->object).primitive_type;
+ 
+-  const float2 barycentrics = optixGetTriangleBarycentrics();
+-  isect->u = barycentrics.x;
+-  isect->v = barycentrics.y;
++  if (is_heightfield) {
++    isect->u = __uint_as_float(optixGetAttribute_0());
++    isect->v = __uint_as_float(optixGetAttribute_1());
++  }
++  else {
++    const float2 barycentrics = optixGetTriangleBarycentrics();
++    isect->u = barycentrics.x;
++    isect->v = barycentrics.y;
++  }
+ 
+   /* Record geometric normal. */
+   const int position_offset = kernel_data_fetch(objects, object).position_offset;
+@@ -180,8 +206,16 @@ extern "C" __global__ void __anyhit__kernel_optix_shadow_all_hit()
+   ccl_private Ray *const ray = get_payload_ptr_6<Ray>();
+ 
+   Intersection isect = get_intersection();
++
++  /* A heightfield shell can shadow itself, self intersection was handled when intersecting. */
++  RaySelfPrimitives ray_self = ray->self;
++  if (optix_is_heightfield_hit() && ray_self.object == isect.object) {
++    ray_self.prim = PRIM_NONE;
++    ray_self.light_prim = PRIM_NONE;
++  }
++
+   if (!bvh_shadow_all_anyhit_filter<ISECT_TEST_ALL>(
+-          kg, payload->state, *payload, ray->self, ray_visibility, isect))
++          kg, payload->state, *payload, ray_self, ray_visibility, isect))
+   {
+     optixTerminateRay();
+     return;
+@@ -241,8 +275,9 @@ extern "C" __global__ void __anyhit__kernel_optix_visibility_test()
+ #endif
+ 
+   int prim = optixGetPrimitiveIndex();
+-  if (optixIsTriangleHit()) {
+-    /* Triangle. */
++  const bool skip_self_test = optix_is_heightfield_hit();
++  if (optixIsTriangleHit() || skip_self_test) {
++    /* Triangle, or triangle of a mesh with heightfield shells. */
+   }
+ #ifdef __HAIR__
+   else if (optixGetHitKind() != CUSTOM_PRIMITIVE_HIT_KIND_POINT) {
+@@ -260,7 +295,7 @@ extern "C" __global__ void __anyhit__kernel_optix_visibility_test()
+     }
+ #endif
+ 
+-    if (intersection_skip_self_shadow(ray->self, object, prim)) {
++    if (!skip_self_test && intersection_skip_self_shadow(ray->self, object, prim)) {
+       return optixIgnoreIntersection();
+     }
+     else {
+@@ -269,7 +304,7 @@ extern "C" __global__ void __anyhit__kernel_optix_visibility_test()
+     }
+   }
+   else {
+-    if (intersection_skip_self(ray->self, object, prim)) {
++    if (!skip_self_test && intersection_skip_self(ray->self, object, prim)) {
+       return optixIgnoreIntersection();
+     }
+   }
+@@ -290,6 +325,12 @@ extern "C" __global__ void __closesthit__kernel_optix_hit()
+     optixSetPayload_3(prim);
+     optixSetPayload_5(kernel_data_fetch(objects, object).primitive_type);
+   }
++  else if (optix_is_heightfield_hit()) {
++    optixSetPayload_1(optixGetAttribute_0());
++    optixSetPayload_2(optixGetAttribute_1());
++    optixSetPayload_3(prim);
++    optixSetPayload_5(kernel_data_fetch(objects, object).primitive_type);
++  }
+   else if (optixGetHitKind() != CUSTOM_PRIMITIVE_HIT_KIND_POINT) {
+     const KernelCurveSegment segment = kernel_data_fetch(curve_segments, prim);
+     optixSetPayload_1(optixGetAttribute_0()); /* Same as 'optixGetCurveParameter()' */
+@@ -388,6 +429,63 @@ extern "C" __global__ void __intersection__point()
+ }
+ #endif
+ 
++/* Triangles of meshes with heightfield shells. */
++ccl_device_inline void optix_intersection_heightfield(const bool is_local)
++{
++  const int prim = optixGetPrimitiveIndex();
++  const int object = get_object_id();
++
++  /* Payload 4 is the visibility, except for local intersections where it is the object. */
++  bool any_hit = false;
++  if (!is_local) {
++    const uint visibility = optixGetPayload_4();
++#ifdef __VISIBILITY_FLAG__
++    if ((kernel_data_fetch(objects, object).visibility & visibility) == 0) {
++      return;
++    }
++#endif
++    any_hit = (visibility & PATH_RAY_VISIBILITY_SHADOW_OPAQUE) != 0;
++  }
++
++  const float3 ray_P = optixGetObjectRayOrigin();
++  const float3 ray_D = optixGetObjectRayDirection();
++  const ccl_private Ray *const ray = get_payload_ptr_6<Ray>();
++
++  HeightfieldHit hit;
++  bool is_shell;
++  if (heightfield_mesh_triangle_intersect(nullptr,
++                                          ray_P,
++                                          ray_D,
++                                          optixGetRayTmin(),
++                                          optixGetRayTmax(),
++                                          object,
++                                          prim,
++                                          is_local ? object : ray->self.object,
++                                          ray->self.prim,
++                                          is_local ? OBJECT_NONE : ray->self.light_object,
++                                          is_local ? PRIM_NONE : ray->self.light_prim,
++                                          any_hit,
++                                          hit,
++                                          is_shell))
++  {
++    optixReportIntersection(hit.t,
++                            is_shell ? CUSTOM_PRIMITIVE_HIT_KIND_HEIGHTFIELD_SHELL :
++                                       CUSTOM_PRIMITIVE_HIT_KIND_HEIGHTFIELD_TRIANGLE,
++                            __float_as_int(hit.u),  /* Attribute_0 */
++                            __float_as_int(hit.v)); /* Attribute_1 */
++  }
++}
++
++extern "C" __global__ void __intersection__heightfield()
++{
++  optix_intersection_heightfield(false);
++}
++
++extern "C" __global__ void __intersection__heightfield_local()
++{
++  optix_intersection_heightfield(true);
++}
++
+ /* Scene intersection. */
+ 
+ ccl_device_intersect bool scene_intersect(KernelGlobals kg,
+diff --git a/intern/cycles/kernel/geom/heightfield.h b/intern/cycles/kernel/geom/heightfield.h
+new file mode 100644
+index 00000000..dab4fd6d
+--- /dev/null
++++ b/intern/cycles/kernel/geom/heightfield.h
+@@ -0,0 +1,910 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++/* Ray-traced heightfield displacement.
++ *
++ * A triangle using a heightfield shader is not displaced by subdivision. Instead it becomes a
++ * shell: the prism between the triangle offset along its vertex normals by `lo` and by `hi`, the
++ * lowest and highest displacement of the height texture. Rays are intersected with the displaced
++ * surface inside the shell directly:
++ *
++ * - The prism is split into three tetrahedra. Inside each of them the mapping from object space
++ *   to texture space (s, t in texels, h in object units along the normal) is affine, so a ray
++ *   segment in a tetrahedron is a straight segment in texture space and the ray parameter is
++ *   shared between both spaces.
++ * - In texture space the surface is the height texture triangulated at its texel centers (two
++ *   triangles per cell between four texel centers), repeated in s and t. It is intersected with a
++ *   min-max quadtree over the cells, one tile (texture repeat) at a time.
++ *
++ * The split of the prism follows the global vertex order of the mesh, so neighboring triangles
++ * split their shared side face along the same diagonal and the displaced surface stays watertight
++ * across triangles (as long as texture coordinates are continuous).
++ *
++ * Hits are reported as regular triangle hits of the base triangle, with the barycentric
++ * coordinates of the base point under the displaced surface point. All attribute lookups
++ * (UV, colors, ...) therefore work unchanged; only position and normals are replaced in
++ * heightfield_shader_setup(). */
++
++#pragma once
++
++#include "kernel/globals.h"
++
++#include "kernel/geom/attribute.h"
++#include "kernel/geom/object.h"
++#include "kernel/geom/triangle.h"
++
++#include "util/math_intersect.h"
++
++CCL_NAMESPACE_BEGIN
++
++/* Safety limit for the number of texture repeats a single ray segment is traversed through. */
++#define HEIGHTFIELD_MAX_TILES 4096
++
++/* Shell of one triangle. Vertices are in sorted order (by mesh vertex index):
++ * P[0..2] are the bottom vertices a0, b0, c0 and P[3..5] the top vertices a1, b1, c1. */
++struct HeightfieldPrism {
++  float3 P[6];
++  /* Texture coordinates of the sorted vertices, in texels, relative to a texture repeat near the
++   * triangle to keep the values small. */
++  float2 st[3];
++  /* Original corner (0, 1, 2) of every sorted vertex. */
++  int corner[3];
++  float lo;
++  float hi;
++  int width;
++  int height;
++};
++
++/* The three tetrahedra of the prism, as indices into HeightfieldPrism::P.
++ * With sorted vertices a < b < c the side face (a, b) is split along a0-b1, (b, c) along b0-c1
++ * and (a, c) along a0-c1. In terms of the barycentric weights (wa, wb, wc) and the normalized
++ * height e in [0, 1] of a point, the tetrahedra are:
++ *   T0 = (a0, b0, c0, c1): e <= wc
++ *   T1 = (a0, b0, b1, c1): wc <= e <= wb + wc
++ *   T2 = (a0, a1, b1, c1): e >= wb + wc */
++ccl_device_inline void heightfield_tet_indices(const int tet, ccl_private int idx[4])
++{
++  idx[0] = 0;
++  idx[3] = 5;
++  if (tet == 0) {
++    idx[1] = 1;
++    idx[2] = 2;
++  }
++  else if (tet == 1) {
++    idx[1] = 1;
++    idx[2] = 4;
++  }
++  else {
++    idx[1] = 3;
++    idx[2] = 4;
++  }
++}
++
++/* Texture space position (s, t, h) of a prism vertex. */
++ccl_device_inline float3 heightfield_prism_tex(const ccl_private HeightfieldPrism &prism,
++                                               const int i)
++{
++  const float2 st = prism.st[i % 3];
++  return make_float3(st.x, st.y, (i < 3) ? prism.lo : prism.hi);
++}
++
++/* Shader index of a triangle if it uses a heightfield, -1 otherwise. */
++ccl_device_inline int heightfield_triangle_id(KernelGlobals kg, const int prim)
++{
++  const int shader = kernel_data_fetch(tri_shader, prim) & SHADER_MASK;
++  return kernel_data_fetch(shaders, shader).heightfield;
++}
++
++/* Is the triangle rendered as a heightfield shell? */
++ccl_device_inline bool heightfield_triangle_is_shell(KernelGlobals kg,
++                                                     const int object,
++                                                     const int prim)
++{
++  return kernel_data_fetch(object_heightfield_offset, object) >= 0 &&
++         heightfield_triangle_id(kg, prim) >= 0;
++}
++
++/* Texel for coordinates inside the tile, or one past its end (wrapping to the start). */
++ccl_device_inline float heightfield_texel_tile(KernelGlobals kg,
++                                               const ccl_global KernelHeightfield &hf,
++                                               int x,
++                                               int y)
++{
++  x = (x >= hf.width) ? x - hf.width : x;
++  y = (y >= hf.height) ? y - hf.height : y;
++  return kernel_data_fetch(heightfield_texels, hf.texel_offset + y * hf.width + x);
++}
++
++ccl_device_inline float heightfield_texel(KernelGlobals kg,
++                                          const ccl_global KernelHeightfield &hf,
++                                          int x,
++                                          int y)
++{
++  /* Wrap around, the texture repeats. */
++  x %= hf.width;
++  y %= hf.height;
++  x += (x < 0) ? hf.width : 0;
++  y += (y < 0) ? hf.height : 0;
++  return kernel_data_fetch(heightfield_texels, hf.texel_offset + y * hf.width + x);
++}
++
++/* Fill the prism of a heightfield triangle. Positions are in object space for instanced objects
++ * (which heightfield objects always are), so the same function serves intersection and shading. */
++ccl_device_inline void heightfield_prism_setup(KernelGlobals kg,
++                                               const int object,
++                                               const int prim,
++                                               const ccl_global KernelHeightfield &hf,
++                                               ccl_private HeightfieldPrism &prism)
++{
++  const int position_offset = kernel_data_fetch(objects, object).position_offset;
++  const uint3 tri_vindex = kernel_data_fetch(tri_vindex, prim);
++  const uint vindex[3] = {tri_vindex.x, tri_vindex.y, tri_vindex.z};
++
++  float3 V[3];
++  V[0] = kernel_data_fetch(tri_verts, position_offset + tri_vindex.x);
++  V[1] = kernel_data_fetch(tri_verts, position_offset + tri_vindex.y);
++  V[2] = kernel_data_fetch(tri_verts, position_offset + tri_vindex.z);
++
++  /* Offset directions. Smooth triangles use the vertex normals, which makes the shell continuous
++   * across the mesh, flat ones the face normal. */
++  const uint object_flag = kernel_data_fetch(object_flag, object);
++  float3 Ng = cross(V[1] - V[0], V[2] - V[0]);
++  if (object_negative_scale_applied(object_flag)) {
++    Ng = -Ng;
++  }
++  Ng = safe_normalize(Ng);
++
++  float3 N[3] = {Ng, Ng, Ng};
++  const int normal_offset = kernel_data_fetch(objects, object).mesh_volume.normal_offset;
++  if (((int)kernel_data_fetch(tri_shader, prim) & SHADER_SMOOTH_NORMAL) &&
++      normal_offset != (int)ATTR_STD_NOT_FOUND)
++  {
++    if (object_flag & SD_OBJECT_HAS_CORNER_NORMALS) {
++      attribute_data_fetch_normals(kg, normal_offset, prim * 3, prim * 3 + 1, prim * 3 + 2, N);
++    }
++    else {
++      attribute_data_fetch_normals(
++          kg, normal_offset, tri_vindex.x, tri_vindex.y, tri_vindex.z, N);
++    }
++    for (int i = 0; i < 3; i++) {
++      N[i] = safe_normalize(N[i]);
++      if (is_zero(N[i])) {
++        N[i] = Ng;
++      }
++    }
++  }
++
++  /* Sort the corners by vertex index. */
++  int c0 = 0, c1 = 1, c2 = 2;
++  if (vindex[c0] > vindex[c1]) {
++    const int tmp = c0;
++    c0 = c1;
++    c1 = tmp;
++  }
++  if (vindex[c1] > vindex[c2]) {
++    const int tmp = c1;
++    c1 = c2;
++    c2 = tmp;
++  }
++  if (vindex[c0] > vindex[c1]) {
++    const int tmp = c0;
++    c0 = c1;
++    c1 = tmp;
++  }
++  prism.corner[0] = c0;
++  prism.corner[1] = c1;
++  prism.corner[2] = c2;
++
++  float lo = hf.lo;
++  float hi = hf.hi;
++  /* Avoid a degenerate shell for flat textures. */
++  const float min_thickness = 1e-5f * (len(V[1] - V[0]) + len(V[2] - V[0])) + 1e-7f;
++  if (hi - lo < min_thickness) {
++    const float mid = 0.5f * (lo + hi);
++    lo = mid - 0.5f * min_thickness;
++    hi = mid + 0.5f * min_thickness;
++  }
++  prism.lo = lo;
++  prism.hi = hi;
++  prism.width = hf.width;
++  prism.height = hf.height;
++
++  const int st_offset = kernel_data_fetch(object_heightfield_offset, object) +
++                        3 * (prim - (int)kernel_data_fetch(object_prim_offset, object));
++  float2 st[3];
++  for (int i = 0; i < 3; i++) {
++    st[i] = kernel_data_fetch(heightfield_tri_st, st_offset + i);
++  }
++  /* Shift by whole repeats so the coordinates are small, heights only depend on them modulo the
++   * texture size. */
++  const float shift_s = floorf(st[0].x / hf.width) * hf.width;
++  const float shift_t = floorf(st[0].y / hf.height) * hf.height;
++
++  const int sorted[3] = {c0, c1, c2};
++  for (int i = 0; i < 3; i++) {
++    const int c = sorted[i];
++    prism.P[i] = V[c] + N[c] * lo;
++    prism.P[i + 3] = V[c] + N[c] * hi;
++    prism.st[i] = make_float2(st[c].x - shift_s, st[c].y - shift_t);
++  }
++}
++
++/* Inverse of the 3x3 matrix with columns e1, e2, e3, as its rows. Returns false if singular. */
++ccl_device_inline bool heightfield_inverse_rows(const float3 e1,
++                                                const float3 e2,
++                                                const float3 e3,
++                                                ccl_private float3 r[3])
++{
++  const float3 c23 = cross(e2, e3);
++  const float det = dot(e1, c23);
++  if (!(fabsf(det) > 1e-30f)) {
++    return false;
++  }
++  const float inv_det = 1.0f / det;
++  r[0] = c23 * inv_det;
++  r[1] = cross(e3, e1) * inv_det;
++  r[2] = cross(e1, e2) * inv_det;
++  return true;
++}
++
++/* Ray versus axis aligned box in texture space, returns the clipped interval. */
++ccl_device_inline bool heightfield_box_clip(const float3 O,
++                                            const float3 inv_D,
++                                            const float3 bmin,
++                                            const float3 bmax,
++                                            ccl_private float &t0,
++                                            ccl_private float &t1)
++{
++  const float3 ta = (bmin - O) * inv_D;
++  const float3 tb = (bmax - O) * inv_D;
++  const float3 tn = min(ta, tb);
++  const float3 tf = max(ta, tb);
++  t0 = max(t0, reduce_max(tn));
++  t1 = min(t1, reduce_min(tf));
++  return t0 <= t1;
++}
++
++/* Two sided ray versus triangle test (Moller-Trumbore), valid in any affine space. */
++ccl_device_inline bool heightfield_ray_triangle(const float3 O,
++                                                const float3 D,
++                                                const float3 p0,
++                                                const float3 p1,
++                                                const float3 p2,
++                                                const float tmin,
++                                                ccl_private float &tmax)
++{
++  const float3 e1 = p1 - p0;
++  const float3 e2 = p2 - p0;
++  const float3 pv = cross(D, e2);
++  const float det = dot(e1, pv);
++  if (det == 0.0f) {
++    return false;
++  }
++  const float inv_det = 1.0f / det;
++  const float3 tv = O - p0;
++  const float u = dot(tv, pv) * inv_det;
++  const float eps = 1e-6f;
++  if (u < -eps || u > 1.0f + eps) {
++    return false;
++  }
++  const float3 qv = cross(tv, e1);
++  const float v = dot(D, qv) * inv_det;
++  if (v < -eps || u + v > 1.0f + eps) {
++    return false;
++  }
++  const float t = dot(e2, qv) * inv_det;
++  if (t >= tmin && t < tmax) {
++    tmax = t;
++    return true;
++  }
++  return false;
++}
++
++/* Intersect the two triangles of the texel cell (x, y) (tile local). The ray is given relative
++ * to the tile, with the origin moved to the parameter `t_base`. `skip` is the cell half that
++ * contains the ray origin (0 or 1 for the first or second triangle, -1 for none). */
++ccl_device_inline bool heightfield_cell_intersect(KernelGlobals kg,
++                                                  const ccl_global KernelHeightfield &hf,
++                                                  const int x,
++                                                  const int y,
++                                                  const float3 O,
++                                                  const float3 D,
++                                                  const float tmin,
++                                                  ccl_private float &tmax,
++                                                  const int skip)
++{
++  const float h00 = heightfield_texel_tile(kg, hf, x, y);
++  const float h10 = heightfield_texel_tile(kg, hf, x + 1, y);
++  const float h01 = heightfield_texel_tile(kg, hf, x, y + 1);
++  const float h11 = heightfield_texel_tile(kg, hf, x + 1, y + 1);
++  const float fx = (float)x;
++  const float fy = (float)y;
++  const float3 p00 = make_float3(fx, fy, h00);
++  const float3 p10 = make_float3(fx + 1.0f, fy, h10);
++  const float3 p01 = make_float3(fx, fy + 1.0f, h01);
++  const float3 p11 = make_float3(fx + 1.0f, fy + 1.0f, h11);
++
++  bool hit = false;
++  /* First triangle covers fs >= ft, second fs <= ft (fractional cell coordinates). */
++  if (skip != 0) {
++    hit |= heightfield_ray_triangle(O, D, p00, p10, p11, tmin, tmax);
++  }
++  if (skip != 1) {
++    hit |= heightfield_ray_triangle(O, D, p00, p11, p01, tmin, tmax);
++  }
++  return hit;
++}
++
++/* Height range of a quadtree node: stored for levels above 0, computed from the four texels of
++ * the cell at level 0. */
++ccl_device_inline float2 heightfield_node_range(KernelGlobals kg,
++                                                const ccl_global KernelHeightfield &hf,
++                                                const int level,
++                                                const int x,
++                                                const int y)
++{
++  if (level == 0) {
++    const float h00 = heightfield_texel_tile(kg, hf, x, y);
++    const float h10 = heightfield_texel_tile(kg, hf, x + 1, y);
++    const float h01 = heightfield_texel_tile(kg, hf, x, y + 1);
++    const float h11 = heightfield_texel_tile(kg, hf, x + 1, y + 1);
++    return make_float2(min(min(h00, h10), min(h01, h11)), max(max(h00, h10), max(h01, h11)));
++  }
++  const int dim_x = (hf.width + (1 << level) - 1) >> level;
++  return kernel_data_fetch(heightfield_nodes, hf.level_offset[level] + y * dim_x + x);
++}
++
++/* Stackless traversal of the min-max quadtree of one texture repeat (in the spirit of maximum
++ * mipmap traversal, Tevs et al. 2008). The ray walks through the cells of the current level in
++ * order; a cell whose height range the ray does not overlap is skipped as a whole and the level
++ * goes up again, otherwise the level goes down until the cell triangles are tested. Since cells
++ * are visited front to back, the first hit is the closest one.
++ *
++ * The ray is tile local, with its origin moved to the parameter `t_base`, so all parameters here
++ * are relative to it. */
++ccl_device_inline bool heightfield_tile_intersect(KernelGlobals kg,
++                                                  const ccl_global KernelHeightfield &hf,
++                                                  const float3 O,
++                                                  const float3 D,
++                                                  const float tmin,
++                                                  ccl_private float &tmax,
++                                                  const int skip_x,
++                                                  const int skip_y,
++                                                  const int skip_half,
++                                                  const bool any_hit)
++{
++  (void)any_hit; /* The first hit found is the closest one. */
++
++  const float inv_dx = (D.x != 0.0f) ? 1.0f / D.x : 0.0f;
++  const float inv_dy = (D.y != 0.0f) ? 1.0f / D.y : 0.0f;
++  /* Small step past cell boundaries, so the next cell is found robustly: 1e-4 texel. */
++  const float t_nudge = 1e-4f / max(max(fabsf(D.x), fabsf(D.y)), 1e-20f);
++
++  int level = hf.top_level;
++  float t = tmin;
++
++  for (int iteration = 0; iteration < 1 << 18; iteration++) {
++    if (t > tmax) {
++      return false;
++    }
++
++    /* Cell of the current level containing the ray at t (slightly ahead, to not get stuck on a
++     * boundary that was just crossed). */
++    const float size = (float)(1 << level);
++    const float inv_size = __int_as_float((127 - level) << 23); /* 2^-level */
++    const float t_probe = min(t + t_nudge, tmax);
++    const float px = O.x + D.x * t_probe;
++    const float py = O.y + D.y * t_probe;
++    const int dim_x = (hf.width + (1 << level) - 1) >> level;
++    const int dim_y = (hf.height + (1 << level) - 1) >> level;
++    const int x = clamp((int)floorf(px * inv_size), 0, dim_x - 1);
++    const int y = clamp((int)floorf(py * inv_size), 0, dim_y - 1);
++
++    /* Where the ray leaves the cell. */
++    const float x0 = (float)x * size;
++    const float y0 = (float)y * size;
++    const float x1 = min(x0 + size, (float)hf.width);
++    const float y1 = min(y0 + size, (float)hf.height);
++    float t_exit = tmax;
++    if (D.x > 0.0f) {
++      t_exit = min(t_exit, (x1 - O.x) * inv_dx);
++    }
++    else if (D.x < 0.0f) {
++      t_exit = min(t_exit, (x0 - O.x) * inv_dx);
++    }
++    if (D.y > 0.0f) {
++      t_exit = min(t_exit, (y1 - O.y) * inv_dy);
++    }
++    else if (D.y < 0.0f) {
++      t_exit = min(t_exit, (y0 - O.y) * inv_dy);
++    }
++    t_exit = max(t_exit, t_probe);
++
++    /* Height range of the ray inside the cell, versus the height range of the cell. */
++    const float2 range = heightfield_node_range(kg, hf, level, x, y);
++    const float h_a = O.z + D.z * t;
++    const float h_b = O.z + D.z * t_exit;
++    const float pad = 1e-5f * (fabsf(range.x) + fabsf(range.y)) + 1e-12f;
++    const bool overlap = max(h_a, h_b) >= range.x - pad && min(h_a, h_b) <= range.y + pad;
++
++    if (overlap && level > 0) {
++      level--;
++      continue;
++    }
++
++    if (overlap) {
++      const int skip = (x == skip_x && y == skip_y) ? skip_half : -1;
++      if (heightfield_cell_intersect(kg, hf, x, y, O, D, tmin, tmax, skip)) {
++        return true;
++      }
++    }
++
++    /* Continue in the next cell, one level up (most cells are skipped at coarse levels). */
++    t = t_exit;
++    if (t >= tmax) {
++      return false;
++    }
++    level = min(level + 1, hf.top_level);
++  }
++
++  return false;
++}
++
++/* Intersect a straight texture space segment with the repeated heightfield. Tiles are visited in
++ * ray order and traversal stops at the first tile with a hit. */
++ccl_device bool heightfield_segment_intersect(KernelGlobals kg,
++                                              const ccl_global KernelHeightfield &hf,
++                                              const float3 S_O,
++                                              const float3 S_D,
++                                              const float t_start,
++                                              const float t_end,
++                                              ccl_private float &t_hit,
++                                              const float2 skip_st,
++                                              const bool use_skip,
++                                              const bool any_hit)
++{
++  const float W = (float)hf.width;
++  const float H = (float)hf.height;
++
++  const float3 P_start = S_O + S_D * t_start;
++  int tile_x = (int)floorf(P_start.x / W);
++  int tile_y = (int)floorf(P_start.y / H);
++
++  /* Amanatides-Woo stepping over the tiles. */
++  const int step_x = (S_D.x > 0.0f) ? 1 : ((S_D.x < 0.0f) ? -1 : 0);
++  const int step_y = (S_D.y > 0.0f) ? 1 : ((S_D.y < 0.0f) ? -1 : 0);
++  const float inv_dx = (S_D.x != 0.0f) ? 1.0f / S_D.x : 0.0f;
++  const float inv_dy = (S_D.y != 0.0f) ? 1.0f / S_D.y : 0.0f;
++
++  bool hit = false;
++  float t_tile_start = t_start;
++  for (int iteration = 0; iteration < HEIGHTFIELD_MAX_TILES; iteration++) {
++    const float next_x = (step_x != 0) ?
++                             ((float)(tile_x + (step_x > 0 ? 1 : 0)) * W - S_O.x) * inv_dx :
++                             FLT_MAX;
++    const float next_y = (step_y != 0) ?
++                             ((float)(tile_y + (step_y > 0 ? 1 : 0)) * H - S_O.y) * inv_dy :
++                             FLT_MAX;
++    const float t_tile_end = min(min(next_x, next_y), t_end);
++
++    /* Tile local ray, with the origin moved to the start of the tile for precision. */
++    const float t_base = t_tile_start;
++    const float3 O = S_O + S_D * t_base -
++                     make_float3((float)tile_x * W, (float)tile_y * H, 0.0f);
++    /* Small overlap with the neighboring tiles. */
++    const float t_pad = 1e-5f * (t_tile_end - t_tile_start) + 1e-7f * fabsf(t_base);
++    float tmax = min(t_hit, t_tile_end + t_pad) - t_base;
++    const float tmin = max(t_tile_start - t_pad, t_start) - t_base;
++
++    int skip_x = -1, skip_y = -1, skip_half = -1;
++    if (use_skip) {
++      const float ls = skip_st.x - (float)tile_x * W;
++      const float lt = skip_st.y - (float)tile_y * H;
++      if (ls >= 0.0f && lt >= 0.0f && ls <= W && lt <= H) {
++        skip_x = min((int)floorf(ls), hf.width - 1);
++        skip_y = min((int)floorf(lt), hf.height - 1);
++        skip_half = (ls - (float)skip_x >= lt - (float)skip_y) ? 0 : 1;
++      }
++    }
++
++    if (tmax > tmin &&
++        heightfield_tile_intersect(
++            kg, hf, O, S_D, tmin, tmax, skip_x, skip_y, skip_half, any_hit))
++    {
++      t_hit = tmax + t_base;
++      hit = true;
++    }
++
++    if (hit || t_tile_end >= t_end || t_tile_end >= t_hit) {
++      break;
++    }
++
++    t_tile_start = t_tile_end;
++    if (next_x < next_y) {
++      tile_x += step_x;
++    }
++    else if (next_y < next_x) {
++      tile_y += step_y;
++    }
++    else {
++      tile_x += step_x;
++      tile_y += step_y;
++    }
++  }
++
++  return hit;
++}
++
++/* Result of a heightfield intersection, base triangle barycentrics in Cycles convention. */
++struct HeightfieldHit {
++  float t;
++  float u;
++  float v;
++};
++
++/* Intersect a ray (in the space of the object BVH) with the displaced surface of a heightfield
++ * triangle. `self_prim` is the base triangle the ray starts on (or PRIM_NONE), in which case the
++ * texel cell half containing the ray origin is ignored to avoid self intersection. With `any_hit`
++ * the first hit found is returned instead of the closest (for opaque shadow rays). */
++ccl_device bool heightfield_intersect(KernelGlobals kg,
++                                      const float3 ray_P,
++                                      const float3 ray_D,
++                                      const float ray_tmin,
++                                      const float ray_tmax,
++                                      const int object,
++                                      const int prim,
++                                      const bool ray_starts_on_object,
++                                      const int self_prim,
++                                      const bool any_hit,
++                                      ccl_private HeightfieldHit &result)
++{
++  const int hf_id = heightfield_triangle_id(kg, prim);
++  kernel_assert(hf_id >= 0);
++  const ccl_global KernelHeightfield &hf = kernel_data_fetch(heightfields, hf_id);
++
++  HeightfieldPrism prism;
++  heightfield_prism_setup(kg, object, prim, hf, prism);
++
++  /* Rays leaving the surface of this object ignore tiny distances, to be robust against
++   * floating point differences between shading and intersection. */
++  float tmin = ray_tmin;
++  if (ray_starts_on_object) {
++    const float scale = reduce_max(fabs(ray_P)) + (prism.hi - prism.lo);
++    tmin = max(tmin, 2e-6f * scale / max(len(ray_D), 1e-20f));
++  }
++
++  bool hit = false;
++  float t_best = ray_tmax;
++  float lambda_best[4] = {0.0f, 0.0f, 0.0f, 0.0f};
++  int tet_best = 0;
++
++  for (int tet = 0; tet < 3; tet++) {
++    int idx[4];
++    heightfield_tet_indices(tet, idx);
++
++    const float3 P0 = prism.P[idx[0]];
++    float3 r[3];
++    if (!heightfield_inverse_rows(
++            prism.P[idx[1]] - P0, prism.P[idx[2]] - P0, prism.P[idx[3]] - P0, r))
++    {
++      continue;
++    }
++
++    /* Barycentric coordinates of the ray in the tetrahedron, linear in t. */
++    const float3 rel = ray_P - P0;
++    float l_a[4], l_b[4];
++    l_a[1] = dot(r[0], rel);
++    l_a[2] = dot(r[1], rel);
++    l_a[3] = dot(r[2], rel);
++    l_b[1] = dot(r[0], ray_D);
++    l_b[2] = dot(r[1], ray_D);
++    l_b[3] = dot(r[2], ray_D);
++    l_a[0] = 1.0f - l_a[1] - l_a[2] - l_a[3];
++    l_b[0] = -l_b[1] - l_b[2] - l_b[3];
++
++    /* Clip the ray to the tetrahedron, with a little tolerance so hits on shared faces between
++     * tetrahedra are not lost. */
++    const float eps = 1e-5f;
++    float t0 = tmin;
++    float t1 = t_best;
++    bool inside = true;
++    for (int i = 0; i < 4; i++) {
++      const float a = l_a[i] + eps;
++      const float b = l_b[i];
++      if (b > 0.0f) {
++        t0 = max(t0, -a / b);
++      }
++      else if (b < 0.0f) {
++        t1 = min(t1, -a / b);
++      }
++      else if (a < 0.0f) {
++        inside = false;
++      }
++    }
++    if (!inside || !(t0 <= t1)) {
++      continue;
++    }
++
++    /* The same segment in texture space. */
++    const float3 T0 = heightfield_prism_tex(prism, idx[0]);
++    const float3 S_O = T0 + (heightfield_prism_tex(prism, idx[1]) - T0) * l_a[1] +
++                       (heightfield_prism_tex(prism, idx[2]) - T0) * l_a[2] +
++                       (heightfield_prism_tex(prism, idx[3]) - T0) * l_a[3];
++    const float3 S_D = (heightfield_prism_tex(prism, idx[1]) - T0) * l_b[1] +
++                       (heightfield_prism_tex(prism, idx[2]) - T0) * l_b[2] +
++                       (heightfield_prism_tex(prism, idx[3]) - T0) * l_b[3];
++
++    /* Texel cell half containing the ray origin, when the ray starts on this triangle. */
++    bool use_skip = false;
++    float2 skip_st = make_float2(0.0f, 0.0f);
++    if (self_prim == prim) {
++      bool origin_inside = true;
++      for (int i = 0; i < 4; i++) {
++        origin_inside &= (l_a[i] > -1e-3f);
++      }
++      if (origin_inside) {
++        use_skip = true;
++        skip_st = make_float2(S_O.x, S_O.y);
++      }
++    }
++
++    float t_hit = t_best;
++    if (heightfield_segment_intersect(
++            kg, hf, S_O, S_D, t0, t1, t_hit, skip_st, use_skip, any_hit))
++    {
++      t_best = t_hit;
++      tet_best = tet;
++      for (int i = 0; i < 4; i++) {
++        lambda_best[i] = l_a[i] + l_b[i] * t_hit;
++      }
++      hit = true;
++      if (any_hit) {
++        break;
++      }
++    }
++  }
++
++  if (!hit) {
++    return false;
++  }
++
++  /* Barycentric weights of the sorted base vertices from the tetrahedron coordinates. */
++  int idx[4];
++  heightfield_tet_indices(tet_best, idx);
++  float w_sorted[3] = {0.0f, 0.0f, 0.0f};
++  for (int i = 0; i < 4; i++) {
++    w_sorted[idx[i] % 3] += clamp(lambda_best[i], 0.0f, 1.0f);
++  }
++  const float w_sum = w_sorted[0] + w_sorted[1] + w_sorted[2];
++  float w[3];
++  for (int i = 0; i < 3; i++) {
++    w[prism.corner[i]] = w_sorted[i] / w_sum;
++  }
++
++  result.t = t_best;
++  result.u = w[1];
++  result.v = w[2];
++  return true;
++}
++
++/* Intersect a triangle of a mesh whose triangles are all custom primitives: the shell of a
++ * heightfield triangle, or a regular flat triangle using another material.
++ *
++ * The self intersection rules of regular triangles are applied here, so callers must not reject
++ * hits on the ray's own primitive again for shells (a heightfield shadows itself). */
++ccl_device bool heightfield_mesh_triangle_intersect(KernelGlobals kg,
++                                                    const float3 ray_P,
++                                                    const float3 ray_D,
++                                                    const float ray_tmin,
++                                                    const float ray_tmax,
++                                                    const int object,
++                                                    const int prim,
++                                                    const int self_object,
++                                                    const int self_prim,
++                                                    const int self_light_object,
++                                                    const int self_light_prim,
++                                                    const bool any_hit,
++                                                    ccl_private HeightfieldHit &result,
++                                                    ccl_private bool &is_shell)
++{
++  is_shell = heightfield_triangle_id(kg, prim) >= 0;
++  if (is_shell) {
++    const bool starts_on_object = (self_object == object);
++    return heightfield_intersect(kg,
++                                 ray_P,
++                                 ray_D,
++                                 ray_tmin,
++                                 ray_tmax,
++                                 object,
++                                 prim,
++                                 starts_on_object,
++                                 starts_on_object ? self_prim : PRIM_NONE,
++                                 any_hit,
++                                 result);
++  }
++
++  if ((self_object == object && self_prim == prim) ||
++      (self_light_object == object && self_light_prim == prim))
++  {
++    return false;
++  }
++
++  const int position_offset = kernel_data_fetch(objects, object).position_offset;
++  const uint3 tri_vindex = kernel_data_fetch(tri_vindex, prim);
++  const float3 a = kernel_data_fetch(tri_verts, position_offset + tri_vindex.x);
++  const float3 b = kernel_data_fetch(tri_verts, position_offset + tri_vindex.y);
++  const float3 c = kernel_data_fetch(tri_verts, position_offset + tri_vindex.z);
++  return ray_triangle_intersect(
++      ray_P, ray_D, ray_tmin, ray_tmax, a, b, c, &result.u, &result.v, &result.t);
++}
++
++/* Height of the triangulated texture at texel coordinates (s, t), with the gradient interpolated
++ * from central differences at the four texel centers of the cell (for smooth shading). */
++ccl_device_inline float heightfield_eval(KernelGlobals kg,
++                                         const ccl_global KernelHeightfield &hf,
++                                         const float s,
++                                         const float t,
++                                         ccl_private float3 *Ng_tex,
++                                         ccl_private float3 *N_tex)
++{
++  const float fs0 = floorf(s);
++  const float ft0 = floorf(t);
++  const int x = (int)fs0;
++  const int y = (int)ft0;
++  const float fs = s - fs0;
++  const float ft = t - ft0;
++
++  const float h00 = heightfield_texel(kg, hf, x, y);
++  const float h10 = heightfield_texel(kg, hf, x + 1, y);
++  const float h01 = heightfield_texel(kg, hf, x, y + 1);
++  const float h11 = heightfield_texel(kg, hf, x + 1, y + 1);
++
++  float h;
++  if (fs >= ft) {
++    /* Triangle (p00, p10, p11). */
++    h = h00 + fs * (h10 - h00) + ft * (h11 - h10);
++    *Ng_tex = make_float3(-(h10 - h00), -(h11 - h10), 1.0f);
++  }
++  else {
++    /* Triangle (p00, p11, p01). */
++    h = h00 + fs * (h11 - h01) + ft * (h01 - h00);
++    *Ng_tex = make_float3(-(h11 - h01), -(h01 - h00), 1.0f);
++  }
++
++  /* Smooth gradient. */
++  const float gs00 = 0.5f * (h10 - heightfield_texel(kg, hf, x - 1, y));
++  const float gs10 = 0.5f * (heightfield_texel(kg, hf, x + 2, y) - h00);
++  const float gs01 = 0.5f * (h11 - heightfield_texel(kg, hf, x - 1, y + 1));
++  const float gs11 = 0.5f * (heightfield_texel(kg, hf, x + 2, y + 1) - h01);
++  const float gt00 = 0.5f * (h01 - heightfield_texel(kg, hf, x, y - 1));
++  const float gt10 = 0.5f * (h11 - heightfield_texel(kg, hf, x + 1, y - 1));
++  const float gt01 = 0.5f * (heightfield_texel(kg, hf, x, y + 2) - h00);
++  const float gt11 = 0.5f * (heightfield_texel(kg, hf, x + 1, y + 2) - h10);
++  const float gs = (1.0f - ft) * ((1.0f - fs) * gs00 + fs * gs10) +
++                   ft * ((1.0f - fs) * gs01 + fs * gs11);
++  const float gt = (1.0f - ft) * ((1.0f - fs) * gt00 + fs * gt10) +
++                   ft * ((1.0f - fs) * gt01 + fs * gt11);
++  *N_tex = make_float3(-gs, -gt, 1.0f);
++
++  return h;
++}
++
++/* Replace position and normals of a triangle hit by the displaced surface of its shell.
++ * Called after triangle_shader_setup(), positions and normals are in object space here (the
++ * object is always instanced), P is transformed to world space at the end like
++ * triangle_point_from_uv() does. */
++ccl_device_inline void heightfield_shader_setup(KernelGlobals kg,
++                                                ccl_private ShaderData *sd,
++                                                const int hf_id)
++{
++  const ccl_global KernelHeightfield &hf = kernel_data_fetch(heightfields, hf_id);
++
++  HeightfieldPrism prism;
++  heightfield_prism_setup(kg, sd->object, sd->prim, hf, prism);
++
++  /* Barycentric weights of the sorted vertices. */
++  const float w_corner[3] = {1.0f - sd->u - sd->v, sd->u, sd->v};
++  const float wa = w_corner[prism.corner[0]];
++  const float wb = w_corner[prism.corner[1]];
++  const float wc = w_corner[prism.corner[2]];
++
++  const float s = wa * prism.st[0].x + wb * prism.st[1].x + wc * prism.st[2].x;
++  const float t = wa * prism.st[0].y + wb * prism.st[1].y + wc * prism.st[2].y;
++
++  float3 Ng_tex, N_tex;
++  const float h = heightfield_eval(kg, hf, s, t, &Ng_tex, &N_tex);
++  const float e = clamp((h - prism.lo) / (prism.hi - prism.lo), 0.0f, 1.0f);
++
++  /* Tetrahedron containing the point and its barycentric coordinates there. */
++  int tet;
++  float lambda[4];
++  if (e <= wc) {
++    tet = 0; /* (a0, b0, c0, c1) */
++    lambda[0] = wa;
++    lambda[1] = wb;
++    lambda[2] = wc - e;
++    lambda[3] = e;
++  }
++  else if (e <= wb + wc) {
++    tet = 1; /* (a0, b0, b1, c1) */
++    lambda[0] = wa;
++    lambda[1] = wb - (e - wc);
++    lambda[2] = e - wc;
++    lambda[3] = wc;
++  }
++  else {
++    tet = 2; /* (a0, a1, b1, c1) */
++    const float l_a1 = e - wb - wc;
++    lambda[0] = wa - l_a1;
++    lambda[1] = l_a1;
++    lambda[2] = wb;
++    lambda[3] = wc;
++  }
++
++  int idx[4];
++  heightfield_tet_indices(tet, idx);
++
++  float3 P = zero_float3();
++  for (int i = 0; i < 4; i++) {
++    P += prism.P[idx[i]] * lambda[i];
++  }
++
++  /* Normals map from texture space with the inverse transpose of the tetrahedron mapping:
++   * n_object = W^-T * T^T * n_tex, with W and T the edge matrices in object and texture space. */
++  const float3 P0 = prism.P[idx[0]];
++  float3 r[3];
++  if (heightfield_inverse_rows(
++          prism.P[idx[1]] - P0, prism.P[idx[2]] - P0, prism.P[idx[3]] - P0, r))
++  {
++    const float3 T0 = heightfield_prism_tex(prism, idx[0]);
++    const float3 Te[3] = {heightfield_prism_tex(prism, idx[1]) - T0,
++                          heightfield_prism_tex(prism, idx[2]) - T0,
++                          heightfield_prism_tex(prism, idx[3]) - T0};
++    const float3 Ng = safe_normalize(r[0] * dot(Te[0], Ng_tex) + r[1] * dot(Te[1], Ng_tex) +
++                                     r[2] * dot(Te[2], Ng_tex));
++    if (!is_zero(Ng)) {
++      sd->Ng = Ng;
++      if (sd->shader & SHADER_SMOOTH_NORMAL) {
++        /* Smooth shading normal like bump mapping on the interpolated normal, which is exact
++         * for flat triangles and continuous across triangles of curved meshes:
++         * n = |A| * N + h_v * (B_u x N) + h_u * (N x B_v), with B_u, B_v the triangle edges
++         * (derivatives of position by the barycentric u, v), A = B_u x B_v and h_u, h_v the
++         * derivatives of the displacement. */
++        const float inv_thickness = 1.0f / (prism.hi - prism.lo);
++        float3 V[3], Nv[3];
++        float2 st[3];
++        for (int i = 0; i < 3; i++) {
++          const int c = prism.corner[i];
++          Nv[c] = (prism.P[i + 3] - prism.P[i]) * inv_thickness;
++          V[c] = prism.P[i] - Nv[c] * prism.lo;
++          st[c] = prism.st[i];
++        }
++        const float3 N_interp = safe_normalize(w_corner[0] * Nv[0] + w_corner[1] * Nv[1] +
++                                               w_corner[2] * Nv[2]);
++        const float3 B_u = V[1] - V[0];
++        const float3 B_v = V[2] - V[0];
++        const float3 A = cross(B_u, B_v);
++        /* N_tex = (-dh/ds, -dh/dt, 1). */
++        const float h_u = -(N_tex.x * (st[1].x - st[0].x) + N_tex.y * (st[1].y - st[0].y));
++        const float h_v = -(N_tex.x * (st[2].x - st[0].x) + N_tex.y * (st[2].y - st[0].y));
++        const float orientation = (dot(A, N_interp) < 0.0f) ? -1.0f : 1.0f;
++        const float3 N = safe_normalize(
++            N_interp * len(A) +
++            orientation * (h_v * cross(B_u, N_interp) + h_u * cross(N_interp, B_v)));
++        sd->N = (is_zero(N) || is_zero(N_interp)) ? Ng : N;
++      }
++      else {
++        sd->N = Ng;
++      }
++    }
++  }
++
++  if (!(sd->object_flag & SD_OBJECT_TRANSFORM_APPLIED)) {
++    const Transform tfm = object_get_transform(kg, sd);
++    P = transform_point(&tfm, P);
++  }
++  sd->P = P;
++}
++
++CCL_NAMESPACE_END
+diff --git a/intern/cycles/kernel/geom/shader_data.h b/intern/cycles/kernel/geom/shader_data.h
+index ed9525fd..fc0ac38f 100644
+--- a/intern/cycles/kernel/geom/shader_data.h
++++ b/intern/cycles/kernel/geom/shader_data.h
+@@ -11,6 +11,7 @@
+ #include "kernel/globals.h"
+ 
+ #include "kernel/geom/curve_intersect.h"
++#include "kernel/geom/heightfield.h"
+ #include "kernel/geom/motion_triangle_shader.h"
+ #include "kernel/geom/object.h"
+ #include "kernel/geom/point_intersect.h"
+@@ -94,6 +95,14 @@ ccl_device_inline
+     if (sd->type == PRIMITIVE_TRIANGLE) {
+       /* static triangle */
+       triangle_shader_setup(kg, sd);
++
++      /* Triangle rendered as a ray-traced heightfield shell. */
++      if (kernel_data_fetch(object_heightfield_offset, sd->object) >= 0) {
++        const int hf_id = kernel_data_fetch(shaders, (sd->shader & SHADER_MASK)).heightfield;
++        if (hf_id >= 0) {
++          heightfield_shader_setup(kg, sd, hf_id);
++        }
++      }
+     }
+     else {
+       kernel_assert(sd->type == PRIMITIVE_MOTION_TRIANGLE);
+diff --git a/intern/cycles/kernel/types.h b/intern/cycles/kernel/types.h
+index d7b5f3cd..04b0d1bd 100644
+--- a/intern/cycles/kernel/types.h
++++ b/intern/cycles/kernel/types.h
+@@ -1730,10 +1730,38 @@ struct KernelShader {
+   float cryptomatte_id;
+   int flags;
+   int pass_id;
+-  int pad2, pad3;
++  /* Index into the heightfields array, or -1 when the shader has no ray-traced heightfield. */
++  int heightfield;
++  int pad3;
+ };
+ static_assert_align(KernelShader, 16);
+ 
++/* Ray-traced heightfield displacement.
++ *
++ * Every triangle of a mesh using a heightfield shader is replaced in the BVH by a shell (a prism
++ * spanned by the triangle offset along its vertex normals by `lo` and `hi`). The shell is split
++ * into three tetrahedra, inside of which the mapping between object space and texture space
++ * (s, t, height) is affine, so rays stay straight lines in texture space. There the height
++ * texture, triangulated at its texel centers, is intersected with a min-max quadtree. */
++#define HEIGHTFIELD_MAX_LEVELS 16
++
++struct KernelHeightfield {
++  /* Offset of the height values (width * height floats) in heightfield_texels. */
++  int texel_offset;
++  int width;
++  int height;
++  /* Index of the top level, which has a single node. Level 0 has one node per texel cell. */
++  int top_level;
++  /* Offsets of every level in heightfield_nodes (float2 min/max per node). Level 0 is not
++   * stored, the range of a cell is computed from its four texels. */
++  int level_offset[HEIGHTFIELD_MAX_LEVELS];
++  /* Height range of the texture, as displacement along the normal in object space. */
++  float lo;
++  float hi;
++  int pad0, pad1;
++};
++static_assert_align(KernelHeightfield, 16);
++
+ /* Patches */
+ 
+ // NOLINTBEGIN
+diff --git a/intern/cycles/scene/devicescene.cpp b/intern/cycles/scene/devicescene.cpp
+index 56a0956b..4d98b247 100644
+--- a/intern/cycles/scene/devicescene.cpp
++++ b/intern/cycles/scene/devicescene.cpp
+@@ -53,6 +53,11 @@ DeviceScene::DeviceScene(Device *device)
+       particles(device, "particles", MEM_GLOBAL),
+       svm_nodes(device, "svm_nodes", MEM_GLOBAL),
+       shaders(device, "shaders", MEM_GLOBAL),
++      heightfields(device, "heightfields", MEM_GLOBAL),
++      heightfield_texels(device, "heightfield_texels", MEM_GLOBAL),
++      heightfield_nodes(device, "heightfield_nodes", MEM_GLOBAL),
++      heightfield_tri_st(device, "heightfield_tri_st", MEM_GLOBAL),
++      object_heightfield_offset(device, "object_heightfield_offset", MEM_GLOBAL),
+       lookup_table(device, "lookup_table", MEM_GLOBAL),
+       sample_pattern_lut(device, "sample_pattern_lut", MEM_GLOBAL),
+       ies_lights(device, "ies", MEM_GLOBAL),
+diff --git a/intern/cycles/scene/devicescene.h b/intern/cycles/scene/devicescene.h
+index 0979d028..967640e9 100644
+--- a/intern/cycles/scene/devicescene.h
++++ b/intern/cycles/scene/devicescene.h
+@@ -79,6 +79,13 @@ class DeviceScene {
+   device_vector<int> svm_nodes;
+   device_vector<KernelShader> shaders;
+ 
++  /* ray-traced heightfields */
++  device_vector<KernelHeightfield> heightfields;
++  device_vector<float> heightfield_texels;
++  device_vector<float2> heightfield_nodes;
++  device_vector<float2> heightfield_tri_st;
++  device_vector<int> object_heightfield_offset;
++
+   /* lookup tables */
+   device_vector<float> lookup_table;
+ 
+diff --git a/intern/cycles/scene/geometry.cpp b/intern/cycles/scene/geometry.cpp
+index 5f5a06ad..677ce8c9 100644
+--- a/intern/cycles/scene/geometry.cpp
++++ b/intern/cycles/scene/geometry.cpp
+@@ -193,6 +193,29 @@ bool Geometry::has_true_displacement() const
+   return false;
+ }
+ 
++bool Geometry::has_heightfield() const
++{
++  if (!is_mesh()) {
++    return false;
++  }
++  for (Node *node : used_shaders) {
++    const Shader *shader = static_cast<const Shader *>(node);
++    if (shader->use_heightfield()) {
++      return true;
++    }
++  }
++  return false;
++}
++
++bool Geometry::use_heightfield_shells() const
++{
++  if (!has_heightfield() || has_motion_blur()) {
++    return false;
++  }
++  const Mesh *mesh = static_cast<const Mesh *>(this);
++  return mesh->num_triangles() > 0;
++}
++
+ bool Geometry::has_motion_blur() const
+ {
+   if (!use_motion_blur) {
+@@ -447,6 +470,80 @@ void GeometryManager::geom_calc_offset(Scene *scene, BVHLayout bvh_layout)
+   }
+ }
+ 
++/* BVH layouts that implement heightfield shells as custom primitives. */
++static bool bvh_layout_supports_heightfield_shells(const BVHLayout bvh_layout)
++{
++  return bvh_layout == BVH_LAYOUT_EMBREE || bvh_layout == BVH_LAYOUT_OPTIX ||
++         bvh_layout == BVH_LAYOUT_MULTI_OPTIX || bvh_layout == BVH_LAYOUT_MULTI_OPTIX_EMBREE;
++}
++
++/* Texture coordinates of the corners of all heightfield triangles, in texels of the height
++ * texture of their shader. */
++void GeometryManager::device_update_heightfield_st(DeviceScene *dscene,
++                                                   Scene *scene,
++                                                   const BVHLayout bvh_layout)
++{
++  const bool supported = bvh_layout_supports_heightfield_shells(bvh_layout);
++
++  size_t num_st = 0;
++  for (Geometry *geom : scene->geometry) {
++    geom->heightfield_st_offset = -1;
++    if (supported && geom->use_heightfield_shells()) {
++      const Mesh *mesh = static_cast<const Mesh *>(geom);
++      geom->heightfield_st_offset = int(num_st);
++      num_st += 3 * mesh->num_triangles();
++    }
++  }
++
++  dscene->heightfield_tri_st.free();
++  float2 *st = dscene->heightfield_tri_st.alloc(max(num_st, size_t(1)));
++  st[0] = zero_float2();
++
++  for (Geometry *geom : scene->geometry) {
++    if (geom->heightfield_st_offset < 0) {
++      continue;
++    }
++    const Mesh *mesh = static_cast<const Mesh *>(geom);
++    float2 *mesh_st = st + geom->heightfield_st_offset;
++    const size_t num_triangles = mesh->num_triangles();
++    const array<int> &tri_shader = mesh->get_shader();
++
++    for (size_t i = 0; i < num_triangles; i++) {
++      mesh_st[i * 3 + 0] = mesh_st[i * 3 + 1] = mesh_st[i * 3 + 2] = zero_float2();
++
++      const int shader_index = (i < tri_shader.size()) ? tri_shader[i] : 0;
++      if (shader_index < 0 || size_t(shader_index) >= mesh->get_used_shaders().size()) {
++        continue;
++      }
++      const Shader *shader = static_cast<const Shader *>(
++          mesh->get_used_shaders()[shader_index]);
++      if (!shader->use_heightfield()) {
++        continue;
++      }
++      const ShaderHeightfield &hf = shader->heightfield;
++
++      const Attribute *attr_uv = (hf.uv_map.empty()) ? mesh->attributes.find(ATTR_STD_UV) :
++                                                       mesh->attributes.find(hf.uv_map);
++      if (attr_uv == nullptr || attr_uv->element != ATTR_ELEMENT_CORNER ||
++          attr_uv->type != TypeFloat2)
++      {
++        continue;
++      }
++      const float2 *uv = attr_uv->data<float2>();
++
++      for (int k = 0; k < 3; k++) {
++        const float2 c = uv[i * 3 + k];
++        const float s = hf.uv_transform[0] * c.x + hf.uv_transform[1] * c.y + hf.uv_transform[2];
++        const float t = hf.uv_transform[3] * c.x + hf.uv_transform[4] * c.y + hf.uv_transform[5];
++        /* Texel centers are at integer coordinates in the kernel. */
++        mesh_st[i * 3 + k] = make_float2(s * hf.width - 0.5f, t * hf.height - 0.5f);
++      }
++    }
++  }
++
++  dscene->heightfield_tri_st.copy_to_device();
++}
++
+ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Progress &progress)
+ {
+   if (!need_update() && !need_flags_update) {
+@@ -511,6 +608,13 @@ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Pro
+         }
+       }
+ 
++      if (shader->need_update_heightfield && geom->is_mesh()) {
++        /* Triangles change between regular triangles and heightfield shells, which are
++         * different primitives in the BVH. */
++        geom->need_update_rebuild = true;
++        geom->tag_modified();
++      }
++
+       if (shader->need_update_displacement) {
+         /* tag displacement related sockets as modified */
+         if (geom->is_mesh()) {
+@@ -995,6 +1099,7 @@ void GeometryManager::device_update(Device *device,
+   const BVHLayout bvh_layout = BVHParams::best_bvh_layout(
+       scene->params.bvh_layout, device->get_bvh_layout_mask(dscene->data.kernel_features));
+   geom_calc_offset(scene, bvh_layout);
++  device_update_heightfield_st(dscene, scene, bvh_layout);
+   if (true_displacement_used || curve_need_update_shadow_transparency) {
+     const scoped_callback_timer timer([scene](double time) {
+       if (scene->update_stats) {
+@@ -1154,6 +1259,7 @@ void GeometryManager::device_update(Device *device,
+     shader->need_update_uvs = false;
+     shader->need_update_attribute = false;
+     shader->need_update_displacement = false;
++    shader->need_update_heightfield = false;
+     shader->need_update_shadow_transparency = false;
+     shader->shadow_transparency_needs_realloc = false;
+   }
+@@ -1291,6 +1397,7 @@ void GeometryManager::device_free(Device *device, DeviceScene *dscene, bool forc
+   dscene->attributes_normal.free_if_need_realloc(force_free);
+   dscene->attributes_quaternion.free_if_need_realloc(force_free);
+   dscene->attributes_spherical_harmonics_rest.free_if_need_realloc(force_free);
++  dscene->heightfield_tri_st.free_if_need_realloc(force_free);
+ 
+   /* Signal for shaders like displacement not to do ray tracing. */
+   dscene->data.bvh.bvh_layout = BVH_LAYOUT_NONE;
+diff --git a/intern/cycles/scene/geometry.h b/intern/cycles/scene/geometry.h
+index 4366c6f8..de3e4df6 100644
+--- a/intern/cycles/scene/geometry.h
++++ b/intern/cycles/scene/geometry.h
+@@ -188,6 +188,15 @@ class Geometry : public Node {
+ 
+   bool has_true_displacement() const;
+   virtual bool has_motion_blur() const;
++
++  /* Ray-traced heightfield displacement, see kernel/geom/heightfield.h.
++   * has_heightfield(): a used shader has a heightfield.
++   * use_heightfield_shells(): the triangles of this mesh are custom primitives in the BVH,
++   * intersected as heightfield shells (or as regular triangles for other shaders). */
++  bool has_heightfield() const;
++  bool use_heightfield_shells() const;
++  /* Offset into heightfield_tri_st, -1 when not used. */
++  int heightfield_st_offset = -1;
+   bool has_voxel_attributes() const;
+ 
+   bool is_mesh() const
+@@ -299,6 +308,7 @@ class GeometryManager {
+ 
+   /* Compute verts/triangles/curves offsets in global arrays. */
+   void geom_calc_offset(Scene *scene, BVHLayout bvh_layout);
++  void device_update_heightfield_st(DeviceScene *dscene, Scene *scene, BVHLayout bvh_layout);
+ 
+   void device_update_object(Device *device, DeviceScene *dscene, Scene *scene, Progress &progress);
+ 
+diff --git a/intern/cycles/scene/object.cpp b/intern/cycles/scene/object.cpp
+index 399000d2..32c9d736 100644
+--- a/intern/cycles/scene/object.cpp
++++ b/intern/cycles/scene/object.cpp
+@@ -797,6 +797,9 @@ void ObjectManager::device_update_prim_offsets(Device * /*device*/,
+   /* On MetalRT, primitive / curve segment offsets can't be baked at BVH build time. Intersection
+    * handlers need to apply the offset manually. */
+   uint *object_prim_offset = dscene->object_prim_offset.alloc(scene->objects.size());
++  int *object_heightfield_offset = dscene->object_heightfield_offset.alloc(
++      max(scene->objects.size(), size_t(1)));
++  object_heightfield_offset[0] = -1;
+   for (Object *ob : scene->objects) {
+     uint32_t prim_offset = 0;
+     if (Geometry *const geom = ob->geometry) {
+@@ -809,10 +812,14 @@ void ObjectManager::device_update_prim_offsets(Device * /*device*/,
+     }
+     const uint obj_index = ob->get_device_index();
+     object_prim_offset[obj_index] = prim_offset;
++    object_heightfield_offset[obj_index] = (ob->geometry) ? ob->geometry->heightfield_st_offset :
++                                                            -1;
+   }
+ 
+   dscene->object_prim_offset.copy_to_device();
+   dscene->object_prim_offset.clear_modified();
++  dscene->object_heightfield_offset.copy_to_device();
++  dscene->object_heightfield_offset.clear_modified();
+ }
+ 
+ void ObjectManager::device_update_transforms(DeviceScene *dscene, Scene *scene, Progress &progress)
+@@ -1260,6 +1267,7 @@ void ObjectManager::device_free(Device * /*unused*/, DeviceScene *dscene, bool f
+   dscene->object_motion.free_if_need_realloc(force_free);
+   dscene->object_flag.free_if_need_realloc(force_free);
+   dscene->object_prim_offset.free_if_need_realloc(force_free);
++  dscene->object_heightfield_offset.free_if_need_realloc(force_free);
+ }
+ 
+ void ObjectManager::apply_static_transforms(DeviceScene *dscene, Scene *scene, Progress &progress)
+@@ -1300,8 +1308,9 @@ void ObjectManager::apply_static_transforms(DeviceScene *dscene, Scene *scene, P
+      * Could be solved by moving reference counter to Geometry.
+      */
+     Geometry *geom = object->geometry;
++    /* Heightfield shells are always instanced, so their displacement is in object space. */
+     bool apply = (geometry_users[geom] == 1) && !geom->has_surface_bssrdf &&
+-                 !geom->has_true_displacement();
++                 !geom->has_true_displacement() && !geom->has_heightfield();
+ 
+     if (geom->is_mesh()) {
+       Mesh *mesh = static_cast<Mesh *>(geom);
+diff --git a/intern/cycles/scene/shader.cpp b/intern/cycles/scene/shader.cpp
+index 0a51f9d2..33c43dfc 100644
+--- a/intern/cycles/scene/shader.cpp
++++ b/intern/cycles/scene/shader.cpp
+@@ -122,6 +122,57 @@ Shader::Shader() : Node(get_node_type())
+   shadow_transparency_needs_realloc = true;
+ }
+ 
++uint64_t ShaderHeightfield::hash() const
++{
++  if (!is_valid()) {
++    return 0;
++  }
++  uint32_t h = util_murmur_hash3(pixels.data(), pixels.size() * sizeof(float), 0);
++  const float params[9] = {scale,
++                           midlevel,
++                           uv_transform[0],
++                           uv_transform[1],
++                           uv_transform[2],
++                           uv_transform[3],
++                           uv_transform[4],
++                           uv_transform[5],
++                           0.0f};
++  h = util_murmur_hash3(params, sizeof(params), h);
++  const int dims[2] = {width, height};
++  h = util_murmur_hash3(dims, sizeof(dims), h);
++  h = util_murmur_hash3(uv_map.c_str(), uv_map.length(), h);
++  return (uint64_t(h) << 1) | 1;
++}
++
++void Shader::set_heightfield(ShaderHeightfield &&new_heightfield)
++{
++  if (!new_heightfield.is_valid()) {
++    new_heightfield = ShaderHeightfield();
++  }
++  else {
++    float vmin = FLT_MAX;
++    float vmax = -FLT_MAX;
++    for (const float v : new_heightfield.pixels) {
++      vmin = min(vmin, v);
++      vmax = max(vmax, v);
++    }
++    const float a = (vmin - new_heightfield.midlevel) * new_heightfield.scale;
++    const float b = (vmax - new_heightfield.midlevel) * new_heightfield.scale;
++    new_heightfield.lo = min(a, b);
++    new_heightfield.hi = max(a, b);
++  }
++
++  const uint64_t new_hash = new_heightfield.hash();
++  if (new_hash == heightfield_hash) {
++    return;
++  }
++
++  heightfield = std::move(new_heightfield);
++  heightfield_hash = new_hash;
++  need_update_heightfield = true;
++  tag_modified();
++}
++
+ static float3 output_estimate_emission(ShaderOutput *output, bool &is_constant)
+ {
+   /* Only supports a few nodes for now, not arbitrary shader graphs. */
+@@ -396,6 +447,23 @@ void Shader::tag_update(Scene *scene)
+     node->global_attributes(this, &global_attributes);
+   }
+ 
++  if (use_heightfield()) {
++    /* Texture coordinates of the heightfield. */
++    if (heightfield.uv_map.empty()) {
++      attributes.add(ATTR_STD_UV);
++    }
++    else {
++      attributes.add(heightfield.uv_map);
++    }
++  }
++
++  if (need_update_heightfield) {
++    /* Triangles change between regular triangles and heightfield shells. */
++    scene->geometry_manager->tag_update(scene, GeometryManager::SHADER_DISPLACEMENT_MODIFIED);
++    scene->object_manager->need_flags_update = true;
++    scene->shader_manager->tag_update(scene, ShaderManager::SHADER_MODIFIED);
++  }
++
+   if (has_displacement) {
+     if (displacement_method == DISPLACE_BOTH) {
+       attributes.add(ATTR_STD_POSITION_UNDISPLACED);
+@@ -448,7 +516,8 @@ void Shader::tag_used(Scene *scene)
+ 
+ bool Shader::need_update_geometry() const
+ {
+-  return need_update_uvs || need_update_attribute || need_update_displacement;
++  return need_update_uvs || need_update_attribute || need_update_displacement ||
++         need_update_heightfield;
+ }
+ 
+ /* Shader Manager */
+@@ -610,6 +679,141 @@ void ShaderManager::device_update_post(Device *device,
+   /* This runs after kernels have been loaded, so can copy to device. */
+   dscene->shaders.copy_to_device_if_modified();
+   dscene->svm_nodes.copy_to_device_if_modified();
++  dscene->heightfields.copy_to_device_if_modified();
++  dscene->heightfield_texels.copy_to_device_if_modified();
++  dscene->heightfield_nodes.copy_to_device_if_modified();
++}
++
++/* Pack the height textures of all heightfield shaders, in the order of scene->shaders, together
++ * with a min-max quadtree over their texel cells (see kernel/geom/heightfield.h). */
++void ShaderManager::device_update_heightfields(DeviceScene *dscene, Scene *scene)
++{
++  bool modified = false;
++  size_t num_heightfields = 0;
++  size_t num_texels = 0;
++  for (Shader *shader : scene->shaders) {
++    modified |= shader->need_update_heightfield;
++    if (shader->use_heightfield()) {
++      num_heightfields++;
++      num_texels += shader->heightfield.pixels.size();
++    }
++  }
++  if (!modified && dscene->heightfields.size() == max(num_heightfields, size_t(1)) &&
++      dscene->heightfield_texels.size() == max(num_texels, size_t(1)))
++  {
++    return;
++  }
++
++  dscene->heightfields.free();
++  dscene->heightfield_texels.free();
++  dscene->heightfield_nodes.free();
++
++  /* Count nodes. Level 0 (one node per texel cell) is not stored, its range is computed from
++   * the four texels of the cell during traversal. */
++  size_t num_nodes = 0;
++  for (Shader *shader : scene->shaders) {
++    if (!shader->use_heightfield()) {
++      continue;
++    }
++    const int W = shader->heightfield.width;
++    const int H = shader->heightfield.height;
++    for (int level = 1; ((W - 1) >> (level - 1)) > 0 || ((H - 1) >> (level - 1)) > 0; level++) {
++      num_nodes += size_t((W + (1 << level) - 1) >> level) * size_t((H + (1 << level) - 1) >> level);
++    }
++  }
++
++  KernelHeightfield *khf = dscene->heightfields.alloc(max(num_heightfields, size_t(1)));
++  float *texels = dscene->heightfield_texels.alloc(max(num_texels, size_t(1)));
++  float2 *nodes = dscene->heightfield_nodes.alloc(max(num_nodes, size_t(1)));
++  memset((void *)khf, 0, sizeof(KernelHeightfield));
++  texels[0] = 0.0f;
++  nodes[0] = zero_float2();
++
++  size_t texel_offset = 0;
++  size_t node_offset = 0;
++  for (Shader *shader : scene->shaders) {
++    if (!shader->use_heightfield()) {
++      continue;
++    }
++    const ShaderHeightfield &hf = shader->heightfield;
++    const int W = hf.width;
++    const int H = hf.height;
++
++    KernelHeightfield &k = *khf++;
++    memset((void *)&k, 0, sizeof(KernelHeightfield));
++    k.texel_offset = int(texel_offset);
++    k.width = W;
++    k.height = H;
++    k.lo = hf.lo;
++    k.hi = hf.hi;
++
++    /* Displacement in object space. */
++    float *h = texels + texel_offset;
++    for (size_t i = 0; i < hf.pixels.size(); i++) {
++      h[i] = (hf.pixels[i] - hf.midlevel) * hf.scale;
++    }
++    texel_offset += hf.pixels.size();
++
++    /* Level 1: nodes of 2x2 cells, a cell spans the texels (x, y) to (x + 1, y + 1), wrapping
++     * around at the texture border. */
++    auto texel = [&](int x, int y) { return h[size_t(y % H) * W + size_t(x % W)]; };
++    int level = 0;
++    int prev_dim_x = W;
++    int prev_dim_y = H;
++    while (prev_dim_x > 1 || prev_dim_y > 1) {
++      level++;
++      assert(level < HEIGHTFIELD_MAX_LEVELS);
++      const int dim_x = (W + (1 << level) - 1) >> level;
++      const int dim_y = (H + (1 << level) - 1) >> level;
++      k.level_offset[level] = int(node_offset);
++      float2 *level_nodes = nodes + node_offset;
++      const float2 *prev_nodes = (level > 1) ? nodes + k.level_offset[level - 1] : nullptr;
++
++      for (int y = 0; y < dim_y; y++) {
++        for (int x = 0; x < dim_x; x++) {
++          float vmin = FLT_MAX;
++          float vmax = -FLT_MAX;
++          for (int dy = 0; dy < 2; dy++) {
++            for (int dx = 0; dx < 2; dx++) {
++              const int cx = 2 * x + dx;
++              const int cy = 2 * y + dy;
++              if (cx >= prev_dim_x || cy >= prev_dim_y) {
++                continue;
++              }
++              if (level == 1) {
++                const float h00 = texel(cx, cy);
++                const float h10 = texel(cx + 1, cy);
++                const float h01 = texel(cx, cy + 1);
++                const float h11 = texel(cx + 1, cy + 1);
++                vmin = min(vmin, min(min(h00, h10), min(h01, h11)));
++                vmax = max(vmax, max(max(h00, h10), max(h01, h11)));
++              }
++              else {
++                const float2 range = prev_nodes[size_t(cy) * prev_dim_x + cx];
++                vmin = min(vmin, range.x);
++                vmax = max(vmax, range.y);
++              }
++            }
++          }
++          level_nodes[size_t(y) * dim_x + x] = make_float2(vmin, vmax);
++        }
++      }
++
++      node_offset += size_t(dim_x) * dim_y;
++      prev_dim_x = dim_x;
++      prev_dim_y = dim_y;
++    }
++    k.top_level = level;
++  }
++  assert(node_offset == num_nodes);
++
++  for (Shader *shader : scene->shaders) {
++    if (shader->use_heightfield()) {
++      LOG_INFO << "Heightfield " << shader->name << ": " << shader->heightfield.width << "x"
++               << shader->heightfield.height << ", displacement " << shader->heightfield.lo
++               << " to " << shader->heightfield.hi;
++    }
++  }
+ }
+ 
+ void ShaderManager::device_update_common(Device * /*device*/,
+@@ -626,6 +830,9 @@ void ShaderManager::device_update_common(Device * /*device*/,
+   KernelShader *kshader = dscene->shaders.alloc(scene->shaders.size());
+   bool has_transparent_shadow = false;
+ 
++  device_update_heightfields(dscene, scene);
++  int num_heightfields = 0;
++
+   for (Shader *shader : scene->shaders) {
+     uint flag = 0;
+ 
+@@ -712,6 +919,8 @@ void ShaderManager::device_update_common(Device * /*device*/,
+     kshader->constant_emission[1] = shader->emission_estimate.y;
+     kshader->constant_emission[2] = shader->emission_estimate.z;
+     kshader->cryptomatte_id = util_hash_to_float(cryptomatte_id);
++    kshader->heightfield = (shader->use_heightfield()) ? num_heightfields++ : -1;
++    kshader->pad3 = 0;
+     kshader++;
+ 
+     has_transparent_shadow |= (flag & SD_HAS_TRANSPARENT_SHADOW) != 0;
+@@ -763,6 +972,9 @@ void ShaderManager::device_free_common(Device * /*device*/, DeviceScene *dscene,
+   thin_film_table_offset_ = TABLE_OFFSET_INVALID;
+ 
+   dscene->shaders.free();
++  dscene->heightfields.free();
++  dscene->heightfield_texels.free();
++  dscene->heightfield_nodes.free();
+ }
+ 
+ void ShaderManager::add_default(Scene *scene)
+diff --git a/intern/cycles/scene/shader.h b/intern/cycles/scene/shader.h
+index 6c13f3ba..2779f8d0 100644
+--- a/intern/cycles/scene/shader.h
++++ b/intern/cycles/scene/shader.h
+@@ -24,6 +24,7 @@
+ #include "util/thread.h"
+ #include "util/types.h"
+ #include "util/unique_ptr.h"
++#include "util/vector.h"
+ 
+ CCL_NAMESPACE_BEGIN
+ 
+@@ -68,6 +69,35 @@ enum DisplacementMethod {
+  * volume and displacement, that the shader manager will compile and execute
+  * separately. */
+ 
++/* Ray-traced heightfield displacement of a shader, see kernel/geom/heightfield.h.
++ *
++ * The height texture is given as raw values. The displacement along the normal is
++ * (value - midlevel) * scale in object space. Texture coordinates come from a UV map, transformed
++ * by an affine 2D transform to texture repeats: the texture covers [0, 1] and repeats outside. */
++struct ShaderHeightfield {
++  bool use = false;
++  int width = 0;
++  int height = 0;
++  /* width * height values, row by row starting at the bottom (t = 0). */
++  vector<float> pixels;
++  float scale = 0.1f;
++  float midlevel = 0.5f;
++  /* s = m[0] * u + m[1] * v + m[2], t = m[3] * u + m[4] * v + m[5]. */
++  float uv_transform[6] = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
++  /* Name of the UV map, default UV map when empty. */
++  ustring uv_map;
++
++  /* Displacement range of the texture, computed by Shader::set_heightfield(). */
++  float lo = 0.0f;
++  float hi = 0.0f;
++
++  bool is_valid() const
++  {
++    return use && width > 0 && height > 0 && pixels.size() == size_t(width) * size_t(height);
++  }
++  uint64_t hash() const;
++};
++
+ class Shader : public Node {
+  public:
+   NODE_DECLARE
+@@ -88,6 +118,18 @@ class Shader : public Node {
+   /* displacement */
+   NODE_SOCKET_API(DisplacementMethod, displacement_method)
+ 
++  /* Ray-traced heightfield, set with set_heightfield(). */
++  ShaderHeightfield heightfield;
++  uint64_t heightfield_hash = 0;
++  bool need_update_heightfield = false;
++
++  /* Replace the heightfield, tagging geometry for update if anything changed. */
++  void set_heightfield(ShaderHeightfield &&new_heightfield);
++  bool use_heightfield() const
++  {
++    return heightfield.is_valid();
++  }
++
+   float prev_volume_step_rate;
+   bool prev_has_surface_shadow_transparency;
+ 
+@@ -279,6 +321,7 @@ class ShaderManager {
+                                       Progress &progress) = 0;
+ 
+   void device_update_common(Device *device, DeviceScene *dscene, Scene *scene, Progress &progress);
++  void device_update_heightfields(DeviceScene *dscene, Scene *scene);
+   void device_free_common(Device *device, DeviceScene *dscene, Scene *scene);
+ };
+ 

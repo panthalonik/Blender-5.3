@@ -183,8 +183,11 @@ jobs:
         id: pkg
         run: |
           $name = "blender-5.3-pdisp-windows-x64-$((Get-Date).ToString('yyyyMMdd'))-${{ github.run_number }}"
-          Rename-Item C:\b\install $name
-          7z a -tzip -mx=5 "C:\b\$name.zip" "C:\b\$name" | Select-Object -Last 3
+          # Copy instead of renaming, the install folder can still be locked by the smoke test.
+          robocopy C:\b\install "C:\b\pkg\$name" /E /NFL /NDL /NJH /NJS /NP | Out-Null
+          if ($LASTEXITCODE -ge 8) { exit 1 }
+          7z a -tzip -mx=5 "C:\b\$name.zip" "C:\b\pkg\$name" | Select-Object -Last 3
+          if ($LASTEXITCODE) { exit 1 }
           "name=$name" >> $env:GITHUB_OUTPUT
           "{0:N0} MB" -f ((Get-Item "C:\b\$name.zip").Length / 1MB)
 

@@ -1,7 +1,48 @@
 # Blender 5.3 – ray-traced heightfield displacement (Cycles)
 
-Własny build Blendera 5.3 z displacementem liczonym w Cycles bez dzielenia siatki
-(heightfield ray tracing, podobnie jak w Octane).
+Własny build Blendera 5.3, w którym Cycles renderuje displacement z mapy wysokości
+**bez dzielenia siatki** – podobnie jak displacement w Octane. Powierzchnia jest
+liczona bezpośrednio w trakcie śledzenia promieni, więc:
+
+- kamienie mają prawdziwą sylwetkę i wystają ponad płaszczyznę,
+- rzucają cienie od wszystkich świateł, HDRI i Sky Texture,
+- obiekty postawione na podłożu naprawdę się w nie zapadają (nic nie „przecieka”),
+- pamięć to tylko sama tekstura wysokości (np. 4K = ok. 110 MB), a nie miliony trójkątów.
+
+## Jak tego używać
+
+1. Materiał z podłączonym węzłem **Displacement** (Height ← Image Texture, opcjonalnie
+   przez Mapping).
+2. *Material Properties → Ray-Traced Heightfield* → **Set Up from Displacement Nodes**.
+   Przycisk sam ustawia obraz, Scale, Midlevel, mapę UV i tiling z węzła Mapping
+   (i włącza heightfield). Można też ustawić wszystko ręcznie.
+3. Render w Cycles na **OptiX** (GPU) albo CPU.
+
+Uwagi:
+
+- Displacement jest w przestrzeni obiektu (jak węzeł Displacement w trybie Object).
+- Gniazdo Displacement materiału jest wtedy ignorowane (heightfield je zastępuje).
+- Wysokość to jasność piksela obrazu. Węzły pomiędzy obrazem a Displacement
+  (np. ColorRamp, Math) nie są jeszcze uwzględniane.
+- Obraz zawsze się powtarza (tiling). Maksymalny rozmiar: 16384 px.
+- Obsługiwane urządzenia: **OptiX** i **CPU**. Na CUDA bez OptiX, HIP itp. powierzchnia
+  renderuje się płasko.
+- Siatki z motion blur renderują się płasko.
+
+## Jak to działa (skrót)
+
+Każdy trójkąt materiału z heightfieldem jest w BVH zamieniany na „powłokę” – graniastosłup
+między trójkątem przesuniętym wzdłuż normalnych wierzchołków o najniższą i najwyższą
+wysokość tekstury. Powłoka jest dzielona na 3 czworościany, w których odwzorowanie
+przestrzeń obiektu ↔ przestrzeń tekstury jest afiniczne, więc promień pozostaje prostą.
+W przestrzeni tekstury powierzchnia to mapa wysokości striangulowana w środkach tekseli
+(dokładnie jak siatka z wierzchołkiem na teksel) i jest przecinana bez stosu przez drzewo
+min-max (maximum mipmap). Trafienie jest zgłaszane jako trafienie bazowego trójkąta,
+więc UV, tekstury i atrybuty działają bez zmian. Kod: `kernel/geom/heightfield.h`.
+
+Weryfikacja: render powłoki porównany z siatką referencyjną (wierzchołek na teksel,
+przesunięty na CPU) daje ten sam obraz (różnice tylko na brzegu płaszczyzny, gdzie siatka
+referencyjna kończy się pół teksela wcześniej).
 
 ## Układ repozytorium
 
@@ -9,7 +50,6 @@ Własny build Blendera 5.3 z displacementem liczonym w Cycles bez dzielenia siat
 |---|---|
 | `patches/*.patch` | zmiany w kodzie Blendera, nakładane po kolei na tag `v5.3.0` |
 | `.github/workflows/build-windows.yml` | build Windows x64 z jądrami CUDA `sm_86` i OptiX (RTX 30xx) |
-| `ci/` | skrypty pomocnicze CI |
 
 Źródła Blendera nie są trzymane w tym repozytorium: CI pobiera oficjalny tag
 `v5.3.0` z `github.com/blender/blender`, biblioteki z `projects.blender.org`
@@ -18,12 +58,4 @@ i nakłada łatki z `patches/`.
 ## Pobieranie buildu
 
 Każdy udany build trafia do zakładki **Releases** jako `build-N` (zip).
-Rozpakuj i uruchom `blender.exe`. Wymagany sterownik NVIDIA obsługujący CUDA 12.9.
-
-## Etapy
-
-1. Infrastruktura: czysty Blender 5.3 budowany w CI (CUDA + OptiX).
-2. Prototyp CPU: nowy prymityw „heightfield shell” w Cycles (Embree).
-3. OptiX: ten sam prymityw jako custom primitive na GPU.
-4. Jakość i wydajność: max-mipmap, filtrowanie, midlevel.
-5. Dodatek z UI i wypiekaniem mapy wysokości.
+Rozpakuj i uruchom `blender.exe`. Wymagany aktualny sterownik NVIDIA (obsługujący CUDA 12.9).
