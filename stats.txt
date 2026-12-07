@@ -1,0 +1,3 @@
+PERF plain            flat   0.80s  hf16  21.33s (first 23.59s, x26.5)  hf32  13.36s (first 14.21s, x16.6)  hf64   9.24s (first 10.11s, x11.5)  hf128   7.20s (first  7.95s, x8.9)  hf256   5.93s (first  6.70s, x7.4)
+PERF mixz_ao          flat   1.14s  hf16  46.64s (first 48.02s, x41.0)  hf32  30.15s (first 31.24s, x26.5)  hf64  21.91s (first 22.67s, x19.2)  hf128  17.02s (first 17.81s, x14.9)  hf256  14.38s (first 15.06s, x12.6)
+PERF snow             flat   1.66s  hf16  50.02s (first 51.46s, x30.1)  hf32  32.19s (first 33.24s, x19.4)  hf64  23.26s (first 24.24s, x14.0)  hf128  18.11s (first 18.87s, x10.9)  hf256  15.20s (first 16.04s, x9.1)

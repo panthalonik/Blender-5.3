@@ -1,0 +1,47 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_perf_mix.py:34: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:03.422  render           | Saved: 'C:\t\out\plain_flat.png'
+00:04.219  render           | Saved: 'C:\t\out\plain_flat.png'
+00:27.891  render           | Saved: 'C:\t\out\plain_hf16.png'
+00:49.219  render           | Saved: 'C:\t\out\plain_hf16.png'
+01:03.516  render           | Saved: 'C:\t\out\plain_hf32.png'
+01:16.875  render           | Saved: 'C:\t\out\plain_hf32.png'
+01:27.078  render           | Saved: 'C:\t\out\plain_hf64.png'
+01:36.313  render           | Saved: 'C:\t\out\plain_hf64.png'
+01:44.328  render           | Saved: 'C:\t\out\plain_hf128.png'
+01:51.532  render           | Saved: 'C:\t\out\plain_hf128.png'
+01:58.297  render           | Saved: 'C:\t\out\plain_hf256.png'
+02:04.235  render           | Saved: 'C:\t\out\plain_hf256.png'
+PERF plain            flat   0.80s  hf16  21.33s (first 23.59s, x26.5)  hf32  13.36s (first 14.21s, x16.6)  hf64   9.24s (first 10.11s, x11.5)  hf128   7.20s (first  7.95s, x8.9)  hf256   5.93s (first  6.70s, x7.4)
+02:05.594  render           | Saved: 'C:\t\out\mixz_ao_flat.png'
+02:06.735  render           | Saved: 'C:\t\out\mixz_ao_flat.png'
+02:54.844  render           | Saved: 'C:\t\out\mixz_ao_hf16.png'
+03:41.485  render           | Saved: 'C:\t\out\mixz_ao_hf16.png'
+04:12.813  render           | Saved: 'C:\t\out\mixz_ao_hf32.png'
+04:42.953  render           | Saved: 'C:\t\out\mixz_ao_hf32.png'
+05:05.703  render           | Saved: 'C:\t\out\mixz_ao_hf64.png'
+05:27.625  render           | Saved: 'C:\t\out\mixz_ao_hf64.png'
+05:45.500  render           | Saved: 'C:\t\out\mixz_ao_hf128.png'
+06:02.532  render           | Saved: 'C:\t\out\mixz_ao_hf128.png'
+06:17.672  render           | Saved: 'C:\t\out\mixz_ao_hf256.png'
+06:32.047  render           | Saved: 'C:\t\out\mixz_ao_hf256.png'
+PERF mixz_ao          flat   1.14s  hf16  46.64s (first 48.02s, x41.0)  hf32  30.15s (first 31.24s, x26.5)  hf64  21.91s (first 22.67s, x19.2)  hf128  17.02s (first 17.81s, x14.9)  hf256  14.38s (first 15.06s, x12.6)
+06:33.953  render           | Saved: 'C:\t\out\snow_flat.png'
+06:35.610  render           | Saved: 'C:\t\out\snow_flat.png'
+07:27.157  render           | Saved: 'C:\t\out\snow_hf16.png'
+08:17.172  render           | Saved: 'C:\t\out\snow_hf16.png'
+08:50.516  render           | Saved: 'C:\t\out\snow_hf32.png'
+09:22.703  render           | Saved: 'C:\t\out\snow_hf32.png'
+09:47.032  render           | Saved: 'C:\t\out\snow_hf64.png'
+10:10.297  render           | Saved: 'C:\t\out\snow_hf64.png'
+10:29.250  render           | Saved: 'C:\t\out\snow_hf128.png'
+10:47.344  render           | Saved: 'C:\t\out\snow_hf128.png'
+11:03.469  render           | Saved: 'C:\t\out\snow_hf256.png'
+11:18.672  render           | Saved: 'C:\t\out\snow_hf256.png'
+PERF snow             flat   1.66s  hf16  50.02s (first 51.46s, x30.1)  hf32  32.19s (first 33.24s, x19.4)  hf64  23.26s (first 24.24s, x14.0)  hf128  18.11s (first 18.87s, x10.9)  hf256  15.20s (first 16.04s, x9.1)
+PERF plain            flat   0.80s  hf16  21.33s (first 23.59s, x26.5)  hf32  13.36s (first 14.21s, x16.6)  hf64   9.24s (first 10.11s, x11.5)  hf128   7.20s (first  7.95s, x8.9)  hf256   5.93s (first  6.70s, x7.4)
+PERF mixz_ao          flat   1.14s  hf16  46.64s (first 48.02s, x41.0)  hf32  30.15s (first 31.24s, x26.5)  hf64  21.91s (first 22.67s, x19.2)  hf128  17.02s (first 17.81s, x14.9)  hf256  14.38s (first 15.06s, x12.6)
+PERF snow             flat   1.66s  hf16  50.02s (first 51.46s, x30.1)  hf32  32.19s (first 33.24s, x19.4)  hf64  23.26s (first 24.24s, x14.0)  hf128  18.11s (first 18.87s, x10.9)  hf256  15.20s (first 16.04s, x9.1)
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-07 22:39:08)
+
+Blender quit
