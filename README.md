@@ -46,6 +46,11 @@ szew poniżej powierzchni w dowolnym kierunku, więc nie ma prześwitów ani pod
 środka obiektu. Ściankę dostaje każdy szew UV, także koniec cięcia, gdzie szczelina zwęża się do
 punktu (od buildu 10).
 
+Na ostrych krawędziach powłoki sąsiednich ścian mogą na siebie nachodzić. Wtedy liczy się bryła,
+którą tworzą razem: wypukłości obu ścian się sumują, a wgniecenie jednej ściany wycina to, co
+druga wypycha w jego miejsce. Bez tego przy wciśniętej powierzchni (wysokość poniżej Midlevel) na
+wypukłych krawędziach wystawały „płetwy”, widoczne od tyłu jako ciemne plamy (od buildu 12).
+
 Brzegi otwartych siatek (np. krawędź płaszczyzny) nie dostają ścianek w żadnym trybie.
 
 Uwagi:
@@ -58,8 +63,8 @@ Uwagi:
 - Obraz zawsze się powtarza (tiling). Maksymalny rozmiar: 16384 px.
 - Każdy trójkąt jest w BVH dzielony na łatki co najmniej 32×32 teksele, a pudełko każdej łatki
   jest liczone z tego samego przekształcenia co w jądrze, z wysokości pod łatką. Przy dużym
-  displacemencie łatki są większe (bok co najmniej połowa wysokości powłoki w tekselach, od
-  buildu 11), bo wąskie i wysokie pudełka promień pod kątem przechodzi jedno po drugim. Dzięki
+  displacemencie łatki są większe (bok co najmniej wysokość powłoki w tekselach, od buildu 12),
+  bo wąskie i wysokie pudełka promień pod kątem przechodzi jedno po drugim. Dzięki
   temu duża skala displacementu na zakrzywionych siatkach kosztuje niewiele. Kula z teksturą
   kamienia (CPU, 2 wątki, 480×270, 32 próbki, z wczytaniem sceny) przy Scale 0.1 / 0.5 / 1.5:
   7.1 / 9.3 / 14.0 s; kula z milionem trójkątów przy Scale 0.5: 13.0 s.
