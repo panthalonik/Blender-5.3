@@ -1,0 +1,57 @@
+Info: Deleted 5 data-block(s)
+CASE grid 3 level 9 (1.0M faces): Draw         stroke 0.092 s  undo push 0.000 s  (subdivide 2.43 s)
+CASE grid 3 level 9 (1.0M faces): Clay Strips  stroke 0.114 s  undo push 0.000 s  (subdivide 2.43 s)
+CASE grid 3 level 9 (1.0M faces): Smooth       stroke 0.159 s  undo push 0.000 s  (subdivide 2.43 s)
+CASE grid 3 level 9: enter sculpt mode 0.32 s
+Info: Deleted 5 data-block(s)
+CASE grid 5 level 8 (1.0M faces): Draw         stroke 0.047 s  undo push 0.000 s  (subdivide 2.44 s)
+CASE grid 5 level 8 (1.0M faces): Clay Strips  stroke 0.080 s  undo push 0.000 s  (subdivide 2.44 s)
+CASE grid 5 level 8 (1.0M faces): Smooth       stroke 0.112 s  undo push 0.000 s  (subdivide 2.44 s)
+CASE grid 5 level 8: enter sculpt mode 0.33 s
+Info: Deleted 5 data-block(s)
+CASE grid 9 level 7 (1.0M faces): Draw         stroke 0.036 s  undo push 0.000 s  (subdivide 2.74 s)
+CASE grid 9 level 7 (1.0M faces): Clay Strips  stroke 0.070 s  undo push 0.000 s  (subdivide 2.74 s)
+CASE grid 9 level 7 (1.0M faces): Smooth       stroke 0.109 s  undo push 0.000 s  (subdivide 2.74 s)
+CASE grid 9 level 7: enter sculpt mode 0.40 s
+Info: Deleted 5 data-block(s)
+CASE grid 17 level 6 (1.0M faces): Draw         stroke 0.026 s  undo push 0.000 s  (subdivide 2.62 s)
+CASE grid 17 level 6 (1.0M faces): Clay Strips  stroke 0.057 s  undo push 0.000 s  (subdivide 2.62 s)
+CASE grid 17 level 6 (1.0M faces): Smooth       stroke 0.083 s  undo push 0.000 s  (subdivide 2.62 s)
+CASE grid 17 level 6: enter sculpt mode 0.36 s
+Info: Deleted 5 data-block(s)
+CASE grid 33 level 5 (1.0M faces): Draw         stroke 0.025 s  undo push 0.000 s  (subdivide 2.63 s)
+CASE grid 33 level 5 (1.0M faces): Clay Strips  stroke 0.056 s  undo push 0.000 s  (subdivide 2.63 s)
+CASE grid 33 level 5 (1.0M faces): Smooth       stroke 0.086 s  undo push 0.000 s  (subdivide 2.63 s)
+CASE grid 33 level 5: enter sculpt mode 0.39 s
+Info: Deleted 5 data-block(s)
+CASE grid 65 level 4 (1.0M faces): Draw         stroke 0.026 s  undo push 0.000 s  (subdivide 2.43 s)
+CASE grid 65 level 4 (1.0M faces): Clay Strips  stroke 0.058 s  undo push 0.000 s  (subdivide 2.43 s)
+CASE grid 65 level 4 (1.0M faces): Smooth       stroke 0.099 s  undo push 0.000 s  (subdivide 2.43 s)
+CASE grid 65 level 4: enter sculpt mode 0.21 s
+CASE grid 3 level 9 (1.0M faces): Draw         stroke 0.092 s  undo push 0.000 s  (subdivide 2.43 s)
+CASE grid 3 level 9 (1.0M faces): Clay Strips  stroke 0.114 s  undo push 0.000 s  (subdivide 2.43 s)
+CASE grid 3 level 9 (1.0M faces): Smooth       stroke 0.159 s  undo push 0.000 s  (subdivide 2.43 s)
+CASE grid 3 level 9: enter sculpt mode 0.32 s
+CASE grid 5 level 8 (1.0M faces): Draw         stroke 0.047 s  undo push 0.000 s  (subdivide 2.44 s)
+CASE grid 5 level 8 (1.0M faces): Clay Strips  stroke 0.080 s  undo push 0.000 s  (subdivide 2.44 s)
+CASE grid 5 level 8 (1.0M faces): Smooth       stroke 0.112 s  undo push 0.000 s  (subdivide 2.44 s)
+CASE grid 5 level 8: enter sculpt mode 0.33 s
+CASE grid 9 level 7 (1.0M faces): Draw         stroke 0.036 s  undo push 0.000 s  (subdivide 2.74 s)
+CASE grid 9 level 7 (1.0M faces): Clay Strips  stroke 0.070 s  undo push 0.000 s  (subdivide 2.74 s)
+CASE grid 9 level 7 (1.0M faces): Smooth       stroke 0.109 s  undo push 0.000 s  (subdivide 2.74 s)
+CASE grid 9 level 7: enter sculpt mode 0.40 s
+CASE grid 17 level 6 (1.0M faces): Draw         stroke 0.026 s  undo push 0.000 s  (subdivide 2.62 s)
+CASE grid 17 level 6 (1.0M faces): Clay Strips  stroke 0.057 s  undo push 0.000 s  (subdivide 2.62 s)
+CASE grid 17 level 6 (1.0M faces): Smooth       stroke 0.083 s  undo push 0.000 s  (subdivide 2.62 s)
+CASE grid 17 level 6: enter sculpt mode 0.36 s
+CASE grid 33 level 5 (1.0M faces): Draw         stroke 0.025 s  undo push 0.000 s  (subdivide 2.63 s)
+CASE grid 33 level 5 (1.0M faces): Clay Strips  stroke 0.056 s  undo push 0.000 s  (subdivide 2.63 s)
+CASE grid 33 level 5 (1.0M faces): Smooth       stroke 0.086 s  undo push 0.000 s  (subdivide 2.63 s)
+CASE grid 33 level 5: enter sculpt mode 0.39 s
+CASE grid 65 level 4 (1.0M faces): Draw         stroke 0.026 s  undo push 0.000 s  (subdivide 2.43 s)
+CASE grid 65 level 4 (1.0M faces): Clay Strips  stroke 0.058 s  undo push 0.000 s  (subdivide 2.43 s)
+CASE grid 65 level 4 (1.0M faces): Smooth       stroke 0.099 s  undo push 0.000 s  (subdivide 2.43 s)
+CASE grid 65 level 4: enter sculpt mode 0.21 s
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 13:27:25)
+
+Blender quit
