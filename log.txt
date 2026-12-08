@@ -1,0 +1,56 @@
+--- stock stock rc=0
+[fl] saved fl_stock_AgX.png view='AgX' look='None'
+[fl] saved fl_stock_Standard.png view='Standard' look='None'
+--- install fl_v11_hl05_seddwrey rc=0
+[fl] install {'FINISHED'} -> C:\Users\RUNNER~1\AppData\Local\Temp\fl_v11_hl05_seddwrey\res\datafiles\colormanagement
+[fl] installed {"addon_version": [1, 1, 0], "blender_version": [5, 3, 0], "highlight": 0.5, "to_white": 0.6000000238418579, "gamut": true, "live_looks": true, "modes": ["balanced", "original"], "films": ["synth-warm", "synth-mono"], "views": ["Film / Synth Warm", "Film / Synth Warm (raw)", "Film / Synth Mono", "Film / Synth Mono (raw)"]}
+--- render fl_v11_hl05_seddwrey rc=0
+[fl] loaded config is ours: True
+[fl] v11_hl05 'Film / Synth Warm': grey min/max per stop  -4:0.093/0.133  -2:0.204/0.246  +0:0.460/0.460  orange+0:0.46/0.26/0.14  +1:0.623/0.679  +2:0.803/0.914  +3:0.891/0.975  +4:0.927/0.989  orange+4:0.99/0.82/0.76  +5:0.942/0.995  +6:0.949/0.998  orange+6:1.00/0.87/0.84
+[fl] v11_hl05 'Film / Synth Warm': max |OCIO - model| = 0.0055
+[fl] v11_hl05 'Film / Synth Warm (raw)': grey min/max per stop  -4:0.084/0.150  -2:0.183/0.278  +0:0.413/0.520  orange+0:0.41/0.26/0.15  +1:0.614/0.698  +2:0.867/0.899  +3:0.966/0.974  +4:0.987/0.990  orange+4:0.99/0.82/0.75  +5:0.994/0.995  +6:0.997/0.998  orange+6:1.00/0.88/0.84
+[fl] v11_hl05 'Film / Synth Warm (raw)': max |OCIO - model| = 0.0077
+[fl] v11_hl05 'Film / Synth Mono': grey min/max per stop  -4:0.113/0.113  -2:0.227/0.227  +0:0.460/0.460  orange+0:0.46/0.27/0.12  +1:0.647/0.647  +2:0.875/0.875  +3:0.969/0.969  +4:0.988/0.988  orange+4:0.99/0.82/0.71  +5:0.995/0.995  +6:0.997/0.997  orange+6:1.00/0.88/0.82
+[fl] v11_hl05 'Film / Synth Mono': max |OCIO - model| = 0.0019
+[fl] saved fl_v11_hl05_bal.png view='Film / Synth Warm' look='None'
+[fl] saved fl_v11_hl05_raw.png view='Film / Synth Warm (raw)' look='None'
+[fl] look after sliders: Film / Synth Warm - C+1 S+1 F0 X0
+[fl] white point (1.175, 0.976, 0.72)
+[fl] saved fl_v11_hl05_bal_look_wb.png view='Film / Synth Warm' look='Film / Synth Warm - C+1 S+1 F0 X0'
+--- install fl_v12_hl05_wc3_gg70ycrd rc=0
+[fl] install {'FINISHED'} -> C:\Users\RUNNER~1\AppData\Local\Temp\fl_v12_hl05_wc3_gg70ycrd\res\datafiles\colormanagement
+[fl] installed {"addon_version": [1, 2, 0], "blender_version": [5, 3, 0], "highlight": 0.5, "to_white": 0.6000000238418579, "white_clip": 3.0, "gamut": true, "live_looks": true, "modes": ["balanced", "original"], "films": ["synth-warm", "synth-mono"], "views": ["Film / Synth Warm", "Film / Synth Warm (raw)", "Film / Synth Mono", "Film / Synth Mono (raw)"]}
+--- render fl_v12_hl05_wc3_gg70ycrd rc=0
+[fl] loaded config is ours: True
+[fl] v12_hl05_wc3 'Film / Synth Warm': grey min/max per stop  -4:0.093/0.133  -2:0.204/0.246  +0:0.460/0.460  orange+0:0.46/0.26/0.14  +1:0.623/0.679  +2:0.859/0.913  +3:0.971/0.972  +4:0.988/0.990  orange+4:0.99/0.84/0.68  +5:0.997/0.997  +6:1.000/1.000  orange+6:1.00/0.91/0.81
+[fl] v12_hl05_wc3 'Film / Synth Warm': max |OCIO - model| = 0.0064
+[fl] v12_hl05_wc3 'Film / Synth Warm (raw)': grey min/max per stop  -4:0.084/0.150  -2:0.183/0.278  +0:0.413/0.520  orange+0:0.41/0.26/0.15  +1:0.614/0.698  +2:0.867/0.899  +3:0.967/0.974  +4:0.988/0.991  orange+4:0.99/0.82/0.76  +5:0.997/0.998  +6:1.000/1.000  orange+6:1.00/0.90/0.86
+[fl] v12_hl05_wc3 'Film / Synth Warm (raw)': max |OCIO - model| = 0.0077
+[fl] v12_hl05_wc3 'Film / Synth Mono': grey min/max per stop  -4:0.113/0.113  -2:0.227/0.227  +0:0.460/0.460  orange+0:0.46/0.27/0.12  +1:0.647/0.647  +2:0.875/0.875  +3:0.969/0.969  +4:0.989/0.989  orange+4:0.99/0.83/0.72  +5:0.997/0.997  +6:1.000/1.000  orange+6:1.00/0.90/0.84
+[fl] v12_hl05_wc3 'Film / Synth Mono': max |OCIO - model| = 0.0019
+[fl] saved fl_v12_hl05_wc3_bal.png view='Film / Synth Warm' look='None'
+[fl] saved fl_v12_hl05_wc3_raw.png view='Film / Synth Warm (raw)' look='None'
+[fl] look after sliders: Film / Synth Warm - C+1 S+1 F0 X0
+[fl] white point (1.175, 0.976, 0.72)
+[fl] saved fl_v12_hl05_wc3_bal_look_wb.png view='Film / Synth Warm' look='Film / Synth Warm - C+1 S+1 F0 X0'
+--- install fl_v12_hl15_wc3_6fryx446 rc=0
+[fl] install {'FINISHED'} -> C:\Users\RUNNER~1\AppData\Local\Temp\fl_v12_hl15_wc3_6fryx446\res\datafiles\colormanagement
+[fl] installed {"addon_version": [1, 2, 0], "blender_version": [5, 3, 0], "highlight": 1.5, "to_white": 0.6000000238418579, "white_clip": 3.0, "gamut": true, "live_looks": true, "modes": ["balanced", "original"], "films": ["synth-warm", "synth-mono"], "views": ["Film / Synth Warm", "Film / Synth Warm (raw)", "Film / Synth Mono", "Film / Synth Mono (raw)"]}
+--- render fl_v12_hl15_wc3_6fryx446 rc=0
+[fl] loaded config is ours: True
+[fl] v12_hl15_wc3 'Film / Synth Warm': grey min/max per stop  -4:0.093/0.133  -2:0.204/0.246  +0:0.460/0.460  orange+0:0.46/0.26/0.14  +1:0.622/0.671  +2:0.790/0.813  +3:0.896/0.898  +4:0.949/0.956  orange+4:0.95/0.76/0.59  +5:0.985/0.988  +6:1.000/1.000  orange+6:1.00/0.90/0.84
+[fl] v12_hl15_wc3 'Film / Synth Warm': max |OCIO - model| = 0.0012
+[fl] v12_hl15_wc3 'Film / Synth Warm (raw)': grey min/max per stop  -4:0.084/0.150  -2:0.183/0.278  +0:0.413/0.520  orange+0:0.41/0.26/0.15  +1:0.609/0.694  +2:0.778/0.830  +3:0.885/0.912  +4:0.948/0.960  orange+4:0.95/0.75/0.66  +5:0.986/0.989  +6:1.000/1.000  orange+6:1.00/0.90/0.86
+[fl] v12_hl15_wc3 'Film / Synth Warm (raw)': max |OCIO - model| = 0.0011
+[fl] v12_hl15_wc3 'Film / Synth Mono': grey min/max per stop  -4:0.113/0.113  -2:0.227/0.227  +0:0.460/0.460  orange+0:0.46/0.27/0.12  +1:0.643/0.643  +2:0.800/0.800  +3:0.896/0.896  +4:0.952/0.952  orange+4:0.95/0.75/0.61  +5:0.986/0.986  +6:1.000/1.000  orange+6:1.00/0.90/0.84
+[fl] v12_hl15_wc3 'Film / Synth Mono': max |OCIO - model| = 0.0016
+[fl] saved fl_v12_hl15_wc3_bal.png view='Film / Synth Warm' look='None'
+[fl] saved fl_v12_hl15_wc3_raw.png view='Film / Synth Warm (raw)' look='None'
+[fl] look after sliders: Film / Synth Warm - C+1 S+1 F0 X0
+[fl] white point (1.175, 0.976, 0.72)
+[fl] saved fl_v12_hl15_wc3_bal_look_wb.png view='Film / Synth Warm' look='Film / Synth Warm - C+1 S+1 F0 X0'
+--- sheet stock rc=0
+[fl] sheet order (top to bottom): fl_stock_AgX.png, fl_stock_Standard.png, fl_v11_hl05_bal.png, fl_v11_hl05_raw.png, fl_v12_hl05_wc3_bal.png, fl_v12_hl05_wc3_raw.png, fl_v12_hl15_wc3_bal.png, fl_v12_hl15_wc3_raw.png, fl_v12_hl05_wc3_bal_look_wb.png
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 16:10:18)
+
+Blender quit
