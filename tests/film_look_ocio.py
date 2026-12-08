@@ -119,7 +119,10 @@ def model(lutgen, film, mode, prefs, rgb):
     """The add-on's own numpy description of the view (gamut compression left out: test colours are
     in gamut)."""
     import numpy as np
-    e = np.array(lutgen.channel_exposures(film, mode))
+    if hasattr(lutgen, "balance_offsets"):
+        e = np.full(3, lutgen.balance_offsets(film, mode)[0])
+    else:
+        e = np.array(lutgen.channel_exposures(film, mode))
     v = np.asarray(rgb, float) * 2.0 ** e
     hl = prefs.get("highlight", 0.5)
     if hl > 0:

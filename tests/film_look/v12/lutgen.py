@@ -5,11 +5,13 @@ Usable both inside Blender (from the add-on) and as a standalone module.
 
 View transform pipeline (scene linear Rec.709 in, sRGB display code values out):
   1. gamut compression        (OCIO built-in ACES gamut compressor, optional)
-  2. per-channel exposure     (MatrixTransform; "balanced"/"neutral" modes level mid grey)
+  2. exposure                 (MatrixTransform; "balanced"/"neutral" modes level mid grey; the common part
+                              of the per-channel exposure, so greys stay neutral through the shoulder)
   3. log2 shaper              (AllocationTransform lg2)
   4. highlight preconditioner (shared 3D LUT: hue-preserving shoulder that reaches full white at the
                               white clip, + path to white, optional)
-  5. film response curve      (per-film 1D LUT, measured DoRF curve per channel)
+  5. film response curve      (per-film 1D LUT, measured DoRF curve per channel, with the per-channel
+                              exposure offsets eased out towards white)
 Live looks (contrast / saturation / fade / crossover) are applied by Blender before the view.
 """
 import itertools
@@ -166,37 +168,36 @@ def lg2_decode(u):
     return np.power(2.0, LG2_MIN + np.asarray(u, float) * (LG2_MAX - LG2_MIN))
 
 
-def white_balance_gains(exposures, strength):
-    """Per-channel gain curves that let neutral highlights reach full white in Balanced mode.
+def balance_offsets(film, mode):
+    """(common exposure, per-channel offsets) in stops.
 
-    Balanced mode exposes R, G and B differently (to cancel the film's cast), so after the
-    hue-preserving shoulder a neutral highlight tops out at 2^(e_c - e_max) in channel c instead of
-    1.0 and stays slightly tinted and grey. Above the knee, each channel's input is lifted smoothly
-    (in log2, so it stays monotonic) so that this top value lands on 1.0. Midtones are untouched.
-    Returns a function lin -> (N, 3) multipliers, or None when no correction is needed."""
-    e = np.asarray(exposures, float)
-    if strength <= 0.0 or np.ptp(e) < 1e-6:
-        return None
-    k = knee(strength)
-    top = 2.0 ** (e - e.max())               # where each channel tops out (<= 1)
+    The film's per-channel exposures are split into one common exposure, applied before the
+    highlight shoulder so that neutral greys stay neutral through it and reach clean white, and small
+    per-channel offsets that are baked into the film LUT (see balance_curve)."""
+    e = np.asarray(channel_exposures(film, mode), float)
+    common = float(e.mean())
+    return common, e - common
 
-    def gains(lin):
-        lin = np.maximum(np.asarray(lin, float), 1e-12)[:, None]
-        u = np.clip(np.log2(lin / (k * top)) / np.log2(1.0 / k), 0.0, 1.0)
-        u = u * u * (3.0 - 2.0 * u)          # smoothstep
-        return top ** (-u)
-    return gains
+
+def balance_curve(lin, offset, strength):
+    """Per-channel balance inside the 1D film LUT: exactly 2^offset in the shadows and midtones,
+    easing (in log2, so it stays monotonic) to 1.0 at display white, so white maps to white."""
+    lin = np.maximum(np.asarray(lin, float), 1e-12)
+    if abs(offset) < 1e-9:
+        return lin
+    k = knee(strength) if strength > 0.0 else 0.7
+    lo = max(min(k, 2.0 ** (-3.0 * abs(offset))), 0.05)    # wide enough to keep the slope positive
+    u = np.clip(np.log2(lin / lo) / np.log2(1.0 / lo), 0.0, 1.0)
+    u = u * u * (3.0 - 2.0 * u)
+    return lin * 2.0 ** (offset * (1.0 - u))
 
 
 def make_film_lut(film, mode="balanced", strength=0.0, size=LUT_SIZE):
     """1D LUT over the log2 domain: exposed linear (clipped at 1.0) -> display value per channel."""
     lin = lg2_decode(np.linspace(0.0, 1.0, size))
-    x = np.repeat(lin[:, None], 3, axis=1)
-    gains = white_balance_gains(channel_exposures(film, mode), strength)
-    if gains is not None:
-        x = x * gains(lin)
-    return np.stack([_curve(c, x[:, i]) for i, c in enumerate(film_channels(film, mode == "neutral"))],
-                    axis=1)
+    _, offsets = balance_offsets(film, mode)
+    curves = film_channels(film, mode == "neutral")
+    return np.stack([_curve(c, balance_curve(lin, o, strength)) for c, o in zip(curves, offsets)], axis=1)
 
 
 def make_precond_cube(strength, to_white, white_clip=WHITE_CLIP_DEFAULT, size=CUBE_SIZE):
@@ -330,7 +331,9 @@ def build_config(src_dir, dst_dir, films, highlight=0.5, to_white=0.6, gamut=Tru
                         make_film_lut(film, mode, highlight if use_precond else 0.0))
             written.add(fname)
         vname = view_name(film, mode)
-        er, eg, eb = (2.0 ** (e + exposure) for e in channel_exposures(film, mode))
+        # one common exposure here, the per-channel part is in the film LUT (balance_curve)
+        common, _ = balance_offsets(film, mode)
+        er = eg = eb = 2.0 ** (common + exposure)
 
         grp = OCIO.GroupTransform()
         grp.appendTransform(OCIO.ColorSpaceTransform(src=ref_name, dst=lin709))
