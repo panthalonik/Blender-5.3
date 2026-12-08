@@ -8,7 +8,8 @@ The difference between both columns is the cost of the heightfield for that shad
 
 Times are of a second render with persistent data, without scene synchronization and BVH build.
 With patch settings the heightfield column is repeated for each of them, e.g. "t32f0,f0.5,f1":
-t<texels> sets CYCLES_HEIGHTFIELD_PATCH_TEXELS and f<factor> CYCLES_HEIGHTFIELD_PATCH_HEIGHT_FACTOR
+t<texels> sets CYCLES_HEIGHTFIELD_PATCH_TEXELS, f<factor> CYCLES_HEIGHTFIELD_PATCH_HEIGHT_FACTOR and
+l<resolution> the Level of Detail of the material (0 for the original resolution)
 (builds that support them), a plain number is t<number>.
 
 The variant "plane" is a large flat plane of two triangles with a plain material instead of the
@@ -101,6 +102,9 @@ def material(variant, img, use_hf):
     L(surface, o.inputs["Surface"])
     m.cycles.use_heightfield = use_hf
     m.cycles.heightfield_edges = 'WALLS'
+    lod = os.environ.get("HF_LOD", "")
+    if lod:
+        m.cycles.heightfield_resolution = lod
     return m
 
 
@@ -132,7 +136,7 @@ def render_time(variant, use_hf):
     return t_first, time.time() - t
 
 
-ENV_KEYS = ("CYCLES_HEIGHTFIELD_PATCH_TEXELS", "CYCLES_HEIGHTFIELD_PATCH_HEIGHT_FACTOR")
+ENV_KEYS = ("CYCLES_HEIGHTFIELD_PATCH_TEXELS", "CYCLES_HEIGHTFIELD_PATCH_HEIGHT_FACTOR", "HF_LOD")
 
 
 def set_patch_env(setting):
@@ -141,8 +145,8 @@ def set_patch_env(setting):
     os.environ["HF_PATCH_LABEL"] = setting
     if setting and setting[0].isdigit():
         setting = "t" + setting
-    for token in setting.replace("f", " f").replace("t", " t").split():
-        key = ENV_KEYS[0] if token[0] == "t" else ENV_KEYS[1]
+    for token in setting.replace("f", " f").replace("t", " t").replace("l", " l").split():
+        key = {"t": ENV_KEYS[0], "f": ENV_KEYS[1], "l": ENV_KEYS[2]}[token[0]]
         os.environ[key] = token[1:]
 
 
