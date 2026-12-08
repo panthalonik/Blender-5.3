@@ -1,0 +1,17 @@
+Mesa 26.3.1 mesa3d-26.3.1-release-msvc.7z
+copied opengl32.dll
+copied libgallium_wgl.dll
+copied dxil.dll
+Traceback (most recent call last):
+  File "D:\a\Blender-5.3\Blender-5.3\tests\postfx_test.py", line 106, in <module>
+    worker(argv[1], int(argv[2]), int(argv[3]))
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\a\Blender-5.3\Blender-5.3\tests\postfx_test.py", line 75, in worker
+    sh = G.Shaders()
+  File "D:\a\Blender-5.3\Blender-5.3\tests\postfx\postfx_gpu.py", line 57, in __init__
+    self.sh[name] = gpu.shader.create_from_info(info)
+                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+SystemError: GPU functions for drawing requires the gpu module to be initialized. See gpu.init.
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 18:46:04)
+
+Blender quit

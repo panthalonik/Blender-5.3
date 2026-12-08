@@ -1,0 +1,14 @@
+00:00.032  color_management | Using config from OCIO: "C:\t\x\blender-5.3-pdisp-windows-x64-20261208-20\5.3\datafiles\colormanagement\config.ocio"
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 18:46:04)
+
+Blender quit
+Traceback (most recent call last):
+  File "D:\a\Blender-5.3\Blender-5.3\tests\postfx_test.py", line 106, in <module>
+    worker(argv[1], int(argv[2]), int(argv[3]))
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\a\Blender-5.3\Blender-5.3\tests\postfx_test.py", line 75, in worker
+    sh = G.Shaders()
+  File "D:\a\Blender-5.3\Blender-5.3\tests\postfx\postfx_gpu.py", line 57, in __init__
+    self.sh[name] = gpu.shader.create_from_info(info)
+                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+SystemError: GPU functions for drawing requires the gpu module to be initialized. See gpu.init.
