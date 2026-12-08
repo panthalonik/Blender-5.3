@@ -1,0 +1,6 @@
+Render time in seconds: first = with building the scene, second = render only.
+default first 6.2 second 0.8 device CUDA 
+t16 first 6.3 second 0.8 device CUDA 
+t16_f05 first 6.3 second 0.8 device CUDA 
+t8_f025 first 6.3 second 0.9 device CUDA 
+t64 first 6.2 second 0.8 device CUDA 
