@@ -1,0 +1,9 @@
+RESULT plain_nohf          4.7 s
+RESULT switch0_nohf        5.0 s
+RESULT none_hf             9.1 s
+RESULT orig_hf            13.6 s
+RESULT switch0_hf         13.8 s
+RESULT switch1_hf          9.4 s
+DIFF plain_nohf vs switch0_nohf: max 0.000000, 0 of 230400 values differ
+DIFF orig_hf vs switch0_hf: max 0.031373, 4 of 230400 values differ
+DIFF orig_hf vs switch1_hf: max 0.721569, 73117 of 230400 values differ

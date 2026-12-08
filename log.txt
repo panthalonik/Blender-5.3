@@ -1,0 +1,48 @@
+From https://github.com/panthalonik/Blender-5.3
+ * branch            user-scenes -> FETCH_HEAD
+ * [new branch]      user-scenes -> origin/user-scenes
+00:12.250  blend            | Read blend: "C:\t\out\with.blend"
+00:12.391  color_management | WARNING scene view "Film / Agfacolor HDC 100 plus (raw)" not found, setting to "Standard".
+00:16.594  cycles           | WARNING Maximum number of closures exceeded: 90 > 64
+00:18.672  render           | Saved: 'C:\t\out\plain_nohf.png'
+RESULT plain_nohf          4.7 s
+00:18.688  blend            | Read blend: "C:\t\out\with.blend"
+00:18.828  color_management | WARNING scene view "Film / Agfacolor HDC 100 plus (raw)" not found, setting to "Standard".
+00:23.453  cycles           | WARNING Maximum number of closures exceeded: 90 > 64
+00:25.485  render           | Saved: 'C:\t\out\switch0_nohf.png'
+RESULT switch0_nohf        5.0 s
+00:25.500  blend            | Read blend: "C:\t\out\with.blend"
+00:25.641  color_management | WARNING scene view "Film / Agfacolor HDC 100 plus (raw)" not found, setting to "Standard".
+00:29.844  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+00:36.266  render           | Saved: 'C:\t\out\none_hf.png'
+RESULT none_hf             9.1 s
+00:36.282  blend            | Read blend: "C:\t\out\with.blend"
+00:36.407  color_management | WARNING scene view "Film / Agfacolor HDC 100 plus (raw)" not found, setting to "Standard".
+00:40.469  cycles           | WARNING Maximum number of closures exceeded: 90 > 64
+00:51.453  render           | Saved: 'C:\t\out\orig_hf.png'
+RESULT orig_hf            13.6 s
+00:51.469  blend            | Read blend: "C:\t\out\with.blend"
+00:51.594  color_management | WARNING scene view "Film / Agfacolor HDC 100 plus (raw)" not found, setting to "Standard".
+00:55.657  cycles           | WARNING Maximum number of closures exceeded: 90 > 64
+01:06.813  render           | Saved: 'C:\t\out\switch0_hf.png'
+RESULT switch0_hf         13.8 s
+01:06.813  blend            | Read blend: "C:\t\out\with.blend"
+01:06.969  color_management | WARNING scene view "Film / Agfacolor HDC 100 plus (raw)" not found, setting to "Standard".
+01:11.250  cycles           | WARNING Maximum number of closures exceeded: 90 > 64
+01:17.953  render           | Saved: 'C:\t\out\switch1_hf.png'
+RESULT switch1_hf          9.4 s
+DIFF plain_nohf vs switch0_nohf: max 0.000000, 0 of 230400 values differ
+DIFF orig_hf vs switch0_hf: max 0.031373, 4 of 230400 values differ
+DIFF orig_hf vs switch1_hf: max 0.721569, 73117 of 230400 values differ
+RESULT plain_nohf          4.7 s
+RESULT switch0_nohf        5.0 s
+RESULT none_hf             9.1 s
+RESULT orig_hf            13.6 s
+RESULT switch0_hf         13.8 s
+RESULT switch1_hf          9.4 s
+DIFF plain_nohf vs switch0_nohf: max 0.000000, 0 of 230400 values differ
+DIFF orig_hf vs switch0_hf: max 0.031373, 4 of 230400 values differ
+DIFF orig_hf vs switch1_hf: max 0.721569, 73117 of 230400 values differ
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 09:00:57)
+
+Blender quit
