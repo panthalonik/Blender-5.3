@@ -1,0 +1,45 @@
+From https://github.com/panthalonik/Blender-5.3
+ * branch            user-scenes -> FETCH_HEAD
+ * [new branch]      user-scenes -> origin/user-scenes
+joined 2 parts, 176706765 bytes
+STAGE open s1_nocomp
+00:18.000  blend            | Read blend: "C:\t\out\with.blend"
+00:18.172  color_management | WARNING scene view "Film / Agfacolor HDC 100 plus (raw)" not found, setting to "Standard".
+STAGE opened
+SCENE Scene engine CYCLES compositing True sequencer True view layers ['ViewLayer']
+OBJECT Camera CAMERA []
+OBJECT Plane MESH []
+OBJECT Rock Blocky MESH [('Strata Smooth by Angle', 'NODES', True), ('Strata Rock Surface', 'NODES', True), ('Box UV', 'NODES', True)]
+VARIANT s1 Material: edges WALLS soften 1.0 lod 2048; Material.001: edges WALLS soften 1.0 lod 2048
+STAGE evaluate
+EVALUATED Plane 4 verts 1 faces
+EVALUATED Rock Blocky 68904 verts 68902 faces
+STAGE render
+00:24.454  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+01:27.422  render           | Saved: 'C:\t\out\with_s1_nocomp.png'
+01:27.422  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+02:22.922  render           | Saved: 'C:\t\out\with_s1_nocomp.png'
+TIME with     s1_nocomp first   67.1s  second   55.5s  (960x540, 16 samples)
+STAGE open off_nocomp
+02:22.922  blend            | Read blend: "C:\t\out\with.blend"
+02:23.110  color_management | WARNING scene view "Film / Agfacolor HDC 100 plus (raw)" not found, setting to "Standard".
+STAGE opened
+SCENE Scene engine CYCLES compositing True sequencer True view layers ['ViewLayer']
+OBJECT Camera CAMERA []
+OBJECT Plane MESH []
+OBJECT Rock Blocky MESH [('Strata Smooth by Angle', 'NODES', True), ('Strata Rock Surface', 'NODES', True), ('Box UV', 'NODES', True)]
+VARIANT off Material: edges WALLS soften 1.0 lod 2048; Material.001: edges WALLS soften 1.0 lod 2048
+STAGE evaluate
+EVALUATED Plane 4 verts 1 faces
+EVALUATED Rock Blocky 68904 verts 68902 faces
+STAGE render
+02:29.047  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+02:48.188  render           | Saved: 'C:\t\out\with_off_nocomp.png'
+02:48.188  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+03:06.750  render           | Saved: 'C:\t\out\with_off_nocomp.png'
+TIME with     off_nocomp first   22.9s  second   18.6s  (960x540, 16 samples)
+TIME with     s1_nocomp first   67.1s  second   55.5s  (960x540, 16 samples)
+TIME with     off_nocomp first   22.9s  second   18.6s  (960x540, 16 samples)
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 16:10:18)
+
+Blender quit
