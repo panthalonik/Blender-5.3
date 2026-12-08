@@ -1,0 +1,53 @@
+--- stock stock rc=0
+[fl] saved fl_stock_AgX.png view='AgX' look='None'
+[fl] saved fl_stock_Standard.png view='Standard' look='None'
+--- install fl_v11_hl05_222bhjr1 rc=0
+[fl] install {'FINISHED'} -> C:\Users\RUNNER~1\AppData\Local\Temp\fl_v11_hl05_222bhjr1\res\datafiles\colormanagement
+[fl] installed {"addon_version": [1, 1, 0], "blender_version": [5, 3, 0], "highlight": 0.5, "to_white": 0.6000000238418579, "gamut": true, "live_looks": true, "modes": ["balanced", "original"], "films": ["synth-warm", "synth-mono"], "views": ["Film / Synth Warm", "Film / Synth Warm (raw)", "Film / Synth Mono", "Film / Synth Mono (raw)"]}
+--- render fl_v11_hl05_222bhjr1 rc=1
+[fl] loaded config is ours: True
+[fl] v11_hl05 'Film / Synth Warm': grey min/max per stop  -4:0.093/0.133  -2:0.204/0.246  +0:0.460/0.460  orange+0:0.46/0.26/0.14  +1:0.623/0.679  +2:0.803/0.914  +3:0.891/0.975  +4:0.927/0.989  orange+4:0.99/0.82/0.76  +5:0.942/0.995  +6:0.949/0.998  orange+6:1.00/0.87/0.84
+[fl] v11_hl05 'Film / Synth Warm': max |OCIO - model| = 0.0055
+[fl] v11_hl05 'Film / Synth Warm (raw)': grey min/max per stop  -4:0.084/0.150  -2:0.183/0.278  +0:0.413/0.520  orange+0:0.41/0.26/0.15  +1:0.614/0.698  +2:0.867/0.899  +3:0.966/0.974  +4:0.987/0.990  orange+4:0.99/0.82/0.75  +5:0.994/0.995  +6:0.997/0.998  orange+6:1.00/0.88/0.84
+[fl] v11_hl05 'Film / Synth Warm (raw)': max |OCIO - model| = 0.0077
+child render failed
+[fl] v11_hl05 'Film / Synth Mono': grey min/max per stop  -4:0.113/0.113  -2:0.227/0.227  +0:0.460/0.460  orange+0:0.46/0.27/0.12  +1:0.647/0.647  +2:0.875/0.875  +3:0.969/0.969  +4:0.988/0.988  orange+4:0.99/0.82/0.71  +5:0.995/0.995  +6:0.997/0.997  orange+6:1.00/0.88/0.82
+[fl] v11_hl05 'Film / Synth Mono': max |OCIO - model| = 0.0019
+Traceback (most recent call last):
+  File "D:\a\Blender-5.3\Blender-5.3\tests\film_look_ocio.py", line 234, in <module>
+    stage_render()
+    ~~~~~~~~~~~~^^
+  File "D:\a\Blender-5.3\Blender-5.3\tests\film_look_ocio.py", line 171, in stage_render
+    save_view(v, "None", os.path.join(OUT, f"fl_{name}_{'raw' if 'raw' in v else 'bal'}.png"))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\a\Blender-5.3\Blender-5.3\tests\film_look_ocio.py", line 85, in save_view
+    vs.view_transform = view
+    ^^^^^^^^^^^^^^^^^
+TypeError: bpy_struct: item.attr = val: enum "Film / Synth Warm" not found in ('Standard', 'ACES 1.3', 'ACES 2.0', 'Khronos PBR Neutral', 'AgX', 'Filmic', 'Filmic Log', 'False Color', 'Raw')
+Error: script failed, file: 'D:\a\Blender-5.3\Blender-5.3\tests\film_look_ocio.py', exiting.
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 16:10:18)
+00:00.031  color_management | Using config from OCIO: "C:\t\x\blender-5.3-pdisp-windows-x64-20261208-18\5.3\datafiles\colormanagement\config.ocio"
+[fl] loaded config is ours: True
+[fl] v11_hl05 'Film / Synth Warm': grey min/max per stop  -4:0.093/0.133  -2:0.204/0.246  +0:0.460/0.460  orange+0:0.46/0.26/0.14  +1:0.623/0.679  +2:0.803/0.914  +3:0.891/0.975  +4:0.927/0.989  orange+4:0.99/0.82/0.76  +5:0.942/0.995  +6:0.949/0.998  orange+6:1.00/0.87/0.84
+[fl] v11_hl05 'Film / Synth Warm': max |OCIO - model| = 0.0055
+[fl] v11_hl05 'Film / Synth Warm (raw)': grey min/max per stop  -4:0.084/0.150  -2:0.183/0.278  +0:0.413/0.520  orange+0:0.41/0.26/0.15  +1:0.614/0.698  +2:0.867/0.899  +3:0.966/0.974  +4:0.987/0.990  orange+4:0.99/0.82/0.75  +5:0.994/0.995  +6:0.997/0.998  orange+6:1.00/0.88/0.84
+[fl] v11_hl05 'Film / Synth Warm (raw)': max |OCIO - model| = 0.0077
+[fl] v11_hl05 'Film / Synth Mono': grey min/max per stop  -4:0.113/0.113  -2:0.227/0.227  +0:0.460/0.460  orange+0:0.46/0.27/0.12  +1:0.647/0.647  +2:0.875/0.875  +3:0.969/0.969  +4:0.988/0.988  orange+4:0.99/0.82/0.71  +5:0.995/0.995  +6:0.997/0.997  orange+6:1.00/0.88/0.82
+[fl] v11_hl05 'Film / Synth Mono': max |OCIO - model| = 0.0019
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 16:10:18)
+
+Blender quit
+Traceback (most recent call last):
+  File "D:\a\Blender-5.3\Blender-5.3\tests\film_look_ocio.py", line 234, in <module>
+    stage_render()
+    ~~~~~~~~~~~~^^
+  File "D:\a\Blender-5.3\Blender-5.3\tests\film_look_ocio.py", line 171, in stage_render
+    save_view(v, "None", os.path.join(OUT, f"fl_{name}_{'raw' if 'raw' in v else 'bal'}.png"))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\a\Blender-5.3\Blender-5.3\tests\film_look_ocio.py", line 85, in save_view
+    vs.view_transform = view
+    ^^^^^^^^^^^^^^^^^
+TypeError: bpy_struct: item.attr = val: enum "Film / Synth Warm" not found in ('Standard', 'ACES 1.3', 'ACES 2.0', 'Khronos PBR Neutral', 'AgX', 'Filmic', 'Filmic Log', 'False Color', 'Raw')
+
+Error: script failed, file: 'D:\a\Blender-5.3\Blender-5.3\tests\film_look_ocio.py', exiting.
+
