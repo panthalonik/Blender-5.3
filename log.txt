@@ -1,0 +1,20 @@
+From https://github.com/panthalonik/Blender-5.3
+ * branch            user-scenes -> FETCH_HEAD
+ * [new branch]      user-scenes -> origin/user-scenes
+joined 2 parts, 176646283 bytes
+STAGE open off_eval
+00:16.063  blend            | Read blend: "C:\t\out\without.blend"
+00:16.234  color_management | WARNING scene view "Film / Agfacolor HDC 100 plus (raw)" not found, setting to "Standard".
+STAGE opened
+SCENE Scene engine CYCLES compositing True sequencer True view layers ['ViewLayer']
+OBJECT Camera CAMERA []
+OBJECT Plane MESH []
+OBJECT Rock Blocky MESH [('Strata Smooth by Angle', 'NODES', True), ('Strata Rock Surface', 'NODES', True), ('Box UV', 'NODES', True)]
+VARIANT off Material: edges WALLS soften 1.0 lod 2048; Material.001: edges WALLS soften 1.0 lod 2048
+STAGE evaluate
+EVALUATED Plane 4 verts 1 faces
+EVALUATED Rock Blocky 68904 verts 68902 faces
+
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 08:02:59)
+
+Blender quit
