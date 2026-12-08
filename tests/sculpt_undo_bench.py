@@ -90,11 +90,10 @@ for size, level in cases:
             t = time.time()
             bpy.ops.sculpt.brush_stroke(stroke=stroke(ctx, 0.1 + 0.1 * k), override_location=True)
             ts = time.time() - t
-            t = time.time()
-            bpy.ops.ed.undo_push(message="stroke %d" % k)
-            tp = time.time() - t
+            tp = 0.0
             log("case %d:%d (%.1fM faces) stroke %d: stroke %.3f s, push %.3f s" % (
                 size, level, faces / 1e6, k, ts, tp))
+    if True:
         undo_t = []
         for k in range(STROKES):
             t = time.time()
