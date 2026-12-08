@@ -1,0 +1,27 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_perf_mix.py:39: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:03.657  render           | Saved: 'C:\t\out\plain_flat.png'
+00:04.563  render           | Saved: 'C:\t\out\plain_flat.png'
+00:10.844  render           | Saved: 'C:\t\out\plain_hf.png'
+00:16.657  render           | Saved: 'C:\t\out\plain_hf.png'
+PERF plain            flat   0.90s  hf   5.81s (first  6.14s, x6.4)
+00:17.000  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+00:19.407  render           | Saved: 'C:\t\out\weather_flat.png'
+00:19.407  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+00:21.500  render           | Saved: 'C:\t\out\weather_flat.png'
+00:21.907  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+00:30.703  render           | Saved: 'C:\t\out\weather_hf.png'
+00:30.703  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+00:38.844  render           | Saved: 'C:\t\out\weather_hf.png'
+PERF weather          flat   2.09s  hf   8.16s (first  8.90s, x3.9)
+00:42.469  render           | Saved: 'C:\t\out\weather_merged_flat.png'
+00:45.672  render           | Saved: 'C:\t\out\weather_merged_flat.png'
+00:57.485  render           | Saved: 'C:\t\out\weather_merged_hf.png'
+01:08.297  render           | Saved: 'C:\t\out\weather_merged_hf.png'
+PERF weather_merged   flat   3.20s  hf  10.82s (first 11.51s, x3.4)
+PERF plain            flat   0.90s  hf   5.81s (first  6.14s, x6.4)
+PERF weather          flat   2.09s  hf   8.16s (first  8.90s, x3.9)
+PERF weather_merged   flat   3.20s  hf  10.82s (first 11.51s, x3.4)
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 01:11:22)
+
+Blender quit
