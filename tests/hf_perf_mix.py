@@ -112,6 +112,19 @@ def material(variant, img, use_hf):
         surface = mix.outputs["Shader"]
     if variant in ("weather", "weather_merged"):
         surface = weathering(nt, rock, variant == "weather_merged")
+    if variant == "weather_cam":
+        # The weathering only for camera rays, the plain rock for all other rays: Cycles skips
+        # the whole weathering branch of the shader when the mix factor is 0.
+        rock2 = N("ShaderNodeBsdfPrincipled")
+        rock2.inputs["Base Color"].default_value = (0.4, 0.35, 0.25, 1)
+        rock2.inputs["Roughness"].default_value = 0.8
+        weather = weathering(nt, rock, False)
+        lp = N("ShaderNodeLightPath")
+        mix = N("ShaderNodeMixShader")
+        L(lp.outputs["Is Camera Ray"], mix.inputs["Fac"])
+        L(rock2.outputs["BSDF"], mix.inputs[1])
+        L(weather, mix.inputs[2])
+        surface = mix.outputs["Shader"]
     L(surface, o.inputs["Surface"])
     m.cycles.use_heightfield = use_hf
     m.cycles.heightfield_edges = 'WALLS'
