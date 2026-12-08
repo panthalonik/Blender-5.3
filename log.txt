@@ -1,0 +1,13 @@
+RESULT cycles_gpu render off 1.3s on 1.6s
+Camera bloom/glare: ViewLayer, 480x270 (CPU)
+RESULT cycles_cpu render off 1.3s on 1.6s
+Camera bloom/glare: ViewLayer, 480x270 (CPU)
+RESULT eevee_gpu render off 25.3s on 13.0s
+Camera bloom/glare: ViewLayer, 480x270 (GPU)
+RESULT cycles_gpu: rel diff vs reference max 4.10e-07 p99.9 2.41e-07; energy off 185725 on 184310 ref 184310
+RESULT cycles_cpu: rel diff vs reference max 4.59e-07 p99.9 2.59e-07; energy off 185726 on 184311 ref 184311
+RESULT eevee_gpu: rel diff vs reference max 4.41e-07 p99.9 2.32e-07; energy off 175594 on 174217 ref 174217
+RESULT sheet rows (off | on): cycles_gpu, cycles_cpu, eevee_gpu
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 21:56:50)
+
+Blender quit
