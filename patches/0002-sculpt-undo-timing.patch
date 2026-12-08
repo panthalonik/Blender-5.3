@@ -1,0 +1,364 @@
+diff --git a/source/blender/blenkernel/intern/pbvh.cc b/source/blender/blenkernel/intern/pbvh.cc
+index 1a19162d..f405e7b3 100644
+--- a/source/blender/blenkernel/intern/pbvh.cc
++++ b/source/blender/blenkernel/intern/pbvh.cc
+@@ -9,6 +9,9 @@
+ #include <algorithm>
+ #include <cfloat>
+ #include <utility>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
+ 
+ #include "BLI_array_utils.hh"
+ #include "BLI_bit_span_ops.hh"
+@@ -42,6 +45,42 @@
+ 
+ #include "pbvh_intern.hh"
+ 
++/* Timing printout for investigating sculpt undo performance (custom build). Enabled with the
++ * environment variable BLENDER_SCULPT_TIMING, printed to the system console. */
++namespace sculpt_timing {
++static bool enabled()
++{
++  static const bool value = std::getenv("BLENDER_SCULPT_TIMING") != nullptr;
++  return value;
++}
++struct Scope {
++  const char *name;
++  double min_ms;
++  std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
++  explicit Scope(const char *scope_name, const double min_time_ms = 0.0)
++      : name(scope_name), min_ms(min_time_ms)
++  {
++  }
++  ~Scope()
++  {
++    if (!enabled()) {
++      return;
++    }
++    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
++                                                                start)
++                          .count();
++    if (ms >= min_ms) {
++      std::printf("[sculpt timing] %-44s %9.2f ms\n", name, ms);
++      std::fflush(stdout);
++    }
++  }
++};
++}  // namespace sculpt_timing
++#define SCULPT_TIMING_CAT2(a, b) a##b
++#define SCULPT_TIMING_CAT(a, b) SCULPT_TIMING_CAT2(a, b)
++#define SCULPT_TIME(...) \
++  sculpt_timing::Scope SCULPT_TIMING_CAT(sculpt_timing_scope_, __LINE__)(__VA_ARGS__)
++
+ namespace blender {
+ 
+ namespace bke::pbvh {
+@@ -1150,6 +1189,7 @@ static void update_normals_mesh(Object &object_orig,
+ void Tree::update_normals(Object &object_orig, Object &object_eval)
+ {
+   PRF_scope(ProfileCategory::Core);
++  SCULPT_TIME("paint BVH: update normals", 2.0);
+   IndexMaskMemory memory;
+   const IndexMask nodes_to_update = IndexMask::from_bits(normals_dirty_, memory);
+ 
+diff --git a/source/blender/draw/intern/draw_sculpt.cc b/source/blender/draw/intern/draw_sculpt.cc
+index 64d61f67..e21d0ab1 100644
+--- a/source/blender/draw/intern/draw_sculpt.cc
++++ b/source/blender/draw/intern/draw_sculpt.cc
+@@ -28,6 +28,45 @@
+ 
+ #include "DRW_pbvh.hh"
+ #include "DRW_render.hh"
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++
++/* Timing printout for investigating sculpt undo performance (custom build). Enabled with the
++ * environment variable BLENDER_SCULPT_TIMING, printed to the system console. */
++namespace sculpt_timing {
++static bool enabled()
++{
++  static const bool value = std::getenv("BLENDER_SCULPT_TIMING") != nullptr;
++  return value;
++}
++struct Scope {
++  const char *name;
++  double min_ms;
++  std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
++  explicit Scope(const char *scope_name, const double min_time_ms = 0.0)
++      : name(scope_name), min_ms(min_time_ms)
++  {
++  }
++  ~Scope()
++  {
++    if (!enabled()) {
++      return;
++    }
++    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
++                                                                start)
++                          .count();
++    if (ms >= min_ms) {
++      std::printf("[sculpt timing] %-44s %9.2f ms\n", name, ms);
++      std::fflush(stdout);
++    }
++  }
++};
++}  // namespace sculpt_timing
++#define SCULPT_TIMING_CAT2(a, b) a##b
++#define SCULPT_TIMING_CAT(a, b) SCULPT_TIMING_CAT2(a, b)
++#define SCULPT_TIME(...) \
++  sculpt_timing::Scope SCULPT_TIMING_CAT(sculpt_timing_scope_, __LINE__)(__VA_ARGS__)
+ 
+ namespace blender::draw {
+ 
+@@ -59,6 +98,7 @@ static Vector<SculptBatch> sculpt_batches_get_ex(const Object *ob,
+   if (!pbvh) {
+     return {};
+   }
++  SCULPT_TIME("draw: sculpt batches total", 2.0);
+ 
+   /* TODO(Miguel Pozo): Don't use global context. */
+   const DRWContext *drwctx = DRW_context_get();
+@@ -109,6 +149,7 @@ static Vector<SculptBatch> sculpt_batches_get_ex(const Object *ob,
+                                                           bke::pbvh::all_leaf_nodes(*pbvh, memory);
+ 
+   Span<gpu::Batch *> batches;
++  SCULPT_TIME("draw:  update GPU buffers", 2.0);
+   if (use_wire) {
+     batches = draw_data.ensure_lines_batches(*ob, {{}, fast_mode}, nodes_to_update);
+   }
+diff --git a/source/blender/editors/sculpt_paint/mesh/sculpt_undo.cc b/source/blender/editors/sculpt_paint/mesh/sculpt_undo.cc
+index 01b51834..509edba4 100644
+--- a/source/blender/editors/sculpt_paint/mesh/sculpt_undo.cc
++++ b/source/blender/editors/sculpt_paint/mesh/sculpt_undo.cc
+@@ -25,6 +25,9 @@
+ #include "sculpt_undo.hh"
+ 
+ #include <mutex>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
+ #include <zstd.h>
+ 
+ #include "CLG_log.h"
+@@ -78,6 +81,42 @@
+ #include "ED_sculpt.hh"
+ #include "ED_undo.hh"
+ 
++/* Timing printout for investigating sculpt undo performance (custom build). Enabled with the
++ * environment variable BLENDER_SCULPT_TIMING, printed to the system console. */
++namespace sculpt_timing {
++static bool enabled()
++{
++  static const bool value = std::getenv("BLENDER_SCULPT_TIMING") != nullptr;
++  return value;
++}
++struct Scope {
++  const char *name;
++  double min_ms;
++  std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
++  explicit Scope(const char *scope_name, const double min_time_ms = 0.0)
++      : name(scope_name), min_ms(min_time_ms)
++  {
++  }
++  ~Scope()
++  {
++    if (!enabled()) {
++      return;
++    }
++    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
++                                                                start)
++                          .count();
++    if (ms >= min_ms) {
++      std::printf("[sculpt timing] %-44s %9.2f ms\n", name, ms);
++      std::fflush(stdout);
++    }
++  }
++};
++}  // namespace sculpt_timing
++#define SCULPT_TIMING_CAT2(a, b) a##b
++#define SCULPT_TIMING_CAT(a, b) SCULPT_TIMING_CAT2(a, b)
++#define SCULPT_TIME(...) \
++  sculpt_timing::Scope SCULPT_TIMING_CAT(sculpt_timing_scope_, __LINE__)(__VA_ARGS__)
++
+ #include "bmesh.hh"
+ #include "mesh_brush_common.hh"
+ #include "paint_hide.hh"
+@@ -635,6 +674,13 @@ static void restore_position_grids(const MutableSpan<float3> positions,
+                                    const MutableSpan<bool> modified_grids)
+ {
+   PRF_scope(ProfileCategory::Editor);
++  {
++    /* Like restore_position_mesh(): the step is compressed in the background after the stroke,
++     * an undo right after it has to wait, otherwise nothing would be restored. */
++    SCULPT_TIME("undo:   wait for compression");
++    undo_data.ensure_compression_complete();
++  }
++  SCULPT_TIME("undo:   swap grid positions (zstd)");
+   const int nodes_num = undo_data.compressed_indices.size();
+ 
+   struct LocalData {
+@@ -1069,6 +1115,7 @@ static void refine_subdiv(Depsgraph *depsgraph,
+ static void restore_list(bContext *C, Depsgraph *depsgraph, StepData &step_data)
+ {
+   PRF_scope(ProfileCategory::Editor);
++  SCULPT_TIME("undo:  restore_list");
+   const Main *bmain = CTX_data_main(C);
+   Scene *scene = CTX_data_scene(C);
+   ViewLayer *view_layer = CTX_data_view_layer(C);
+@@ -1079,7 +1126,12 @@ static void restore_list(bContext *C, Depsgraph *depsgraph, StepData &step_data)
+     return;
+   }
+   SculptSession &ss = *object.runtime->sculpt_session;
+-  bke::pbvh::Tree &pbvh = bke::object::pbvh_ensure(*depsgraph, object);
++  bke::pbvh::Tree *pbvh_ptr;
++  {
++    SCULPT_TIME("undo:   pbvh_ensure");
++    pbvh_ptr = &bke::object::pbvh_ensure(*depsgraph, object);
++  }
++  bke::pbvh::Tree &pbvh = *pbvh_ptr;
+ 
+   /* Restore pivot. */
+   ss.pivot_pos = step_data.pivot_pos;
+@@ -1121,12 +1173,16 @@ static void restore_list(bContext *C, Depsgraph *depsgraph, StepData &step_data)
+       IndexMaskMemory memory;
+       const IndexMask node_mask = bke::pbvh::all_leaf_nodes(pbvh, memory);
+ 
+-      BKE_sculptsession_update_for_edit(depsgraph, &object, false);
++      {
++        SCULPT_TIME("undo:   update_for_edit");
++        BKE_sculptsession_update_for_edit(depsgraph, &object, false);
++      }
+       if (!topology_matches(step_data, object)) {
+         return;
+       }
+ 
+       if (use_multires_undo(step_data, ss)) {
++        SCULPT_TIME("undo:   multires positions total");
+         MutableSpan<bke::pbvh::GridsNode> nodes = pbvh.nodes<bke::pbvh::GridsNode>();
+         SubdivCCG &subdiv_ccg = *ss.subdiv_ccg;
+         const CCGKey key = BKE_subdiv_ccg_key_top_level(subdiv_ccg);
+@@ -1174,8 +1230,11 @@ static void restore_list(bContext *C, Depsgraph *depsgraph, StepData &step_data)
+          * We need to manually clear that cache. */
+         mesh.runtime->corner_normals_cache.tag_dirty();
+       }
+-      pbvh.update_bounds(*depsgraph, object);
+-      bke::pbvh::store_bounds_orig(pbvh);
++      {
++        SCULPT_TIME("undo:   update bounds");
++        pbvh.update_bounds(*depsgraph, object);
++        bke::pbvh::store_bounds_orig(pbvh);
++      }
+       break;
+     }
+     case Type::HideVert: {
+@@ -2289,8 +2348,14 @@ static void step_decode(
+ {
+   /* NOTE: behavior for undo/redo closely matches image undo. */
+   BLI_assert(dir != STEP_INVALID);
++  SCULPT_TIME(dir == STEP_UNDO ? "undo: sculpt step_decode (undo)" :
++                                 "undo: sculpt step_decode (redo)");
+ 
+-  Depsgraph *depsgraph = CTX_data_ensure_evaluated_depsgraph(C);
++  Depsgraph *depsgraph;
++  {
++    SCULPT_TIME("undo:  ensure evaluated depsgraph");
++    depsgraph = CTX_data_ensure_evaluated_depsgraph(C);
++  }
+ 
+   /* Ensure sculpt mode. */
+   {
+diff --git a/source/blender/editors/undo/ed_undo.cc b/source/blender/editors/undo/ed_undo.cc
+index f35e26f5..a88209e8 100644
+--- a/source/blender/editors/undo/ed_undo.cc
++++ b/source/blender/editors/undo/ed_undo.cc
+@@ -8,6 +8,9 @@
+ 
+ #include <atomic>
+ #include <cstring>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
+ 
+ #include "CLG_log.h"
+ 
+@@ -54,6 +57,42 @@
+ #include "RNA_enum_types.hh"
+ #include "RNA_prototypes.hh"
+ 
++/* Timing printout for investigating sculpt undo performance (custom build). Enabled with the
++ * environment variable BLENDER_SCULPT_TIMING, printed to the system console. */
++namespace sculpt_timing {
++static bool enabled()
++{
++  static const bool value = std::getenv("BLENDER_SCULPT_TIMING") != nullptr;
++  return value;
++}
++struct Scope {
++  const char *name;
++  double min_ms;
++  std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
++  explicit Scope(const char *scope_name, const double min_time_ms = 0.0)
++      : name(scope_name), min_ms(min_time_ms)
++  {
++  }
++  ~Scope()
++  {
++    if (!enabled()) {
++      return;
++    }
++    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
++                                                                start)
++                          .count();
++    if (ms >= min_ms) {
++      std::printf("[sculpt timing] %-44s %9.2f ms\n", name, ms);
++      std::fflush(stdout);
++    }
++  }
++};
++}  // namespace sculpt_timing
++#define SCULPT_TIMING_CAT2(a, b) a##b
++#define SCULPT_TIMING_CAT(a, b) SCULPT_TIMING_CAT2(a, b)
++#define SCULPT_TIME(...) \
++  sculpt_timing::Scope SCULPT_TIMING_CAT(sculpt_timing_scope_, __LINE__)(__VA_ARGS__)
++
+ namespace blender {
+ 
+ /** We only need this locally. */
+@@ -255,17 +294,27 @@ static wmOperatorStatus ed_undo_step_direction(bContext *C,
+   CLOG_INFO(&LOG, "Step direction=%s", (step == STEP_UNDO) ? "STEP_UNDO" : "STEP_REDO");
+ 
+   wmWindowManager *wm = CTX_wm_manager(C);
++  SCULPT_TIME(step == STEP_UNDO ? "UNDO total" : "REDO total");
+ 
+-  ed_undo_step_pre(C, wm, step, reports);
+-
+-  if (step == STEP_UNDO) {
+-    BKE_undosys_step_undo(wm->runtime->undo_stack, C);
++  {
++    SCULPT_TIME("undo: pre (jobs, undo_pre handlers)");
++    ed_undo_step_pre(C, wm, step, reports);
+   }
+-  else {
+-    BKE_undosys_step_redo(wm->runtime->undo_stack, C);
++
++  {
++    SCULPT_TIME("undo: undo system step");
++    if (step == STEP_UNDO) {
++      BKE_undosys_step_undo(wm->runtime->undo_stack, C);
++    }
++    else {
++      BKE_undosys_step_redo(wm->runtime->undo_stack, C);
++    }
+   }
+ 
+-  ed_undo_step_post(C, wm, step, reports);
++  {
++    SCULPT_TIME("undo: post (undo_post handlers, tools)");
++    ed_undo_step_post(C, wm, step, reports);
++  }
+ 
+   return OPERATOR_FINISHED;
+ }
