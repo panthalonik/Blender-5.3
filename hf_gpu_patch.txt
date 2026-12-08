@@ -1,0 +1,6 @@
+Render time in seconds: first = with building the scene, second = render only.
+default failed (exit code 3221225477)
+t16 failed (exit code 3221225477)
+t16_f05 failed (exit code 3221225477)
+t8_f025 failed (exit code 3221225477)
+t64 failed (exit code 3221225477)
