@@ -1,0 +1,14 @@
+Info: Deleted 5 data-block(s)
+case 307:3 (6.0M faces) stroke 0: stroke 0.554 s, push 0.000 s
+case 307:3 (6.0M faces) stroke 1: stroke 0.388 s, push 0.000 s
+case 307:3 (6.0M faces) stroke 2: stroke 0.265 s, push 0.000 s
+Traceback (most recent call last):
+  File "D:\a\Blender-5.3\Blender-5.3\tests\sculpt_undo_bench.py", line 100, in <module>
+    bpy.ops.ed.undo()
+    ~~~~~~~~~~~~~~~^^
+RuntimeError: Operator bpy.ops.ed.undo.poll() failed, context is incorrect
+
+Error: script failed, file: 'tests/sculpt_undo_bench.py', exiting.
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 13:27:25)
+
+Blender quit
