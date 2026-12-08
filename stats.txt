@@ -1,0 +1,4 @@
+CASE grid 150 level 3 (1.4M faces): Draw         stroke 0.055 s  undo push 0.000 s  (subdivide 4.62 s)
+CASE grid 150 level 3 (1.4M faces): Clay Strips  stroke 0.126 s  undo push 0.000 s  (subdivide 4.62 s)
+CASE grid 150 level 3 (1.4M faces): Smooth       stroke 0.159 s  undo push 0.000 s  (subdivide 4.62 s)
+CASE grid 150 level 3: enter sculpt mode 0.52 s
