@@ -1,0 +1,29 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_perf_mix.py:39: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:06.671  render           | Saved: 'C:\t\out\plain_flat.png'
+00:07.359  render           | Saved: 'C:\t\out\plain_flat.png'
+00:11.625  render           | Saved: 'C:\t\out\plain_hfl512.png'
+00:15.578  render           | Saved: 'C:\t\out\plain_hfl512.png'
+00:20.218  render           | Saved: 'C:\t\out\plain_hfl1024.png'
+00:24.046  render           | Saved: 'C:\t\out\plain_hfl1024.png'
+00:28.984  render           | Saved: 'C:\t\out\plain_hfl2048.png'
+00:33.031  render           | Saved: 'C:\t\out\plain_hfl2048.png'
+00:39.750  render           | Saved: 'C:\t\out\plain_hfl0.png'
+00:44.046  render           | Saved: 'C:\t\out\plain_hfl0.png'
+PERF plain            flat   0.69s  hfl512   3.95s (first  4.16s, x5.7)  hfl1024   3.83s (first  4.58s, x5.6)  hfl2048   4.03s (first  4.88s, x5.8)  hfl0   4.29s (first  6.66s, x6.2)
+00:45.890  render           | Saved: 'C:\t\out\snow_flat.png'
+00:47.265  render           | Saved: 'C:\t\out\snow_flat.png'
+00:57.375  render           | Saved: 'C:\t\out\snow_hfl512.png'
+01:07.031  render           | Saved: 'C:\t\out\snow_hfl512.png'
+01:17.484  render           | Saved: 'C:\t\out\snow_hfl1024.png'
+01:27.375  render           | Saved: 'C:\t\out\snow_hfl1024.png'
+01:38.562  render           | Saved: 'C:\t\out\snow_hfl2048.png'
+01:48.984  render           | Saved: 'C:\t\out\snow_hfl2048.png'
+02:02.328  render           | Saved: 'C:\t\out\snow_hfl0.png'
+02:13.203  render           | Saved: 'C:\t\out\snow_hfl0.png'
+PERF snow             flat   1.39s  hfl512   9.65s (first 10.02s, x7.0)  hfl1024   9.89s (first 10.40s, x7.1)  hfl2048  10.41s (first 11.13s, x7.5)  hfl0  10.88s (first 13.28s, x7.8)
+PERF plain            flat   0.69s  hfl512   3.95s (first  4.16s, x5.7)  hfl1024   3.83s (first  4.58s, x5.6)  hfl2048   4.03s (first  4.88s, x5.8)  hfl0   4.29s (first  6.66s, x6.2)
+PERF snow             flat   1.39s  hfl512   9.65s (first 10.02s, x7.0)  hfl1024   9.89s (first 10.40s, x7.1)  hfl2048  10.41s (first 11.13s, x7.5)  hfl0  10.88s (first 13.28s, x7.8)
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-07 23:33:24)
+
+Blender quit

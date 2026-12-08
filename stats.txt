@@ -1,0 +1,2 @@
+PERF plain            flat   0.69s  hfl512   3.95s (first  4.16s, x5.7)  hfl1024   3.83s (first  4.58s, x5.6)  hfl2048   4.03s (first  4.88s, x5.8)  hfl0   4.29s (first  6.66s, x6.2)
+PERF snow             flat   1.39s  hfl512   9.65s (first 10.02s, x7.0)  hfl1024   9.89s (first 10.40s, x7.1)  hfl2048  10.41s (first 11.13s, x7.5)  hfl0  10.88s (first 13.28s, x7.8)
