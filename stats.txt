@@ -1,0 +1,15 @@
+STAT low_rock_s0              20.4s dark pixels (<0.05) 0.59%
+STAT graze_rock_s0             1.3s back faces 0.087%
+STAT inside_rock_s0            1.5s holes 0.0015% of directions
+STAT low_rock_s1              22.3s dark pixels (<0.05) 0.16%
+STAT graze_rock_s1             1.5s back faces 0.022%
+STAT inside_rock_s1            1.7s holes 0.0027% of directions
+STAT low_rock_s3              22.1s dark pixels (<0.05) 0.15%
+STAT graze_rock_s3             1.5s back faces 0.022%
+STAT inside_rock_s3            1.7s holes 0.0023% of directions
+STAT low_cube_s0               9.3s dark pixels (<0.05) 0.24%
+STAT inside_cube_s0            1.0s holes 0.0004% of directions
+STAT low_cube_s1               8.9s dark pixels (<0.05) 0.14%
+STAT inside_cube_s1            1.1s holes 0.0004% of directions
+STAT low_cube_s3               8.9s dark pixels (<0.05) 0.14%
+STAT inside_cube_s3            1.1s holes 0.0008% of directions
