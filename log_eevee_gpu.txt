@@ -1,0 +1,14 @@
+00:00.031  color_management | Using config from OCIO: "C:\t\x\blender-5.3-pdisp-windows-x64-20261208-23\5.3\datafiles\colormanagement\config.ocio"
+00:14.391  render           | Saved: 'C:\t\out\eevee_gpu_off.exr'
+00:25.063  render           | Saved: 'C:\t\out\eevee_gpu_on.exr'
+RESULT eevee_gpu render off 14.0s on 10.7s
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 23:01:16)
+Camera bloom/glare: ViewLayer, 480x270 (GPU)
+
+Blender quit
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_render.py:55: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  world.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_render.py:62: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  floor.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_render.py:70: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True

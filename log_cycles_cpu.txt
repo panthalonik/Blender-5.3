@@ -1,0 +1,14 @@
+00:00.016  color_management | Using config from OCIO: "C:\t\x\blender-5.3-pdisp-windows-x64-20261208-23\5.3\datafiles\colormanagement\config.ocio"
+00:01.297  render           | Saved: 'C:\t\out\cycles_cpu_off.exr'
+00:02.391  render           | Saved: 'C:\t\out\cycles_cpu_on.exr'
+RESULT cycles_cpu render off 0.9s on 1.1s
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 23:01:16)
+Camera bloom/glare: ViewLayer, 480x270 (CPU)
+
+Blender quit
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_render.py:55: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  world.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_render.py:62: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  floor.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_render.py:70: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
