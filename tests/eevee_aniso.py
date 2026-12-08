@@ -53,12 +53,22 @@ def build_scene():
 
     bpy.ops.object.camera_add(location=(0, -8.5, 7.5), rotation=(0.85, 0, 0))
     sc.camera = bpy.context.object
-    bpy.ops.object.light_add(type='AREA', location=(2.5, -2, 4))
-    bpy.context.object.data.energy = 400
-    bpy.context.object.data.size = 0.6
-    bpy.ops.object.light_add(type='POINT', location=(-3, -1.5, 2.5))
-    bpy.context.object.data.energy = 300
-    bpy.context.object.data.shadow_soft_size = 0.05
+    if "side" in os.environ.get("ANISO_OPTS", "").split(","):
+        # One strong light from the left, the right halves of the objects almost in shadow.
+        ramp.color_ramp.elements[0].color = (0.002, 0.002, 0.0025, 1)
+        ramp.color_ramp.elements[1].color = (0.03, 0.032, 0.04, 1)
+        bpy.ops.object.light_add(type='AREA', location=(-6, -1, 2.5))
+        light = bpy.context.object
+        light.data.energy = 3000
+        light.data.size = 1.5
+        light.rotation_euler = (0.0, -1.35, 0.0)
+    else:
+        bpy.ops.object.light_add(type='AREA', location=(2.5, -2, 4))
+        bpy.context.object.data.energy = 400
+        bpy.context.object.data.size = 0.6
+        bpy.ops.object.light_add(type='POINT', location=(-3, -1.5, 2.5))
+        bpy.context.object.data.energy = 300
+        bpy.context.object.data.shadow_soft_size = 0.05
 
     def principled(name, aniso, rot=0.0, rough=0.35):
         m = bpy.data.materials.new(name)
