@@ -1,0 +1,10 @@
+STAT beauty_rock_walls               4.4s 
+STAT diag_rock_walls                 0.7s object 35392 px, back faces 258 px (0.729%)
+STAT close_rock_walls                1.0s object 75933 px, back faces 587 px (0.773%)
+STAT graze_rock_walls                1.4s object 136588 px, back faces 1848 px (1.353%)
+STAT inside_rock_walls               2.4s holes 0.0000% of directions
+STAT beauty_rock_smooth              5.4s 
+STAT diag_rock_smooth                0.7s object 34500 px, back faces 1145 px (3.319%)
+STAT close_rock_smooth               1.2s object 74546 px, back faces 2558 px (3.431%)
+STAT graze_rock_smooth               1.7s object 135768 px, back faces 6228 px (4.587%)
+STAT inside_rock_smooth              2.2s holes 0.0000% of directions
