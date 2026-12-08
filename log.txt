@@ -1,0 +1,22 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_multi.py:35: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:02.734  render           | Saved: 'C:\t\out\all.png'
+VERSION 5.3.0 b'02f0899d78e3'
+CASE all has heightfield props: True
+RENDER all 1.73 s
+00:04.359  render           | Saved: 'C:\t\out\motion_blur.png'
+CASE motion_blur has heightfield props: True
+RENDER motion_blur 1.58 s
+00:05.343  render           | Saved: 'C:\t\out\persistent_1_only_red.png'
+CASE persistent has heightfield props: True
+RENDER persistent_1_only_red 0.89 s
+00:07.093  render           | Saved: 'C:\t\out\persistent_2_all.png'
+RENDER persistent_2_all 1.76 s
+00:08.843  render           | Saved: 'C:\t\out\persistent_3_added.png'
+RENDER persistent_3_added 1.75 s
+00:09.421  render           | Saved: 'C:\t\out\no_hf.png'
+CASE no_hf has heightfield props: True
+RENDER no_hf 0.52 s
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 09:00:57)
+
+Blender quit
