@@ -1,0 +1,140 @@
+# Blender 5.3.0, Commit date: 2026-11-09 22:11, Hash 02f0899d78e3
+
+# backtrace
+Exception Record:
+
+ExceptionCode         : EXCEPTION_ACCESS_VIOLATION (0xc0000005)
+Exception Address     : 0x00007FF7F60E8710
+Exception Module      : blender.exe
+Exception Flags       : 0x00000000
+Exception Parameters  : 0x2
+	Parameters[0] (action)  : 0x0000000000000000 (read)
+	Parameters[1] (address) : 0x0000000000000000
+
+
+Stack trace:
+blender.exe         :0x00007FF7F60E8710  Symbols not available
+
+
+Loaded Modules :
+0x00007FF7F56E0000 5.3.0.0              blender.exe  
+0x00007FFA86DA0000 10.0.20348.5866      ntdll.dll  
+0x00007FFA85F00000 10.0.20348.5866      KERNEL32.DLL  
+0x00007FFA842D0000 10.0.20348.5866      KERNELBASE.dll  
+0x00007FFA85AC0000 10.0.20348.5756      USER32.dll  
+0x00007FFA84A20000 10.0.20348.5866      win32u.dll  
+0x00007FFA86740000 10.0.20348.5256      GDI32.dll  
+0x00007FFA84650000 10.0.20348.5866      gdi32full.dll  
+0x00007FFA84870000 10.0.20348.5756      msvcp_win.dll  
+0x00007FFA84910000 10.0.20348.5756      ucrtbase.dll  
+0x00007FFA85680000 10.0.20348.5866      ADVAPI32.dll  
+0x00007FFA86770000 7.0.20348.5756       msvcrt.dll  
+0x00007FFA86610000 10.0.20348.5866      sechost.dll  
+0x00007FFA84B10000 10.0.20348.5756      bcrypt.dll  
+0x00007FFA86330000 10.0.20348.5866      RPCRT4.dll  
+0x00007FFA84CA0000 10.0.20348.5866      SHELL32.dll  
+0x00007FFA861F0000 10.0.20348.5866      ole32.dll  
+0x00007FFA85740000 10.0.20348.5756      combase.dll  
+0x00007FFA866D0000 10.0.20348.5756      SHLWAPI.dll  
+0x00007FFA85FC0000 10.0.20348.5866      OLEAUT32.dll  
+0x00007FFA860A0000 10.0.20348.5756      shcore.dll  
+0x00007FFA85640000 10.0.20348.3932      IMM32.dll  
+0x00007FFA692B0000 6.10.20348.5756      COMCTL32.dll  
+0x00007FFA7B0C0000 10.0.20348.2849      VERSION.dll  
+0x00007FFA535D0000 10.0.20348.5622      dbghelp.dll  
+0x00007FFA5DCA0000 2022.3.0.0           tbb12.dll  
+0x00007FFA55590000 2022.3.0.0           tbbmalloc.dll  
+0x00007FFA61F80000                      blender_cpu_check.dll  
+0x00007FFA4FB90000                      ceres.dll  
+0x00007FFA4F6E0000                      shaderc_shared.dll  
+0x00007FFA558E0000 1.39.4.0             MaterialXFormat.dll  
+0x00007FFA54E40000 1.39.4.0             MaterialXCore.dll  
+0x00007FFA55500000 2.5.0.0              OpenImageDenoise.dll  
+0x00007FFA4F360000 13.0.0.0             openvdb.dll  
+0x00007FFA553A0000                      oslquery.dll  
+0x00007FFA4D980000 4.4.1.0              embree4.dll  
+0x00007FFA4C100000                      oslcomp.dll  
+0x00007FFA4BE80000 62.12.100.0          avformat-62.dll  
+0x00007FFA84B40000 10.0.20348.5866      CRYPT32.dll  
+0x00007FFA86450000 10.0.20348.5756      WS2_32.dll  
+0x00007FFA5DC80000 62.3.100.0           avdevice-62.dll  
+0x00007FFA54250000 60.26.100.0          avutil-60.dll  
+0x00007FFA49010000                      oslexec.dll  
+0x00007FFA54CF0000 9.5.100.0            swscale-9.dll  
+0x00007FFA48E40000 1.2.2.0              sndfile.dll  
+0x00007FFA48CA0000 1.23.1.0             OpenAL32.dll  
+0x00007FFA52FA0000                      epoxy-0.dll  
+0x00007FFA48BE0000                      opentimelineio.dll  
+0x00007FFA82680000 10.0.20348.5866      dxgi.dll  
+0x00007FFA48AC0000                      gmp-10.dll  
+0x00007FFA46010000 62.28.100.0          avcodec-62.dll  
+0x00007FFA3C670000                      usd_ms.dll  
+0x00007FFA458B0000 3.13.13150.1013      python313.dll  
+0x00007FFA61A70000                      libgmpxx.dll  
+0x00007FFA453C0000                      OpenColorIO_2_5.dll  
+0x00007FFA55350000                      Iex.dll  
+0x00007FFA551E0000                      Imath.dll  
+0x00007FFA45270000 3.1.16.0             OpenImageIO_Util.dll  
+0x00007FFA451E0000 14.44.35211.0        MSVCP140.dll  
+0x00007FFA541F0000 14.44.35211.0        MSVCP140_2.dll  
+0x00007FFA83EB0000 10.0.20348.2849      CFGMGR32.dll  
+0x00007FFA58E00000 14.44.35211.0        VCRUNTIME140.dll  
+0x00007FFA5CC40000 14.44.35211.0        VCRUNTIME140_1.dll  
+0x00007FFA82990000 10.0.20348.5256      dwmapi.dll  
+0x00007FFA80B40000 10.0.20348.5866      MPR.dll  
+0x00007FFA45100000                      OpenEXR.dll  
+0x00007FFA42BD0000 3.1.16.0             OpenImageIO.dll  
+0x00007FFA79D70000 10.0.20348.2849      Secur32.dll  
+0x00007FFA83A70000 10.0.20348.5866      ncrypt.dll  
+0x00007FFA43670000 11.14.100.0          avfilter-11.dll  
+0x00007FFA55B60000 2022.3.0.0           tbbmalloc_proxy.dll  
+0x00007FFA44DB0000 9.0.0.0              sycl9.dll  
+0x00007FFA5E770000 10.0.20348.2849      WINMM.dll  
+0x00007FFA55580000                      oslnoise.dll  
+0x00007FFA54CD0000 10.0.20348.2849      AVICAP32.dll  
+0x00007FFA54140000 6.3.100.0            swresample-6.dll  
+0x00007FFA42200000                      aom.dll  
+0x00007FFA44740000 1.4.341.0            vulkan-1.dll  
+0x00007FFA44630000 10.0.20348.3451      OPENGL32.dll  
+0x00007FFA435D0000 1.39.4.0             MaterialXRender.dll  
+0x00007FFA53CE0000 1.39.4.0             MaterialXGenGlsl.dll  
+0x00007FFA55570000                      IlmThread.dll  
+0x00007FFA434E0000 1.39.4.0             MaterialXGenShader.dll  
+0x00007FFA42120000                      OpenEXRCore.dll  
+0x00007FFA52F80000 14.44.35211.0        MSVCP140_ATOMIC_WAIT.dll  
+0x00007FFA445C0000                      openjph.0.25.dll  
+0x00007FFA399A0000 2.5.0.0              OpenImageDenoise_core.dll  
+0x00007FFA83C60000 10.0.20348.5866      SSPICLI.DLL  
+0x00007FFA54CC0000 9.9.0.0              ur_win_proxy_loader.dll  
+0x00007FFA44D80000 10.0.20348.2849      MSVFW32.dll  
+0x00007FFA434B0000 10.0.20348.2849      GLU32.dll  
+0x00007FFA41E60000 0.12.0.0             ur_loader.dll  
+0x00007FFA83A30000 10.0.20348.1         NTASN1.dll  
+0x00007FFA7B990000 10.0.20348.5866      windows.storage.dll  
+0x00007FFA82CA0000 10.0.20348.3692      kernel.appcore.dll  
+0x00007FFA84200000 10.0.20348.5499      profapi.dll  
+0x00007FFA83960000 10.0.20348.5756      CRYPTBASE.DLL  
+0x00007FFA84770000 10.0.20348.5756      bcryptPrimitives.dll  
+0x00007FFA86CA0000 2001.12.10941.16384  clbcatq.dll  
+0x000001F142060000 3.13.13150.1013      python3.DLL  
+0x00007FFA52F60000 3.13.13150.1013      _hashlib.pyd  
+0x00007FFA41820000 3.5.6.0              libcrypto-3.dll  
+0x00007FFA44D60000 3.13.13150.1013      _bz2.pyd  
+0x00007FFA43480000 3.13.13150.1013      _lzma.pyd  
+0x00007FFA43460000 3.13.13150.1013      _socket.pyd  
+0x00007FFA83450000 10.0.20348.5256      IPHLPAPI.DLL  
+0x00007FFA54180000 3.13.13150.1013      select.pyd  
+0x00007FFA43430000 3.13.13150.1013      _ssl.pyd  
+0x00007FFA41690000 3.5.6.0              libssl-3.dll  
+0x00007FFA54130000 3.13.13150.1013      _wmi.pyd  
+0x00007FFA801E0000 7.0.20348.5866       PROPSYS.dll  
+0x00007FFA824C0000 10.0.20348.5622      uxtheme.dll  
+0x00007FFA77070000 10.0.20348.2849      amsi.dll  
+0x00007FFA837F0000 10.0.20348.5499      USERENV.dll  
+0x00007FFA76FC0000 4.18.26100.4         MpOav.dll  
+0x00007FFA76CF0000 10.0.20348.5866      windows.staterepositorycore.dll  
+0x00007FFA82250000 10.0.20348.5866      directxdatabasehelper.dll  
+0x00007FFA85C80000 10.0.20348.5866      MSCTF.dll  
+0x00007FFA7CF70000 10.0.20348.5866      AppXDeploymentClient.dll  
+
+# Python backtrace
