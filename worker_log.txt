@@ -1,0 +1,12 @@
+00:00.032  color_management | Using config from OCIO: "C:\t\x\blender-5.3-pdisp-windows-x64-20261208-20\5.3\datafiles\colormanagement\config.ocio"
+RESULT shaders compiled in 0.22 s
+RESULT off        ref   0.00s gpu   0.00s  rel diff max 0.00e+00 p99.9 0.00e+00  energy in 202598 ref 202598 gpu 202598
+RESULT bloom5     ref   0.17s gpu   0.25s  rel diff max 2.33e-07 p99.9 1.05e-07  energy in 202598 ref 202388 gpu 202388
+RESULT bloom25    ref   0.17s gpu   0.02s  rel diff max 3.13e-07 p99.9 1.93e-07  energy in 202598 ref 201546 gpu 201546
+RESULT glare      ref   7.08s gpu   0.40s  rel diff max 5.22e-07 p99.9 2.16e-07  energy in 202598 ref 202238 gpu 202238
+RESULT glare_spec ref   9.14s gpu   0.30s  rel diff max 3.73e-07 p99.9 1.88e-07  energy in 202598 ref 202145 gpu 202145
+RESULT cutoff     ref   4.69s gpu   0.16s  rel diff max 5.13e-07 p99.9 1.99e-07  energy in 202598 ref 201925 gpu 201925
+RESULT worst p99.9 relative difference GPU vs reference: 2.16e-07
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 18:46:04)
+
+Blender quit
