@@ -1,0 +1,27 @@
+From https://github.com/panthalonik/Blender-5.3
+ * branch            user-scenes -> FETCH_HEAD
+ * [new branch]      user-scenes -> origin/user-scenes
+=== hf_weather
+hf_weather      7.7 s   (heightfield materials 2, weathering groups 1, adaptive on, samples 8, 10%) NONE 
+=== hf
+hf              7.4 s   (heightfield materials 2, weathering groups 1, adaptive on, samples 8, 10%) NONE 
+=== weather
+weather         4.3 s   (heightfield materials 2, weathering groups 1, adaptive on, samples 8, 10%) NONE 
+=== plain
+plain           4.0 s   (heightfield materials 2, weathering groups 1, adaptive on, samples 8, 10%) NONE 
+=== hf_fixed
+hf_fixed        7.4 s   (heightfield materials 2, weathering groups 1, adaptive off, samples 8, 10%) NONE 
+=== plain_fixed
+plain_fixed     4.1 s   (heightfield materials 2, weathering groups 1, adaptive off, samples 8, 10%) NONE 
+
+Scene: C:\t\out\with.blend
+hf_weather      7.7 s   (heightfield materials 2, weathering groups 1, adaptive on, samples 8, 10%) NONE 
+hf              7.4 s   (heightfield materials 2, weathering groups 1, adaptive on, samples 8, 10%) NONE 
+weather         4.3 s   (heightfield materials 2, weathering groups 1, adaptive on, samples 8, 10%) NONE 
+plain           4.0 s   (heightfield materials 2, weathering groups 1, adaptive on, samples 8, 10%) NONE 
+hf_fixed        7.4 s   (heightfield materials 2, weathering groups 1, adaptive off, samples 8, 10%) NONE 
+plain_fixed     4.1 s   (heightfield materials 2, weathering groups 1, adaptive off, samples 8, 10%) NONE 
+
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 09:00:57)
+
+Blender quit

@@ -1,0 +1,7 @@
+Scene: C:\t\out\with.blend
+hf_weather      7.7 s   (heightfield materials 2, weathering groups 1, adaptive on, samples 8, 10%) NONE 
+hf              7.4 s   (heightfield materials 2, weathering groups 1, adaptive on, samples 8, 10%) NONE 
+weather         4.3 s   (heightfield materials 2, weathering groups 1, adaptive on, samples 8, 10%) NONE 
+plain           4.0 s   (heightfield materials 2, weathering groups 1, adaptive on, samples 8, 10%) NONE 
+hf_fixed        7.4 s   (heightfield materials 2, weathering groups 1, adaptive off, samples 8, 10%) NONE 
+plain_fixed     4.1 s   (heightfield materials 2, weathering groups 1, adaptive off, samples 8, 10%) NONE 
