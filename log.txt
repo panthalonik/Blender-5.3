@@ -1,0 +1,26 @@
+From https://github.com/panthalonik/Blender-5.3
+ * branch            user-scenes -> FETCH_HEAD
+ * [new branch]      user-scenes -> origin/user-scenes
+Scene: C:\t\out\with.blend
+=== default (texels 32, height factor 1.0)
+default first 9.1 second 1.1 device CUDA 
+=== t16 (texels 16, height factor 1.0)
+t16 first 9.4 second 1.4 device CUDA 
+=== t16_f05 (texels 16, height factor 0.5)
+t16_f05 first 9.0 second 1.1 device CUDA 
+=== t8_f025 (texels 8, height factor 0.25)
+t8_f025 first 9.1 second 1.1 device CUDA 
+=== t64 (texels 64, height factor 1.0)
+t64 first 8.9 second 1.1 device CUDA 
+
+Scene: C:\t\out\with.blend
+Render time in seconds: first = with building the scene, second = render only.
+default first 9.1 second 1.1 device CUDA 
+t16 first 9.4 second 1.4 device CUDA 
+t16_f05 first 9.0 second 1.1 device CUDA 
+t8_f025 first 9.1 second 1.1 device CUDA 
+t64 first 8.9 second 1.1 device CUDA 
+
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 09:00:57)
+
+Blender quit

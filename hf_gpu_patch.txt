@@ -1,0 +1,7 @@
+Scene: C:\t\out\with.blend
+Render time in seconds: first = with building the scene, second = render only.
+default first 9.1 second 1.1 device CUDA 
+t16 first 9.4 second 1.4 device CUDA 
+t16_f05 first 9.0 second 1.1 device CUDA 
+t8_f025 first 9.1 second 1.1 device CUDA 
+t64 first 8.9 second 1.1 device CUDA 
