@@ -39,6 +39,12 @@ def worker(label, percentage):
     for d in prefs.devices:
         d.use = d.type == prefs.compute_device_type
     sc.cycles.device = 'GPU'
+    if os.environ.get("HF_TEST_CPU"):
+        # Test runner without GPU: CPU rendering, no compositing.
+        sc.cycles.device = 'CPU'
+        sc.render.use_compositing = False
+        sc.render.use_sequencer = False
+        sc.cycles.samples = 8
     if percentage:
         sc.render.resolution_percentage = int(percentage)
     sc.render.use_persistent_data = True
@@ -77,6 +83,7 @@ else:
                 f.write(r.stdout)
                 k += 1
         blend = path
+        os.environ["HF_TEST_CPU"] = "1"
     lines = []
     for label, texels, factor in SETTINGS:
         env = dict(os.environ)
