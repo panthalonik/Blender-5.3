@@ -11,7 +11,7 @@ index 60d974af..3b5ec589 100644
  
      from bpy.props import (
 diff --git a/scripts/startup/bl_ui/properties_data_camera.py b/scripts/startup/bl_ui/properties_data_camera.py
-index 31a95026..c77ede03 100644
+index 31a95026..73f6200f 100644
 --- a/scripts/startup/bl_ui/properties_data_camera.py
 +++ b/scripts/startup/bl_ui/properties_data_camera.py
 @@ -4,6 +4,7 @@
@@ -22,10 +22,15 @@ index 31a95026..c77ede03 100644
  from bpy.app.translations import contexts as i18n_contexts
  from rna_prop_ui import PropertyPanel
  from bl_ui.utils import PresetPanel
-@@ -572,6 +573,135 @@ class DATA_PT_camera_safe_areas_center_cut(CameraButtonsPanel, Panel):
+@@ -572,6 +573,151 @@ class DATA_PT_camera_safe_areas_center_cut(CameraButtonsPanel, Panel):
          col.prop(safe_data, "action_center", slider=True)
  
  
++# Only a redraw, no depsgraph update: render engines (Cycles viewport) keep rendering, the effect is
++# applied when drawing. The C++ side reads the original camera unless its data is animated.
++_POSTFX_OPTIONS = {'ANIMATABLE', 'NO_DEG_UPDATE'}
++
++
 +def _postfx_redraw(_self, context):
 +    # The effect is applied when drawing, a redraw is enough (no re-render).
 +    wm = getattr(context, "window_manager", None) or bpy.context.window_manager
@@ -44,6 +49,7 @@ index 31a95026..c77ede03 100644
 +        "Applied before the view transform, in Material Preview, Rendered shading and final renders",
 +        default=False,
 +        update=_postfx_redraw,
++        options=_POSTFX_OPTIONS,
 +    )
 +    cutoff: FloatProperty(
 +        name="Cutoff",
@@ -51,6 +57,7 @@ index 31a95026..c77ede03 100644
 +        "0 lets all light contribute a little, like a real lens",
 +        default=0.0, min=0.0, soft_max=10.0, precision=3,
 +        update=_postfx_redraw,
++        options=_POSTFX_OPTIONS,
 +    )
 +    bloom_power: FloatProperty(
 +        name="Bloom Power",
@@ -58,24 +65,28 @@ index 31a95026..c77ede03 100644
 +        "Small values (1-10%) give a subtle, natural halo",
 +        default=5.0, min=0.0, max=100.0, subtype='PERCENTAGE', precision=1,
 +        update=_postfx_redraw,
++        options=_POSTFX_OPTIONS,
 +    )
 +    glare_power: FloatProperty(
 +        name="Glare Power",
 +        description="Share of the light above the cutoff that is spread into star-shaped spikes",
 +        default=0.0, min=0.0, max=100.0, subtype='PERCENTAGE', precision=1,
 +        update=_postfx_redraw,
++        options=_POSTFX_OPTIONS,
 +    )
 +    glare_rays: IntProperty(
 +        name="Glare Rays",
 +        description="Number of lines through a light, each line gives two spikes",
 +        default=3, min=1, max=8,
 +        update=_postfx_redraw,
++        options=_POSTFX_OPTIONS,
 +    )
 +    glare_angle: FloatProperty(
 +        name="Glare Angle",
 +        description="Rotation of the spikes, 0 gives a vertical main spike, 90 a horizontal one",
 +        default=0.2617994, min=-1.5707964, max=1.5707964, subtype='ANGLE',
 +        update=_postfx_redraw,
++        options=_POSTFX_OPTIONS,
 +    )
 +    glare_blur: FloatProperty(
 +        name="Glare Blur",
@@ -83,24 +94,28 @@ index 31a95026..c77ede03 100644
 +        "Small values give crisp, thin spikes",
 +        default=0.001, min=0.0, max=0.05, step=0.01, precision=4,
 +        update=_postfx_redraw,
++        options=_POSTFX_OPTIONS,
 +    )
 +    spectral_intensity: FloatProperty(
 +        name="Spectral Intensity",
 +        description="Color separation along the spikes, like light split into its spectrum",
 +        default=0.0, min=0.0, max=1.0, subtype='FACTOR',
 +        update=_postfx_redraw,
++        options=_POSTFX_OPTIONS,
 +    )
 +    spectral_shift: FloatProperty(
 +        name="Spectral Shift",
 +        description="Which colors reach furthest along the spikes",
 +        default=2.0, min=0.0, max=6.0,
 +        update=_postfx_redraw,
++        options=_POSTFX_OPTIONS,
 +    )
 +    spread_start: FloatProperty(
 +        name="Spread Start",
 +        description="Smallest radius of the bloom, as a fraction of the larger image side",
 +        default=0.0005, min=0.0, max=0.1, step=0.01, precision=4,
 +        update=_postfx_redraw,
++        options=_POSTFX_OPTIONS,
 +    )
 +    spread_end: FloatProperty(
 +        name="Spread End",
@@ -108,6 +123,7 @@ index 31a95026..c77ede03 100644
 +        "as a fraction of the larger image side",
 +        default=0.25, min=0.001, max=1.0, precision=3,
 +        update=_postfx_redraw,
++        options=_POSTFX_OPTIONS,
 +    )
 +
 +
@@ -158,7 +174,7 @@ index 31a95026..c77ede03 100644
  class DATA_PT_camera_animation(CameraButtonsPanel, PropertiesAnimationMixin, PropertyPanel, Panel):
      COMPAT_ENGINES = {
          'BLENDER_RENDER',
-@@ -592,6 +722,7 @@ class DATA_PT_custom_props_camera(CameraButtonsPanel, PropertyPanel, Panel):
+@@ -592,6 +738,7 @@ class DATA_PT_custom_props_camera(CameraButtonsPanel, PropertyPanel, Panel):
  
  
  classes = (
@@ -166,7 +182,7 @@ index 31a95026..c77ede03 100644
      CAMERA_PT_presets,
      CAMERA_PT_safe_areas_presets,
      DATA_PT_context_camera,
-@@ -605,6 +736,7 @@ classes = (
+@@ -605,6 +752,7 @@ classes = (
      DATA_PT_camera_background_image,
      DATA_PT_camera_display,
      DATA_PT_camera_display_composition_guides,
@@ -174,13 +190,13 @@ index 31a95026..c77ede03 100644
      DATA_PT_camera_animation,
      DATA_PT_custom_props_camera,
  )
-@@ -613,3 +745,4 @@ if __name__ == "__main__":  # only for live edit.
+@@ -613,3 +761,4 @@ if __name__ == "__main__":  # only for live edit.
      from bpy.utils import register_class
      for cls in classes:
          register_class(cls)
 +    register_props()
 diff --git a/source/blender/draw/intern/draw_context.cc b/source/blender/draw/intern/draw_context.cc
-index 5928f870..ab1f31b7 100644
+index 5928f870..039297c1 100644
 --- a/source/blender/draw/intern/draw_context.cc
 +++ b/source/blender/draw/intern/draw_context.cc
 @@ -107,6 +107,9 @@
@@ -193,7 +209,7 @@ index 5928f870..ab1f31b7 100644
  
  #include "DEG_depsgraph.hh"
  #include "DEG_depsgraph_query.hh"
-@@ -1367,6 +1370,57 @@ static void drw_render_border_mask(const DRWContext &ctx)
+@@ -1367,6 +1370,55 @@ static void drw_render_border_mask(const DRWContext &ctx)
    GPU_debug_group_end();
  }
  
@@ -220,9 +236,7 @@ index 5928f870..ab1f31b7 100644
 +  if (camera == nullptr) {
 +    return;
 +  }
-+  /* `v3d->camera` is an original object, the scene of the draw context is evaluated. */
-+  Object *camera_eval = DEG_get_evaluated(ctx.depsgraph, DEG_get_original(camera));
-+  const PostFXParams params = RE_postfx_params_from_camera(camera_eval ? camera_eval : camera);
++  const PostFXParams params = RE_postfx_params_for_camera(ctx.depsgraph, camera);
 +  if (!postfx::is_active(params)) {
 +    return;
 +  }
@@ -251,7 +265,7 @@ index 5928f870..ab1f31b7 100644
  void DRWContext::engines_draw_scene()
  {
    double start_time = BLI_time_now_seconds();
-@@ -1374,6 +1428,7 @@ void DRWContext::engines_draw_scene()
+@@ -1374,6 +1426,7 @@ void DRWContext::engines_draw_scene()
    draw::command::StateSet::set();
  
    bool render_border_masked = false;
@@ -259,7 +273,7 @@ index 5928f870..ab1f31b7 100644
  
    view_data_active->foreach_enabled_engine([&](DrawEngine &instance) {
  #ifdef __APPLE__
-@@ -1383,6 +1438,11 @@ void DRWContext::engines_draw_scene()
+@@ -1383,6 +1436,11 @@ void DRWContext::engines_draw_scene()
      }
  #endif
  
@@ -271,7 +285,7 @@ index 5928f870..ab1f31b7 100644
      if (&instance == view_data_active->overlay.instance && this->mode == DRWContext::VIEWPORT) {
        /* Mask the render result before the overlay engine. */
        drw_render_border_mask(*this);
-@@ -1394,6 +1454,10 @@ void DRWContext::engines_draw_scene()
+@@ -1394,6 +1452,10 @@ void DRWContext::engines_draw_scene()
      GPU_debug_group_end();
    });
  
@@ -477,10 +491,10 @@ index 4a80ec12..69a366e9 100644
  
 diff --git a/source/blender/gpu/intern/gpu_postfx.cc b/source/blender/gpu/intern/gpu_postfx.cc
 new file mode 100644
-index 00000000..de278f0e
+index 00000000..12f7c439
 --- /dev/null
 +++ b/source/blender/gpu/intern/gpu_postfx.cc
-@@ -0,0 +1,525 @@
+@@ -0,0 +1,532 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later */
@@ -533,6 +547,8 @@ index 00000000..de278f0e
 +  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
 +}
 +
++#define PFX_MAX 65504.0
++
 +#define PFX_TEXEL \
 +  ivec2 texel = ivec2(gl_GlobalInvocationID.xy); \
 +  if (texel.x >= imageSize(out_img).x || texel.y >= imageSize(out_img).y) { \
@@ -547,9 +563,14 @@ index 00000000..de278f0e
 +{
 +  PFX_TEXEL
 +  vec4 c = texelFetch(in_tx, texel, 0);
-+  float lum = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
++  /* NaN -> 0, negative -> 0, Inf (half float overflow, fireflies) -> PFX_MAX: one bad pixel must
++   * not spread over the whole image through the blur pyramid. */
++  vec3 rgb = vec3((c.r > 0.0) ? min(c.r, PFX_MAX) : 0.0,
++                  (c.g > 0.0) ? min(c.g, PFX_MAX) : 0.0,
++                  (c.b > 0.0) ? min(c.b, PFX_MAX) : 0.0);
++  float lum = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
 +  float scale = max(lum - cutoff, 0.0) / max(lum, 1e-6);
-+  imageStore(out_img, texel, vec4(c.rgb * scale, 0.0));
++  imageStore(out_img, texel, vec4(rgb * scale, 0.0));
 +}
 +
 +)GLSL";
@@ -1006,6 +1027,25 @@ index 00000000..de278f0e
 +}
 +
 +}  // namespace blender
+diff --git a/source/blender/makesrna/intern/rna_rna.cc b/source/blender/makesrna/intern/rna_rna.cc
+index 82e5e3dc..b4f2d7c7 100644
+--- a/source/blender/makesrna/intern/rna_rna.cc
++++ b/source/blender/makesrna/intern/rna_rna.cc
+@@ -226,6 +226,14 @@ const EnumPropertyItem rna_enum_property_flag_items[] = {
+      0,
+      "Variable expression support",
+      PROP_PATH_SUPPORTS_TEMPLATES_DESCR},
++    /* Custom build: for settings only read when drawing (camera bloom / glare), so editing them
++     * does not make render engines re-sync and restart. */
++    {int(PROP_NO_DEG_UPDATE),
++     "NO_DEG_UPDATE",
++     0,
++     "No Depsgraph Update",
++     "Editing the property only redraws, it does not tag the data-block for a depsgraph update "
++     "(evaluated copies keep the previous value until the next update)"},
+     {0, nullptr, 0, nullptr, nullptr},
+ };
+ 
 diff --git a/source/blender/render/CMakeLists.txt b/source/blender/render/CMakeLists.txt
 index b3ac0b5b..8784b647 100644
 --- a/source/blender/render/CMakeLists.txt
@@ -1028,10 +1068,10 @@ index b3ac0b5b..8784b647 100644
  
 diff --git a/source/blender/render/RE_postfx.hh b/source/blender/render/RE_postfx.hh
 new file mode 100644
-index 00000000..468d4f23
+index 00000000..2a981907
 --- /dev/null
 +++ b/source/blender/render/RE_postfx.hh
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,47 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later */
@@ -1049,6 +1089,7 @@ index 00000000..468d4f23
 +
 +namespace blender {
 +
++struct Depsgraph;
 +struct Object;
 +struct Render;
 +
@@ -1057,6 +1098,12 @@ index 00000000..468d4f23
 + * bundled UI scripts, kept in the system ID properties). Disabled for non-camera objects.
 + */
 +PostFXParams RE_postfx_params_from_camera(const Object *camera);
++
++/**
++ * Parameters for drawing / rendering with `camera` (original or evaluated object): read from the
++ * original camera, or from the evaluated copy in `depsgraph` when the camera data is animated.
++ */
++PostFXParams RE_postfx_params_for_camera(const Depsgraph *depsgraph, Object *camera);
 +
 +/** CPU path: apply in place on an RGBA float buffer (scene linear, row major). */
 +void RE_postfx_apply_cpu(float *rgba, int width, int height, float film, const PostFXParams &p);
@@ -1098,10 +1145,10 @@ index 293f1cd3..fa57c9f7 100644
  /* Render scene into render result, within a compositor node tree.
 diff --git a/source/blender/render/intern/postfx.cc b/source/blender/render/intern/postfx.cc
 new file mode 100644
-index 00000000..3c2466e4
+index 00000000..6c05d564
 --- /dev/null
 +++ b/source/blender/render/intern/postfx.cc
-@@ -0,0 +1,457 @@
+@@ -0,0 +1,479 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later */
@@ -1129,6 +1176,7 @@ index 00000000..3c2466e4
 +#include "DNA_object_types.h"
 +#include "DNA_scene_enums.h"
 +
++#include "BKE_anim_data.hh"
 +#include "BKE_idprop.hh"
 +
 +#include "DEG_depsgraph_query.hh"
@@ -1204,6 +1252,27 @@ index 00000000..3c2466e4
 +  return p;
 +}
 +
++PostFXParams RE_postfx_params_for_camera(const Depsgraph *depsgraph, Object *camera)
++{
++  if (camera == nullptr) {
++    return {};
++  }
++  /* The settings do not tag the depsgraph when edited (so render engines keep rendering), the
++   * original holds the current values. Only animated settings need the evaluated copy. */
++  Object *orig = DEG_get_original(camera);
++  if (orig == nullptr) {
++    orig = camera;
++  }
++  if (depsgraph != nullptr && orig->data != nullptr &&
++      BKE_animdata_from_id(static_cast<const ID *>(orig->data)) != nullptr)
++  {
++    if (const Object *eval = DEG_get_evaluated(depsgraph, orig)) {
++      return RE_postfx_params_from_camera(eval);
++    }
++  }
++  return RE_postfx_params_from_camera(orig);
++}
++
 +/** \} */
 +
 +/* -------------------------------------------------------------------- */
@@ -1273,9 +1342,12 @@ index 00000000..3c2466e4
 +  Img s(img.w, img.h);
 +  for_each_pixel(s, [&](int x, int y) {
 +    const float4 c = img.at(x, y);
-+    const float lum = c.x * 0.2126f + c.y * 0.7152f + c.z * 0.0722f;
++    /* NaN -> 0, negative -> 0, Inf -> PFX_MAX, as in the shader. */
++    auto clean = [](const float v) { return (v > 0.0f) ? std::min(v, 65504.0f) : 0.0f; };
++    const float r = clean(c.x), g = clean(c.y), b = clean(c.z);
++    const float lum = r * 0.2126f + g * 0.7152f + b * 0.0722f;
 +    const float scale = std::max(lum - cutoff, 0.0f) / std::max(lum, 1e-6f);
-+    return float4(c.x * scale, c.y * scale, c.z * scale, 0.0f);
++    return float4(r * scale, g * scale, b * scale, 0.0f);
 +  });
 +  return s;
 +}
@@ -1523,10 +1595,7 @@ index 00000000..3c2466e4
 +  if (re == nullptr || re->result == nullptr || camera == nullptr) {
 +    return;
 +  }
-+  const Object *camera_eval = re->pipeline_depsgraph ?
-+                                  DEG_get_evaluated(re->pipeline_depsgraph, camera) :
-+                                  camera;
-+  const PostFXParams p = RE_postfx_params_from_camera(camera_eval ? camera_eval : camera);
++  const PostFXParams p = RE_postfx_params_for_camera(re->pipeline_depsgraph, camera);
 +  if (!postfx::is_active(p)) {
 +    return;
 +  }

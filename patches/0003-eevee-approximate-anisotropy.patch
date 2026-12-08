@@ -1,8 +1,8 @@
 diff --git a/source/blender/gpu/shaders/material/gpu_shader_material_glossy.bsl.hh b/source/blender/gpu/shaders/material/gpu_shader_material_glossy.bsl.hh
-index a0792800..77d9b0f7 100644
+index a0792800..246c78ff 100644
 --- a/source/blender/gpu/shaders/material/gpu_shader_material_glossy.bsl.hh
 +++ b/source/blender/gpu/shaders/material/gpu_shader_material_glossy.bsl.hh
-@@ -5,15 +5,55 @@
+@@ -5,15 +5,76 @@
  #pragma once
  
  #include "gpu_shader_material_interface.bsl.hh"
@@ -19,6 +19,29 @@ index a0792800..77d9b0f7 100644
 + * hair. Highlights are elongated along the tangent for positive anisotropy, like in Cycles where
 + * the roughness along the tangent is the larger one. Rough surfaces stretch more than smooth
 + * ones (the elongation of the GGX lobe grows with roughness). */
++/* Bend less when the bent normal would face away from the viewer or reflect below the surface
++ * (grazing angles, silhouettes): the reflection would then hit the object itself, which shows as
++ * dark, faceted patches in ray traced reflections. */
++float3 glossy_anisotropic_guard(const float3 N, const float3 G, const float3 V, const float stretch)
++{
++  const float NV = dot(N, V);
++  float s = stretch;
++  for (int i = 0; i < 5; i++) {
++    const float3 b = N + (G - N) * s;
++    const float b_len = length(b);
++    if (b_len > 1e-6f) {
++      const float3 bn = b / b_len;
++      const float bv = dot(bn, V);
++      const float rn = 2.0f * bv * dot(bn, N) - NV;
++      if (bv > 0.05f && rn > 0.1f * max(NV, 0.0f)) {
++        return bn;
++      }
++    }
++    s *= 0.5f;
++  }
++  return N;
++}
++
 +float3 glossy_anisotropic_normal(
 +    float3 N, float3 T, const float3 V, const float anisotropy, const float rotation, const float roughness)
 +{
@@ -43,9 +66,7 @@ index a0792800..77d9b0f7 100644
 +    return N;
 +  }
 +  const float stretch = saturate(abs(anisotropy)) * saturate(5.0f * roughness);
-+  const float3 bent = N + (grain_normal / g_len - N) * stretch;
-+  const float b_len = length(bent);
-+  return (b_len > 1e-6f) ? bent / b_len : N;
++  return glossy_anisotropic_guard(N, grain_normal / g_len, V, stretch);
 +}
 +
  [[node]]
@@ -61,7 +82,7 @@ index a0792800..77d9b0f7 100644
                        float weight,
                        const float do_multiscatter,
                        [[resource_table]] KernelGlobals &kg,
-@@ -23,7 +63,7 @@ void node_bsdf_glossy(float4 color,
+@@ -23,7 +84,7 @@ void node_bsdf_glossy(float4 color,
    color = max(color, float4(0.0f));
    roughness = saturate(roughness);
    N = safe_normalize(N);
@@ -70,7 +91,7 @@ index a0792800..77d9b0f7 100644
  
    float3 V = coordinate_impl(kg, sd, sd.P, sd.N).incoming;
    float NV = dot(N, V);
-@@ -32,7 +72,7 @@ void node_bsdf_glossy(float4 color,
+@@ -32,7 +93,7 @@ void node_bsdf_glossy(float4 color,
  
    ClosureReflection reflection_data;
    reflection_data.color = weight * brdf;
@@ -80,10 +101,10 @@ index a0792800..77d9b0f7 100644
  
    result = closure_eval(kg, sd, reflection_data);
 diff --git a/source/blender/gpu/shaders/material/gpu_shader_material_principled.bsl.hh b/source/blender/gpu/shaders/material/gpu_shader_material_principled.bsl.hh
-index 373e7e0b..5a9a33aa 100644
+index 373e7e0b..393e9cf8 100644
 --- a/source/blender/gpu/shaders/material/gpu_shader_material_principled.bsl.hh
 +++ b/source/blender/gpu/shaders/material/gpu_shader_material_principled.bsl.hh
-@@ -5,9 +5,48 @@
+@@ -5,9 +5,69 @@
  #pragma once
  
  #include "gpu_shader_material_interface.bsl.hh"
@@ -101,6 +122,29 @@ index 373e7e0b..5a9a33aa 100644
 + * hair. Highlights are elongated along the tangent for positive anisotropy, like in Cycles where
 + * the roughness along the tangent is the larger one. Rough surfaces stretch more than smooth
 + * ones (the elongation of the GGX lobe grows with roughness). */
++/* Bend less when the bent normal would face away from the viewer or reflect below the surface
++ * (grazing angles, silhouettes): the reflection would then hit the object itself, which shows as
++ * dark, faceted patches in ray traced reflections. */
++float3 principled_anisotropic_guard(const float3 N, const float3 G, const float3 V, const float stretch)
++{
++  const float NV = dot(N, V);
++  float s = stretch;
++  for (int i = 0; i < 5; i++) {
++    const float3 b = N + (G - N) * s;
++    const float b_len = length(b);
++    if (b_len > 1e-6f) {
++      const float3 bn = b / b_len;
++      const float bv = dot(bn, V);
++      const float rn = 2.0f * bv * dot(bn, N) - NV;
++      if (bv > 0.05f && rn > 0.1f * max(NV, 0.0f)) {
++        return bn;
++      }
++    }
++    s *= 0.5f;
++  }
++  return N;
++}
++
 +float3 principled_anisotropic_normal(
 +    float3 N, float3 T, const float3 V, const float anisotropic, const float rotation, const float roughness)
 +{
@@ -124,15 +168,13 @@ index 373e7e0b..5a9a33aa 100644
 +    return N;
 +  }
 +  const float stretch = saturate(anisotropic) * saturate(5.0f * roughness);
-+  const float3 bent = N + (grain_normal / g_len - N) * stretch;
-+  const float b_len = length(bent);
-+  return (b_len > 1e-6f) ? bent / b_len : N;
++  return principled_anisotropic_guard(N, grain_normal / g_len, V, stretch);
 +}
 +
  float3 principled_eval_translucent(KernelGlobals &kg,
                                     ShadingData &sd,
                                     float3 weight,
-@@ -87,9 +126,9 @@ void node_bsdf_principled(float4 base_color,
+@@ -87,9 +147,9 @@ void node_bsdf_principled(float4 base_color,
                            const float subsurface_anisotropy,
                            const float specular_ior_level,
                            const float4 specular_tint,
@@ -145,7 +187,7 @@ index 373e7e0b..5a9a33aa 100644
                            const float transmission_weight,
                            const float /*transmission_dispersion_scale*/,
                            const float /*transmission_dispersion_abbe_number*/,
-@@ -131,8 +170,6 @@ void node_bsdf_principled(float4 base_color,
+@@ -131,8 +191,6 @@ void node_bsdf_principled(float4 base_color,
    specular.roughness = saturate(roughness);
    specular.ior = max(ior, 1e-5f);
    specular.weight = max(specular_ior_level * 2.0f, 0.0f);
@@ -154,7 +196,7 @@ index 373e7e0b..5a9a33aa 100644
  
    Transmission transmission;
    transmission.tint = clamped_base_color;
-@@ -171,7 +208,11 @@ void node_bsdf_principled(float4 base_color,
+@@ -171,7 +229,11 @@ void node_bsdf_principled(float4 base_color,
        kg, weight, clamped_base_color, specular, metallic, NV, multiggx, reflection_data);
    weight = principled_eval_translucent(
        kg, sd, weight, specular, transmission, N, NV, thin_wall, multiggx, reflection_data);
