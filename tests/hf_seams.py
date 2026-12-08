@@ -30,19 +30,45 @@ H.out = out
 stats = []
 
 
+def smooth_height_image(n=1024):
+    """Tileable height texture with large smooth forms (like a rock scan), on which steps at seams
+    are easy to see, unlike the fine noise of hf_holes.py."""
+    path = os.path.join(out, "smooth_height.exr")
+    if not os.path.exists(path):
+        rng = np.random.default_rng(11)
+        fy = np.fft.fftfreq(n)[:, None]
+        fx = np.fft.fftfreq(n)[None, :]
+        f = np.sqrt(fx * fx + fy * fy)
+        f[0, 0] = 1.0
+        spec = (rng.normal(size=(n, n)) + 1j * rng.normal(size=(n, n))) / f ** 2.2
+        spec[0, 0] = 0
+        h = np.real(np.fft.ifft2(spec))
+        h = (h - h.min()) / (h.max() - h.min())
+        img = bpy.data.images.new("smooth_height", n, n, float_buffer=True, is_data=True)
+        px = np.repeat(h.astype(np.float32)[..., None], 4, axis=2)
+        px[..., 3] = 1
+        img.pixels.foreach_set(px.ravel())
+        img.filepath_raw = path
+        img.file_format = 'OPEN_EXR'
+        img.save()
+        bpy.data.images.remove(img)
+    img = bpy.data.images.load(path, check_existing=True)
+    img.colorspace_settings.name = 'Non-Color'
+    return img
+
+
 def build(obj, soften, kind):
     diag = kind in ("graze", "inside")
     sc = H.scene(diag)
     if kind == "low":
-        # Low sun from the side: shadows of steps are long.
+        # Sun from the side at 60 degrees: steps at seams cast visible shadows.
         for ob in list(bpy.data.objects):
             if ob.type == 'LIGHT':
                 bpy.data.objects.remove(ob)
-        bpy.ops.object.light_add(type='SUN', rotation=(math.radians(78), 0, math.radians(-60)))
+        bpy.ops.object.light_add(type='SUN', rotation=(math.radians(60), 0, math.radians(-50)))
         bpy.context.object.data.energy = 4
-        sc.world.color = (0.05, 0.06, 0.08)
         sc.cycles.samples = 32
-    img = H.height_image()
+    img = smooth_height_image()
     scale = 0.32 if obj == "rock" else 0.93
     mat = H.material("M", img, scale, 'WALLS', diag)
     mat.cycles.heightfield_seam_soften = soften
@@ -89,7 +115,7 @@ for obj in objects:
             else:
                 lum = 0.2126 * px[..., 0] + 0.7152 * px[..., 1] + 0.0722 * px[..., 2]
                 cover = a > 0.5
-                msg = "dark pixels (<0.02) %.2f%%" % (100.0 * ((lum < 0.02) & cover).sum() / max(cover.sum(), 1))
+                msg = "dark pixels (<0.05) %.2f%%" % (100.0 * ((lum < 0.05) & cover).sum() / max(cover.sum(), 1))
             line = "STAT %-22s %6.1fs %s" % (name, dt, msg)
             print(line, flush=True)
             stats.append(line)

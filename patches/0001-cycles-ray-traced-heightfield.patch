@@ -3552,7 +3552,7 @@ index 0979d028..f847f160 100644
    device_vector<float> lookup_table;
  
 diff --git a/intern/cycles/scene/geometry.cpp b/intern/cycles/scene/geometry.cpp
-index 5f5a06ad..688af30c 100644
+index 5f5a06ad..e9a27304 100644
 --- a/intern/cycles/scene/geometry.cpp
 +++ b/intern/cycles/scene/geometry.cpp
 @@ -27,9 +27,17 @@
@@ -3603,7 +3603,7 @@ index 5f5a06ad..688af30c 100644
  bool Geometry::has_motion_blur() const
  {
    if (!use_motion_blur) {
-@@ -447,6 +478,1055 @@ void GeometryManager::geom_calc_offset(Scene *scene, BVHLayout bvh_layout)
+@@ -447,6 +478,1127 @@ void GeometryManager::geom_calc_offset(Scene *scene, BVHLayout bvh_layout)
    }
  }
  
@@ -4267,7 +4267,7 @@ index 5f5a06ad..688af30c 100644
 +  std::fill(mesh_corr, mesh_corr + 3 * num_triangles, 0.0f);
 +  bool any = false;
 +  for (size_t i = 0; i < num_triangles && !any; i++) {
-+    any = shaders[i] && shaders[i]->heightfield.shell_margin() > 0.0f;
++    any = shaders[i] && shaders[i]->heightfield.max_seam_correction() > 0.0f;
 +  }
 +  if (!any) {
 +    return;
@@ -4305,7 +4305,7 @@ index 5f5a06ad..688af30c 100644
 +    index.reserve(3 * num_triangles);
 +    for (size_t i = 0; i < num_triangles; i++) {
 +      const Shader *shader = shaders[i];
-+      if (!shader || shader->heightfield.shell_margin() <= 0.0f) {
++      if (!shader || shader->heightfield.max_seam_correction() <= 0.0f) {
 +        continue;
 +      }
 +      const ShaderHeightfield &hf = shader->heightfield;
@@ -4352,7 +4352,7 @@ index 5f5a06ad..688af30c 100644
 +      }
 +      if (last - first > 1) {
 +        const ShaderHeightfield &hf = nodes[order[first]].shader->heightfield;
-+        const float margin = hf.shell_margin();
++        const float margin = hf.max_seam_correction();
 +        double sum = 0.0;
 +        for (size_t k = first; k < last; k++) {
 +          const float2 st = nodes[order[k]].st;
@@ -4479,163 +4479,235 @@ index 5f5a06ad..688af30c 100644
 +
 +  size_t num_patches = 0;
 +
-+  for (Geometry *geom : scene->geometry) {
-+    if (geom->heightfield_st_offset < 0) {
-+      continue;
-+    }
-+    Mesh *mesh = static_cast<Mesh *>(geom);
-+    float2 *mesh_st = st + geom->heightfield_st_offset;
-+    float4 *mesh_dir = tri_dir + geom->heightfield_st_offset;
-+    float *mesh_corr = tri_corr + geom->heightfield_st_offset;
-+    const size_t num_triangles = mesh->num_triangles();
-+
-+    /* Reuse the patches when neither the mesh nor the heightfields of its shaders changed, for
-+     * example when only objects moved. */
-+    bool reuse = !mesh->is_modified() && mesh->heightfield_cache_prim_offset >= 0 &&
-+                 mesh->heightfield_st.size() == 3 * num_triangles &&
-+                 mesh->heightfield_dir.size() == 3 * num_triangles &&
-+                 mesh->heightfield_corr.size() == 3 * num_triangles &&
-+                 !mesh->heightfield_patches.empty();
-+    for (Node *node : mesh->get_used_shaders()) {
-+      if (static_cast<const Shader *>(node)->need_update_heightfield) {
-+        reuse = false;
++  /* The shells of shaders with seam corrections have room for the largest correction of all
++   * meshes. It is only known once the corrections are computed, when it changed the patches of
++   * the meshes with the shader are built again with the new shells. */
++  for (int pass = 0; pass < 2; pass++) {
++    num_patches = 0;
++    for (Geometry *geom : scene->geometry) {
++      if (geom->heightfield_st_offset < 0) {
++        continue;
 +      }
-+    }
-+    if (reuse) {
-+      std::copy(mesh->heightfield_st.begin(), mesh->heightfield_st.end(), mesh_st);
-+      std::copy(mesh->heightfield_dir.begin(), mesh->heightfield_dir.end(), mesh_dir);
-+      std::copy(mesh->heightfield_corr.begin(), mesh->heightfield_corr.end(), mesh_corr);
-+      const int prim_delta = int(mesh->prim_offset) - mesh->heightfield_cache_prim_offset;
-+      if (prim_delta != 0) {
-+        for (int4 &patch : mesh->heightfield_patches) {
-+          patch.x += prim_delta;
++      Mesh *mesh = static_cast<Mesh *>(geom);
++      float2 *mesh_st = st + geom->heightfield_st_offset;
++      float4 *mesh_dir = tri_dir + geom->heightfield_st_offset;
++      float *mesh_corr = tri_corr + geom->heightfield_st_offset;
++      const size_t num_triangles = mesh->num_triangles();
++
++      /* Reuse the patches when neither the mesh nor the heightfields of its shaders changed, for
++       * example when only objects moved. */
++      bool reuse = !mesh->is_modified() && mesh->heightfield_cache_prim_offset >= 0 &&
++                   mesh->heightfield_st.size() == 3 * num_triangles &&
++                   mesh->heightfield_dir.size() == 3 * num_triangles &&
++                   mesh->heightfield_corr.size() == 3 * num_triangles &&
++                   !mesh->heightfield_patches.empty();
++      for (Node *node : mesh->get_used_shaders()) {
++        if (static_cast<const Shader *>(node)->need_update_heightfield) {
++          reuse = false;
 +        }
 +      }
-+      mesh->heightfield_cache_prim_offset = int(mesh->prim_offset);
++      if (reuse) {
++        std::copy(mesh->heightfield_st.begin(), mesh->heightfield_st.end(), mesh_st);
++        std::copy(mesh->heightfield_dir.begin(), mesh->heightfield_dir.end(), mesh_dir);
++        std::copy(mesh->heightfield_corr.begin(), mesh->heightfield_corr.end(), mesh_corr);
++        const int prim_delta = int(mesh->prim_offset) - mesh->heightfield_cache_prim_offset;
++        if (prim_delta != 0) {
++          for (int4 &patch : mesh->heightfield_patches) {
++            patch.x += prim_delta;
++          }
++        }
++        mesh->heightfield_cache_prim_offset = int(mesh->prim_offset);
++        mesh->heightfield_patch_offset = int(num_patches);
++        num_patches += mesh->heightfield_patches.size();
++        continue;
++      }
++      const array<int> &tri_shader = mesh->get_shader();
++
++      /* Shader of every triangle, if it has a heightfield. */
++      vector<const Shader *> shaders(num_triangles, nullptr);
++      for (size_t i = 0; i < num_triangles; i++) {
++        const int shader_index = (i < tri_shader.size()) ? tri_shader[i] : 0;
++        if (shader_index >= 0 && size_t(shader_index) < mesh->get_used_shaders().size()) {
++          const Shader *shader = static_cast<const Shader *>(
++              mesh->get_used_shaders()[shader_index]);
++          if (shader->use_heightfield()) {
++            shaders[i] = shader;
++          }
++        }
++      }
++
++      /* Texture coordinates. */
++      for (size_t i = 0; i < num_triangles; i++) {
++        mesh_st[i * 3 + 0] = mesh_st[i * 3 + 1] = mesh_st[i * 3 + 2] = zero_float2();
++        const Shader *shader = shaders[i];
++        if (!shader) {
++          continue;
++        }
++        const ShaderHeightfield &hf = shader->heightfield;
++        const Attribute *attr_uv = (hf.uv_map.empty()) ? mesh->attributes.find(ATTR_STD_UV) :
++                                                         mesh->attributes.find(hf.uv_map);
++        if (attr_uv == nullptr || attr_uv->element != ATTR_ELEMENT_CORNER ||
++            attr_uv->type != TypeFloat2)
++        {
++          continue;
++        }
++        const float2 *uv = attr_uv->data<float2>();
++        for (int k = 0; k < 3; k++) {
++          const float2 c = uv[i * 3 + k];
++          const float s = hf.uv_transform[0] * c.x + hf.uv_transform[1] * c.y + hf.uv_transform[2];
++          const float t = hf.uv_transform[3] * c.x + hf.uv_transform[4] * c.y + hf.uv_transform[5];
++          /* Texel centers are at integer coordinates in the kernel. */
++          mesh_st[i * 3 + k] = make_float2(s * hf.width - 0.5f, t * hf.height - 0.5f);
++        }
++      }
++
++      vector<uint8_t> seams;
++      heightfield_directions_and_seams(mesh, shaders, mesh_st, mesh_dir, seams);
++      heightfield_seam_corrections(mesh, shaders, mesh_st, mesh_dir, mesh_corr);
++
++      /* Patches of every triangle, a grid of about HEIGHTFIELD_PATCH_TEXELS texels. Triangles are
++       * processed in blocks in parallel, the patches of a block are in order of its triangles. */
++      float patch_texels = HEIGHTFIELD_PATCH_TEXELS;
++      float patch_height_factor = HEIGHTFIELD_PATCH_HEIGHT_FACTOR;
++      /* Overrides for tuning the patch size. */
++      if (const char *env = getenv("CYCLES_HEIGHTFIELD_PATCH_TEXELS")) {
++        const float value = float(atof(env));
++        if (value >= 2.0f) {
++          patch_texels = value;
++        }
++      }
++      if (const char *env = getenv("CYCLES_HEIGHTFIELD_PATCH_HEIGHT_FACTOR")) {
++        const float value = float(atof(env));
++        if (value >= 0.0f) {
++          patch_height_factor = value;
++        }
++      }
++      const size_t block_size = 256;
++      const size_t num_blocks = divide_up(num_triangles, block_size);
++      vector<vector<int4>> block_patches(num_blocks);
++      vector<vector<BoundBox>> block_bounds(num_blocks);
++
++      for (int attempt = 0; attempt < 32; attempt++) {
++        std::atomic<size_t> total = 0;
++        parallel_for(size_t(0), num_blocks, [&](const size_t block) {
++          vector<int4> &out_patches = block_patches[block];
++          vector<BoundBox> &out_bounds = block_bounds[block];
++          out_patches.clear();
++          out_bounds.clear();
++          const size_t end = min(num_triangles, (block + 1) * block_size);
++          for (size_t i = block * block_size; i < end; i++) {
++            heightfield_triangle_patches(mesh,
++                                         i,
++                                         shaders[i],
++                                         &mesh_st[i * 3],
++                                         &mesh_dir[i * 3],
++                                         &mesh_corr[i * 3],
++                                         seams[i],
++                                         patch_texels,
++                                         patch_height_factor,
++                                         out_patches,
++                                         out_bounds);
++          }
++          total += out_patches.size();
++        });
++        if (total <= HEIGHTFIELD_MAX_PATCHES_PER_MESH) {
++          break;
++        }
++        /* Too many patches for a huge mesh: use larger ones. */
++        patch_texels *= 1.5f;
++        patch_height_factor *= 1.5f;
++      }
++
++      size_t mesh_patches = 0;
++      for (size_t block = 0; block < num_blocks; block++) {
++        mesh_patches += block_patches[block].size();
++      }
 +      mesh->heightfield_patch_offset = int(num_patches);
-+      num_patches += mesh->heightfield_patches.size();
-+      continue;
-+    }
-+    const array<int> &tri_shader = mesh->get_shader();
++      mesh->heightfield_patches.clear();
++      mesh->heightfield_patch_bounds.clear();
++      mesh->heightfield_patches.reserve(mesh_patches);
++      mesh->heightfield_patch_bounds.reserve(mesh_patches);
++      for (size_t block = 0; block < num_blocks; block++) {
++        mesh->heightfield_patches.insert(mesh->heightfield_patches.end(),
++                                         block_patches[block].begin(),
++                                         block_patches[block].end());
++        mesh->heightfield_patch_bounds.insert(mesh->heightfield_patch_bounds.end(),
++                                              block_bounds[block].begin(),
++                                              block_bounds[block].end());
++      }
 +
-+    /* Shader of every triangle, if it has a heightfield. */
-+    vector<const Shader *> shaders(num_triangles, nullptr);
-+    for (size_t i = 0; i < num_triangles; i++) {
-+      const int shader_index = (i < tri_shader.size()) ? tri_shader[i] : 0;
-+      if (shader_index >= 0 && size_t(shader_index) < mesh->get_used_shaders().size()) {
-+        const Shader *shader = static_cast<const Shader *>(
-+            mesh->get_used_shaders()[shader_index]);
-+        if (shader->use_heightfield()) {
-+          shaders[i] = shader;
++      num_patches += mesh_patches;
++      mesh->heightfield_st.assign(mesh_st, mesh_st + 3 * num_triangles);
++      mesh->heightfield_dir.assign(mesh_dir, mesh_dir + 3 * num_triangles);
++      mesh->heightfield_corr.assign(mesh_corr, mesh_corr + 3 * num_triangles);
++      mesh->heightfield_cache_prim_offset = int(mesh->prim_offset);
++    }
++
++    bool margin_changed = false;
++    for (Shader *shader : scene->shaders) {
++      if (!shader->use_heightfield()) {
++        continue;
++      }
++      ShaderHeightfield &hf = shader->heightfield;
++      float margin = 0.0f;
++      if (hf.max_seam_correction() > 0.0f) {
++        for (Geometry *geom : scene->geometry) {
++          if (geom->heightfield_st_offset < 0) {
++            continue;
++          }
++          const Mesh *mesh = static_cast<const Mesh *>(geom);
++          const array<int> &tri_shader = mesh->get_shader();
++          const float *mesh_corr = tri_corr + geom->heightfield_st_offset;
++          for (size_t i = 0; i < mesh->num_triangles(); i++) {
++            const int shader_index = (i < tri_shader.size()) ? tri_shader[i] : 0;
++            if (shader_index >= 0 && size_t(shader_index) < mesh->get_used_shaders().size() &&
++                mesh->get_used_shaders()[shader_index] == shader)
++            {
++              margin = max(margin,
++                           max(fabsf(mesh_corr[i * 3]),
++                               max(fabsf(mesh_corr[i * 3 + 1]), fabsf(mesh_corr[i * 3 + 2]))));
++            }
++          }
++        }
++        /* A little more, so small changes of the corrections keep the shells. */
++        margin = min(margin * 1.05f + 1e-6f * (hf.hi - hf.lo), hf.max_seam_correction());
++      }
++      const bool larger = margin > hf.corr_margin;
++      const bool much_smaller = margin < 0.8f * hf.corr_margin;
++      if (larger || much_smaller) {
++        hf.corr_margin = margin;
++        margin_changed = true;
++        for (Geometry *geom : scene->geometry) {
++          for (Node *node : geom->get_used_shaders()) {
++            if (node == shader) {
++              geom->heightfield_cache_prim_offset = -1;
++            }
++          }
 +        }
 +      }
 +    }
-+
-+    /* Texture coordinates. */
-+    for (size_t i = 0; i < num_triangles; i++) {
-+      mesh_st[i * 3 + 0] = mesh_st[i * 3 + 1] = mesh_st[i * 3 + 2] = zero_float2();
-+      const Shader *shader = shaders[i];
-+      if (!shader) {
-+        continue;
-+      }
-+      const ShaderHeightfield &hf = shader->heightfield;
-+      const Attribute *attr_uv = (hf.uv_map.empty()) ? mesh->attributes.find(ATTR_STD_UV) :
-+                                                       mesh->attributes.find(hf.uv_map);
-+      if (attr_uv == nullptr || attr_uv->element != ATTR_ELEMENT_CORNER ||
-+          attr_uv->type != TypeFloat2)
-+      {
-+        continue;
-+      }
-+      const float2 *uv = attr_uv->data<float2>();
-+      for (int k = 0; k < 3; k++) {
-+        const float2 c = uv[i * 3 + k];
-+        const float s = hf.uv_transform[0] * c.x + hf.uv_transform[1] * c.y + hf.uv_transform[2];
-+        const float t = hf.uv_transform[3] * c.x + hf.uv_transform[4] * c.y + hf.uv_transform[5];
-+        /* Texel centers are at integer coordinates in the kernel. */
-+        mesh_st[i * 3 + k] = make_float2(s * hf.width - 0.5f, t * hf.height - 0.5f);
-+      }
++    if (!margin_changed) {
++      break;
 +    }
++  }
 +
-+    vector<uint8_t> seams;
-+    heightfield_directions_and_seams(mesh, shaders, mesh_st, mesh_dir, seams);
-+    heightfield_seam_corrections(mesh, shaders, mesh_st, mesh_dir, mesh_corr);
-+
-+    /* Patches of every triangle, a grid of about HEIGHTFIELD_PATCH_TEXELS texels. Triangles are
-+     * processed in blocks in parallel, the patches of a block are in order of its triangles. */
-+    float patch_texels = HEIGHTFIELD_PATCH_TEXELS;
-+    float patch_height_factor = HEIGHTFIELD_PATCH_HEIGHT_FACTOR;
-+    /* Overrides for tuning the patch size. */
-+    if (const char *env = getenv("CYCLES_HEIGHTFIELD_PATCH_TEXELS")) {
-+      const float value = float(atof(env));
-+      if (value >= 2.0f) {
-+        patch_texels = value;
-+      }
-+    }
-+    if (const char *env = getenv("CYCLES_HEIGHTFIELD_PATCH_HEIGHT_FACTOR")) {
-+      const float value = float(atof(env));
-+      if (value >= 0.0f) {
-+        patch_height_factor = value;
-+      }
-+    }
-+    const size_t block_size = 256;
-+    const size_t num_blocks = divide_up(num_triangles, block_size);
-+    vector<vector<int4>> block_patches(num_blocks);
-+    vector<vector<BoundBox>> block_bounds(num_blocks);
-+
-+    for (int attempt = 0; attempt < 32; attempt++) {
-+      std::atomic<size_t> total = 0;
-+      parallel_for(size_t(0), num_blocks, [&](const size_t block) {
-+        vector<int4> &out_patches = block_patches[block];
-+        vector<BoundBox> &out_bounds = block_bounds[block];
-+        out_patches.clear();
-+        out_bounds.clear();
-+        const size_t end = min(num_triangles, (block + 1) * block_size);
-+        for (size_t i = block * block_size; i < end; i++) {
-+          heightfield_triangle_patches(mesh,
-+                                       i,
-+                                       shaders[i],
-+                                       &mesh_st[i * 3],
-+                                       &mesh_dir[i * 3],
-+                                       &mesh_corr[i * 3],
-+                                       seams[i],
-+                                       patch_texels,
-+                                       patch_height_factor,
-+                                       out_patches,
-+                                       out_bounds);
++  /* The kernel heightfields were filled before, with the margins of the last update. */
++  if (dscene->heightfields.size() > 0) {
++    KernelHeightfield *khf = dscene->heightfields.data();
++    size_t k = 0;
++    bool changed = false;
++    for (Shader *shader : scene->shaders) {
++      if (shader->use_heightfield() && k < dscene->heightfields.size()) {
++        if (khf[k].shell_margin != shader->heightfield.shell_margin()) {
++          khf[k].shell_margin = shader->heightfield.shell_margin();
++          changed = true;
 +        }
-+        total += out_patches.size();
-+      });
-+      if (total <= HEIGHTFIELD_MAX_PATCHES_PER_MESH) {
-+        break;
++        k++;
 +      }
-+      /* Too many patches for a huge mesh: use larger ones. */
-+      patch_texels *= 1.5f;
-+      patch_height_factor *= 1.5f;
 +    }
-+
-+    size_t mesh_patches = 0;
-+    for (size_t block = 0; block < num_blocks; block++) {
-+      mesh_patches += block_patches[block].size();
++    if (changed) {
++      dscene->heightfields.copy_to_device();
 +    }
-+    mesh->heightfield_patch_offset = int(num_patches);
-+    mesh->heightfield_patches.clear();
-+    mesh->heightfield_patch_bounds.clear();
-+    mesh->heightfield_patches.reserve(mesh_patches);
-+    mesh->heightfield_patch_bounds.reserve(mesh_patches);
-+    for (size_t block = 0; block < num_blocks; block++) {
-+      mesh->heightfield_patches.insert(mesh->heightfield_patches.end(),
-+                                       block_patches[block].begin(),
-+                                       block_patches[block].end());
-+      mesh->heightfield_patch_bounds.insert(mesh->heightfield_patch_bounds.end(),
-+                                            block_bounds[block].begin(),
-+                                            block_bounds[block].end());
-+    }
-+
-+    num_patches += mesh_patches;
-+    mesh->heightfield_st.assign(mesh_st, mesh_st + 3 * num_triangles);
-+    mesh->heightfield_dir.assign(mesh_dir, mesh_dir + 3 * num_triangles);
-+    mesh->heightfield_corr.assign(mesh_corr, mesh_corr + 3 * num_triangles);
-+    mesh->heightfield_cache_prim_offset = int(mesh->prim_offset);
 +  }
 +
 +  /* All patches, in mesh order. */
@@ -4659,7 +4731,7 @@ index 5f5a06ad..688af30c 100644
  void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Progress &progress)
  {
    if (!need_update() && !need_flags_update) {
-@@ -511,6 +1591,13 @@ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Pro
+@@ -511,6 +1663,13 @@ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Pro
          }
        }
  
@@ -4673,7 +4745,7 @@ index 5f5a06ad..688af30c 100644
        if (shader->need_update_displacement) {
          /* tag displacement related sockets as modified */
          if (geom->is_mesh()) {
-@@ -995,6 +2082,7 @@ void GeometryManager::device_update(Device *device,
+@@ -995,6 +2154,7 @@ void GeometryManager::device_update(Device *device,
    const BVHLayout bvh_layout = BVHParams::best_bvh_layout(
        scene->params.bvh_layout, device->get_bvh_layout_mask(dscene->data.kernel_features));
    geom_calc_offset(scene, bvh_layout);
@@ -4681,7 +4753,7 @@ index 5f5a06ad..688af30c 100644
    if (true_displacement_used || curve_need_update_shadow_transparency) {
      const scoped_callback_timer timer([scene](double time) {
        if (scene->update_stats) {
-@@ -1154,6 +2242,7 @@ void GeometryManager::device_update(Device *device,
+@@ -1154,6 +2314,7 @@ void GeometryManager::device_update(Device *device,
      shader->need_update_uvs = false;
      shader->need_update_attribute = false;
      shader->need_update_displacement = false;
@@ -4689,7 +4761,7 @@ index 5f5a06ad..688af30c 100644
      shader->need_update_shadow_transparency = false;
      shader->shadow_transparency_needs_realloc = false;
    }
-@@ -1291,6 +2380,10 @@ void GeometryManager::device_free(Device *device, DeviceScene *dscene, bool forc
+@@ -1291,6 +2452,10 @@ void GeometryManager::device_free(Device *device, DeviceScene *dscene, bool forc
    dscene->attributes_normal.free_if_need_realloc(force_free);
    dscene->attributes_quaternion.free_if_need_realloc(force_free);
    dscene->attributes_spherical_harmonics_rest.free_if_need_realloc(force_free);
@@ -5317,7 +5389,7 @@ index 399000d2..2f8be371 100644
      if (geom->is_mesh()) {
        Mesh *mesh = static_cast<Mesh *>(geom);
 diff --git a/intern/cycles/scene/shader.cpp b/intern/cycles/scene/shader.cpp
-index 0a51f9d2..e1ee67f7 100644
+index 0a51f9d2..53ce67b3 100644
 --- a/intern/cycles/scene/shader.cpp
 +++ b/intern/cycles/scene/shader.cpp
 @@ -23,6 +23,7 @@
@@ -5328,7 +5400,7 @@ index 0a51f9d2..e1ee67f7 100644
  #include "util/transform.h"
  
  #include "scene/shader.tables"
-@@ -122,6 +123,165 @@ Shader::Shader() : Node(get_node_type())
+@@ -122,6 +123,167 @@ Shader::Shader() : Node(get_node_type())
    shadow_transparency_needs_realloc = true;
  }
  
@@ -5484,6 +5556,8 @@ index 0a51f9d2..e1ee67f7 100644
 +    new_heightfield.hi = max(a, b);
 +  }
 +
++  /* Keep the shell margin of the seam corrections, the geometry update changes it when needed. */
++  new_heightfield.corr_margin = min(heightfield.corr_margin, new_heightfield.max_seam_correction());
 +  heightfield = std::move(new_heightfield);
 +  heightfield_hash = new_hash;
 +  heightfield_pixels_hash = new_pixels_hash;
@@ -5494,7 +5568,7 @@ index 0a51f9d2..e1ee67f7 100644
  static float3 output_estimate_emission(ShaderOutput *output, bool &is_constant)
  {
    /* Only supports a few nodes for now, not arbitrary shader graphs. */
-@@ -396,6 +556,23 @@ void Shader::tag_update(Scene *scene)
+@@ -396,6 +558,23 @@ void Shader::tag_update(Scene *scene)
      node->global_attributes(this, &global_attributes);
    }
  
@@ -5518,7 +5592,7 @@ index 0a51f9d2..e1ee67f7 100644
    if (has_displacement) {
      if (displacement_method == DISPLACE_BOTH) {
        attributes.add(ATTR_STD_POSITION_UNDISPLACED);
-@@ -448,7 +625,8 @@ void Shader::tag_used(Scene *scene)
+@@ -448,7 +627,8 @@ void Shader::tag_used(Scene *scene)
  
  bool Shader::need_update_geometry() const
  {
@@ -5528,7 +5602,7 @@ index 0a51f9d2..e1ee67f7 100644
  }
  
  /* Shader Manager */
-@@ -610,6 +788,163 @@ void ShaderManager::device_update_post(Device *device,
+@@ -610,6 +790,163 @@ void ShaderManager::device_update_post(Device *device,
    /* This runs after kernels have been loaded, so can copy to device. */
    dscene->shaders.copy_to_device_if_modified();
    dscene->svm_nodes.copy_to_device_if_modified();
@@ -5692,7 +5766,7 @@ index 0a51f9d2..e1ee67f7 100644
  }
  
  void ShaderManager::device_update_common(Device * /*device*/,
-@@ -626,6 +961,9 @@ void ShaderManager::device_update_common(Device * /*device*/,
+@@ -626,6 +963,9 @@ void ShaderManager::device_update_common(Device * /*device*/,
    KernelShader *kshader = dscene->shaders.alloc(scene->shaders.size());
    bool has_transparent_shadow = false;
  
@@ -5702,7 +5776,7 @@ index 0a51f9d2..e1ee67f7 100644
    for (Shader *shader : scene->shaders) {
      uint flag = 0;
  
-@@ -712,6 +1050,8 @@ void ShaderManager::device_update_common(Device * /*device*/,
+@@ -712,6 +1052,8 @@ void ShaderManager::device_update_common(Device * /*device*/,
      kshader->constant_emission[1] = shader->emission_estimate.y;
      kshader->constant_emission[2] = shader->emission_estimate.z;
      kshader->cryptomatte_id = util_hash_to_float(cryptomatte_id);
@@ -5711,7 +5785,7 @@ index 0a51f9d2..e1ee67f7 100644
      kshader++;
  
      has_transparent_shadow |= (flag & SD_HAS_TRANSPARENT_SHADOW) != 0;
-@@ -763,6 +1103,9 @@ void ShaderManager::device_free_common(Device * /*device*/, DeviceScene *dscene,
+@@ -763,6 +1105,9 @@ void ShaderManager::device_free_common(Device * /*device*/, DeviceScene *dscene,
    thin_film_table_offset_ = TABLE_OFFSET_INVALID;
  
    dscene->shaders.free();
@@ -5722,7 +5796,7 @@ index 0a51f9d2..e1ee67f7 100644
  
  void ShaderManager::add_default(Scene *scene)
 diff --git a/intern/cycles/scene/shader.h b/intern/cycles/scene/shader.h
-index 6c13f3ba..e24efa66 100644
+index 6c13f3ba..4036e2d3 100644
 --- a/intern/cycles/scene/shader.h
 +++ b/intern/cycles/scene/shader.h
 @@ -24,6 +24,7 @@
@@ -5733,7 +5807,7 @@ index 6c13f3ba..e24efa66 100644
  
  CCL_NAMESPACE_BEGIN
  
-@@ -68,6 +69,63 @@ enum DisplacementMethod {
+@@ -68,6 +69,69 @@ enum DisplacementMethod {
   * volume and displacement, that the shader manager will compile and execute
   * separately. */
  
@@ -5783,11 +5857,17 @@ index 6c13f3ba..e24efa66 100644
 +  {
 +    return use && width > 0 && height > 0 && pixels.size() == size_t(width) * size_t(height);
 +  }
-+  /* Extra room of the shells beyond the texture range on both sides, for the seam corrections,
-+   * which are clamped to it. */
-+  float shell_margin() const
++  /* Largest seam correction (see heightfield_seam_corrections() in scene/geometry.cpp). */
++  float max_seam_correction() const
 +  {
 +    return (seam_softening > 0.0f && edges != EDGES_OPEN) ? 0.25f * (hi - lo) : 0.0f;
++  }
++  /* Extra room of the shells beyond the texture range on both sides, for the seam corrections:
++   * the largest one of all meshes, set by the geometry update. */
++  float corr_margin = 0.0f;
++  float shell_margin() const
++  {
++    return (max_seam_correction() > 0.0f) ? corr_margin : 0.0f;
 +  }
 +  /* Hash of the input heights and their filtering, and of everything given the former. */
 +  uint64_t pixels_hash() const;
@@ -5797,7 +5877,7 @@ index 6c13f3ba..e24efa66 100644
  class Shader : public Node {
   public:
    NODE_DECLARE
-@@ -88,6 +146,19 @@ class Shader : public Node {
+@@ -88,6 +152,19 @@ class Shader : public Node {
    /* displacement */
    NODE_SOCKET_API(DisplacementMethod, displacement_method)
  
@@ -5817,7 +5897,7 @@ index 6c13f3ba..e24efa66 100644
    float prev_volume_step_rate;
    bool prev_has_surface_shadow_transparency;
  
-@@ -279,6 +350,7 @@ class ShaderManager {
+@@ -279,6 +356,7 @@ class ShaderManager {
                                        Progress &progress) = 0;
  
    void device_update_common(Device *device, DeviceScene *dscene, Scene *scene, Progress &progress);

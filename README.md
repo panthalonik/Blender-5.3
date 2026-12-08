@@ -57,7 +57,8 @@ sfazowanie ostrych krawędzi siatki.
 każdym wierzchołku szwu wysokości wszystkich wysp UV, które się w nim spotykają, są sprowadzane do
 ich średniej, a poprawka płynnie wygasa w głąb wysp na odległość Soften Seams × Scale. Uskoki na
 szwach (np. przy Box UV) są przez to dużo niższe, ścianki zostają tylko na resztę różnicy
-między wierzchołkami. Poprawka jest liniowa w trójkącie, więc nie kosztuje nic przy renderze.
+między wierzchołkami. Poprawka jest liniowa w trójkącie, więc nie kosztuje nic przy renderze;
+powłoka jest grubsza dokładnie o największą poprawkę materiału (od buildu 15).
 0 wyłącza zmiękczanie.
 
 Brzegi otwartych siatek (np. krawędź płaszczyzny) nie dostają ścianek w żadnym trybie.
