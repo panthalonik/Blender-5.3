@@ -52,6 +52,15 @@ jobs:
           & $env:BLENDER @args 2>&1 | Tee-Object -FilePath C:\t\out\log.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Show crash logs
+        if: always()
+        run: |
+          Get-ChildItem $env:TEMP -Filter *.crash.txt -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Output "=== $($_.FullName)"
+            Get-Content $_.FullName
+            Copy-Item $_.FullName C:\t\out\
+          }
+
       - name: Push results
         if: always()
         run: |
@@ -60,6 +69,6 @@ jobs:
           git config user.email "github-actions@users.noreply.github.com"
           git switch --orphan $branch
           Copy-Item C:\t\out\* . -Exclude *.exr
-          git add *.png *.txt
+          git add *.png *.txt 2>$null; git add *.txt
           git commit -m "Test results of run ${{ github.run_number }} (${{ inputs.release }}, ${{ inputs.script }})"
           git push origin $branch
