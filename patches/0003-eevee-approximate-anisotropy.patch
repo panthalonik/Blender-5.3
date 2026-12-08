@@ -168,15 +168,17 @@ index 373e7e0b..5a9a33aa 100644
    openpbr_eval_diffuse(kg, sd, weight, base_color.rgb, N, diffuse_data);
  
 diff --git a/source/blender/nodes/shader/nodes/node_shader_bsdf_glossy.cc b/source/blender/nodes/shader/nodes/node_shader_bsdf_glossy.cc
-index e0eaa24e..ee0860ca 100644
+index e0eaa24e..4e339be0 100644
 --- a/source/blender/nodes/shader/nodes/node_shader_bsdf_glossy.cc
 +++ b/source/blender/nodes/shader/nodes/node_shader_bsdf_glossy.cc
-@@ -57,6 +57,12 @@ static int node_shader_gpu_bsdf_glossy(GPUMaterial *mat,
+@@ -57,6 +57,14 @@ static int node_shader_gpu_bsdf_glossy(GPUMaterial *mat,
    if (!in[4].link) {
      GPU_link(mat, "world_normals_get", GPU_shading_data(), &in[4].link);
    }
 +  /* Default radial tangent around Z like Cycles, for the approximate EEVEE anisotropy. */
-+  if (!in[5].link && in[2].socket_not_zero()) {
++  /* Not socket_not_zero(): it clamps to 0..1, and negative anisotropy needs the tangent too. */
++  const bool has_anisotropy = in[2].link || std::get<float>(in[2].value) != 0.0f;
++  if (!in[5].link && has_anisotropy) {
 +    GPUNodeLink *orco = GPU_attribute(mat, CD_ORCO, "");
 +    GPU_link(mat, "tangent_orco_z", orco, &orco);
 +    GPU_link(mat, "node_tangent", orco, GPU_kernel_globals(), GPU_shading_data(), &in[5].link);

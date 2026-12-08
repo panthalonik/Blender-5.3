@@ -100,7 +100,16 @@ referencyjna kończy się pół teksela wcześniej).
 
 ## Inne zmiany w tym buildzie
 
+- **Bloom i glare kamery, jak post processing w Octanie.** Camera Properties → panel **Bloom & Glare**
+  (zaznacz w nagłówku). Ustawienia są osobne dla każdej kamery: Cutoff, Bloom Power, Glare Power, Rays,
+  Angle, Blur, Spectral Intensity/Shift, Spread Start/End. Efekt jest liczony na obrazie liniowym przed
+  transformacją widoku (AgX, Film Look itd.), w viewporcie w trybie Material Preview i Rendered (bez
+  ponownego renderu, zmiana suwaka to tylko przerysowanie) i w renderze finalnym (Cycles i EEVEE, przed
+  compositorem i zapisem). Bez progu jasności (Cutoff 0) kilka procent Bloom Power daje naturalną, delikatną
+  poświatę; glare włączasz przez Glare Power. Rozmiary są względem kadru kamery, więc viewport w widoku
+  z kamery wygląda jak render. Render finalny liczy efekt na GPU (zmienna `BLENDER_POSTFX_CPU=1` wymusza CPU).
 - **Anizotropia w EEVEE (przybliżona).** Anisotropic, Rotation i Tangent w Principled BSDF i Glossy BSDF
+  (także ujemna Anisotropy w Glossy)
   działają w EEVEE (viewport i render): normalna odblasku jest „wyginana” w poprzek włókna, jak w silnikach
   gier, więc odblaski lamp i odbicia rozciągają się wzdłuż tangenta. Bez podłączonego tangenta używany jest
   promienisty wokół osi Z, jak w Cycles. Przy Anisotropic = 0 obraz jest taki sam jak w zwykłym Blenderze.
