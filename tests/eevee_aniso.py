@@ -91,7 +91,9 @@ def build_scene():
         bpy.context.object.data.materials.append(principled("disc_%d" % i, aniso, rot))
     # Spheres: Principled (radial tangent) and Glossy positive / negative.
     for i, mat in enumerate([principled("sph_p", 0.8), glossy("sph_g+", 0.8), glossy("sph_g-", -0.8)]):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, radius=0.8,
+        lowpoly = "lowpoly" in os.environ.get("ANISO_OPTS", "")
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=32 if lowpoly else 64,
+                                             ring_count=16 if lowpoly else 32, radius=0.8,
                                              location=(-2.4 + 2.4 * i, 0.9, 0.8))
         bpy.ops.object.shade_smooth()
         bpy.context.object.data.materials.append(mat)
@@ -117,6 +119,8 @@ def worker(out, width, eevee_samples, cycles_samples, engines):
             sc.cycles.use_denoising = True
         else:
             sc.eevee.taa_render_samples = eevee_samples
+            if "rt" in os.environ.get("ANISO_OPTS", "").split(","):
+                sc.eevee.use_raytracing = True
         sc.render.filepath = os.path.join(out, "aniso_%s.png" % engine.lower())
         t = time.time()
         bpy.ops.render.render(write_still=True)
@@ -135,7 +139,7 @@ else:
         install_mesa()
     except Exception as exc:
         print("Mesa install failed:", exc, flush=True)
-    env = dict(os.environ, GALLIUM_DRIVER="llvmpipe")
+    env = dict(os.environ, GALLIUM_DRIVER="llvmpipe", ANISO_OPTS=parts[4] if len(parts) > 4 else "")
     r = subprocess.run([bpy.app.binary_path, "-b", "--factory-startup", "--gpu-backend", "opengl",
                         "-P", os.path.abspath(__file__), "--", "--worker", out, str(width),
                         str(es), str(cs), engines],
