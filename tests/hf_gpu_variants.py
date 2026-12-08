@@ -6,7 +6,8 @@ Usage (Windows, in a command prompt):
 percentage: optional render resolution percentage (default: as saved in the file).
 
 Every variant renders the scene in a separate Blender process. Weathering off mutes the shader
-groups whose node group name contains "Weathering" (the shader input then passes through).
+groups whose node group name contains "Weathering", and the overlays of the Snow & Ground Cover
+addon (SNOW_Overlay and the other covers); the shader input then passes through.
 "fixed" variants turn adaptive sampling off, so every pixel gets all samples. Times and images
 are written next to the .blend file (hf_variants_*.png and hf_variants.txt)."""
 import bpy, os, subprocess, sys, time
@@ -51,7 +52,9 @@ def worker(label, percentage):
                 m.cycles.use_heightfield = False
         if m.node_tree:
             for node in m.node_tree.nodes:
-                if node.type == 'GROUP' and node.node_tree and "weathering" in node.node_tree.name.lower():
+                ng = node.node_tree if node.type == 'GROUP' else None
+                if ng and ("weathering" in ng.name.lower() or ng.get("cover_role") == "overlay" or
+                           "_overlay" in ng.name.lower()):
                     num_weather += 1
                     if not use_weather:
                         node.mute = True
@@ -63,7 +66,7 @@ def worker(label, percentage):
     bpy.ops.render.render(write_still=True)
     t_render = time.time() - t
     devices = ",".join(d.name for d in prefs.devices if d.use)
-    print("HFRESULT %-12s %6.1f s   (heightfield materials %d, weathering groups %d, adaptive %s, "
+    print("HFRESULT %-12s %6.1f s   (heightfield materials %d, weathering/cover groups %d, adaptive %s, "
           "samples %d, %d%%) %s %s" % (
               label, t_render, num_hf, num_weather,
               "on" if sc.cycles.use_adaptive_sampling else "off", sc.cycles.samples,
