@@ -2066,10 +2066,10 @@ index a9d8faf3..d287212d 100644
  ccl_device_intersect bool scene_intersect(KernelGlobals kg,
 diff --git a/intern/cycles/kernel/geom/heightfield.h b/intern/cycles/kernel/geom/heightfield.h
 new file mode 100644
-index 00000000..d9c917da
+index 00000000..c6f64574
 --- /dev/null
 +++ b/intern/cycles/kernel/geom/heightfield.h
-@@ -0,0 +1,1349 @@
+@@ -0,0 +1,1347 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -2483,16 +2483,14 @@ index 00000000..d9c917da
 +  const int step_y = (D.y > 0.0f) ? 1 : ((D.y < 0.0f) ? -1 : 0);
 +
 +  /* Start at the level whose cells are about as large as the segment, coarser levels would only
-+   * be descended through. */
++   * be descended through. Cells of more than 16 texels are rarely skipped near a surface, so
++   * starting finer saves the steps down (the ray still goes up where cells are skipped). */
 +  const float extent = max(fabsf(D.x), fabsf(D.y)) * (tmax - tmin);
-+  int level = hf.top_level;
-+  if (extent < 0.5f * (float)(1 << hf.top_level)) {
-+    level = 0;
-+    while ((float)(1 << level) < 2.0f * extent + 1.0f) {
-+      level++;
-+    }
-+    level = min(level, hf.top_level);
++  int level = 0;
++  while (level < 4 && (float)(1 << level) < 2.0f * extent + 1.0f) {
++    level++;
 +  }
++  level = min(level, hf.top_level);
 +
 +  /* Cell of the start level containing the start of the segment. The number of cells of the
 +   * current level is kept up to date when the level changes. */
@@ -2576,13 +2574,13 @@ index 00000000..d9c917da
 +      /* Left the tile. */
 +      return false;
 +    }
-+    /* Go up to the coarsest level whose cell there has not been tested yet: cells inside the
-+     * same parent as the cell just left are tested at this level, since the parent overlapped
-+     * the ray already. */
++    /* Go up one level when the new cell is in another parent: cells inside the same parent as
++     * the cell just left are tested at this level, since the parent overlapped the ray already.
++     * Going up further would mostly be followed by the same steps down near the surface. */
 +    int ox = px;
 +    int oy = py;
 +    const int level_before = level;
-+    while (level < hf.top_level && ((x >> 1) != (ox >> 1) || (y >> 1) != (oy >> 1))) {
++    if (level < hf.top_level && ((x >> 1) != (ox >> 1) || (y >> 1) != (oy >> 1))) {
 +      level++;
 +      x >>= 1;
 +      y >>= 1;
