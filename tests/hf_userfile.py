@@ -6,6 +6,8 @@ name: the file in user-scenes (name.blend.part00, part01, ...), variants: comma 
   hf      heightfield as saved (Soften Seams of the build's default unless saved),
   s<x>    heightfield with Soften Seams x,
   off     heightfield off for all materials (the displacement node is then ignored),
+  any variant + "_nomod": modifiers off for rendering, "_nocomp": compositing off,
+  "_eval": only evaluate the scene (no render),
 resolution: width in pixels (height from the scene aspect), samples: render samples.
 Every variant is rendered twice, with persistent data; the second render time is without scene
 synchronization."""
@@ -35,9 +37,27 @@ with open(path, "wb") as f:
 print("joined %d parts, %d bytes" % (k, os.path.getsize(path)), flush=True)
 
 lines = []
-for variant in variants:
+for full_variant in variants:
+    variant = full_variant.split("_")[0]
+    flags = full_variant.split("_")[1:]
+    print("STAGE open", full_variant, flush=True)
     bpy.ops.wm.open_mainfile(filepath=path)
+    print("STAGE opened", flush=True)
     sc = bpy.context.scene
+    print("SCENE", sc.name, "engine", sc.render.engine, "compositing", sc.render.use_compositing,
+          "sequencer", sc.render.use_sequencer, "view layers", [v.name for v in sc.view_layers],
+          flush=True)
+    for ob in bpy.data.objects:
+        print("OBJECT", ob.name, ob.type, [(m.name, m.type, m.show_render) for m in ob.modifiers],
+              flush=True)
+    if "nomod" in flags:
+        for ob in bpy.data.objects:
+            for m in ob.modifiers:
+                m.show_render = False
+                m.show_viewport = False
+    if "nocomp" in flags:
+        sc.render.use_compositing = False
+        sc.render.use_sequencer = False
     sc.render.engine = 'CYCLES'
     sc.cycles.device = 'CPU'
     sc.cycles.samples = samples
@@ -64,13 +84,25 @@ for variant in variants:
             m.name, c.heightfield_edges, getattr(c, "heightfield_seam_soften", "-"),
             c.heightfield_resolution))
     print("VARIANT", variant, "; ".join(info), flush=True)
-    sc.render.filepath = os.path.join(out, "%s_%s.png" % (name, variant))
+    sc.render.filepath = os.path.join(out, "%s_%s.png" % (name, full_variant))
+    print("STAGE evaluate", flush=True)
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    for ob in bpy.data.objects:
+        if ob.type == 'MESH':
+            ev = ob.evaluated_get(dg)
+            print("EVALUATED", ob.name, len(ev.data.vertices), "verts", len(ev.data.polygons), "faces",
+                  flush=True)
+    if "eval" in flags:
+        continue
+    print("STAGE render", flush=True)
     t = time.time()
     bpy.ops.render.render(write_still=True)
     t_first = time.time() - t
     t = time.time()
     bpy.ops.render.render(write_still=True)
     t_second = time.time() - t
+    variant = full_variant
     line = "TIME %-8s %-6s first %6.1fs  second %6.1fs  (%dx%d, %d samples)" % (
         name, variant, t_first, t_second, sc.render.resolution_x, sc.render.resolution_y, samples)
     print(line, flush=True)
