@@ -1,0 +1,3 @@
+PERF plain            flat   0.89s  hf   6.29s (first  7.69s, x7.1)
+PERF weather          flat   2.03s  hf   8.98s (first  9.62s, x4.4)
+PERF plane            flat   1.23s  hf   5.14s (first  5.64s, x4.2)
