@@ -1,0 +1,86 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_holes.py:71: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:05.094  render           | Saved: 'C:\t\out\beauty_cube_open.png'
+STAT beauty_cube_open                3.9s 
+00:05.750  render           | Saved: 'C:\t\out\diag_cube_open.png'
+STAT diag_cube_open                  0.6s object 50250 px, back faces 4452 px (8.860%)
+00:06.844  render           | Saved: 'C:\t\out\close_cube_open.png'
+STAT close_cube_open                 1.0s object 174746 px, back faces 15046 px (8.610%)
+00:08.156  render           | Saved: 'C:\t\out\inside_cube_open.png'
+STAT inside_cube_open                1.2s holes 1.6806% of directions
+00:14.890  render           | Saved: 'C:\t\out\beauty_cube_smooth.png'
+STAT beauty_cube_smooth              6.7s 
+00:15.844  render           | Saved: 'C:\t\out\diag_cube_smooth.png'
+STAT diag_cube_smooth                0.9s object 52288 px, back faces 0 px (0.000%)
+00:17.781  render           | Saved: 'C:\t\out\close_cube_smooth.png'
+STAT close_cube_smooth               1.9s object 177411 px, back faces 0 px (0.000%)
+00:19.906  render           | Saved: 'C:\t\out\inside_cube_smooth.png'
+STAT inside_cube_smooth              2.0s holes 0.0000% of directions
+00:23.062  render           | Saved: 'C:\t\out\beauty_cube_walls.png'
+STAT beauty_cube_walls               3.1s 
+00:23.578  render           | Saved: 'C:\t\out\diag_cube_walls.png'
+STAT diag_cube_walls                 0.4s object 51427 px, back faces 0 px (0.000%)
+00:24.578  render           | Saved: 'C:\t\out\close_cube_walls.png'
+STAT close_cube_walls                0.9s object 180112 px, back faces 0 px (0.000%)
+00:25.937  render           | Saved: 'C:\t\out\inside_cube_walls.png'
+STAT inside_cube_walls               1.3s holes 0.0000% of directions
+00:30.937  render           | Saved: 'C:\t\out\beauty_rock_open.png'
+STAT beauty_rock_open                4.9s 
+00:31.719  render           | Saved: 'C:\t\out\diag_rock_open.png'
+STAT diag_rock_open                  0.7s object 48476 px, back faces 969 px (1.999%)
+00:32.875  render           | Saved: 'C:\t\out\close_rock_open.png'
+STAT close_rock_open                 1.1s object 101449 px, back faces 2168 px (2.137%)
+00:34.453  render           | Saved: 'C:\t\out\graze_rock_open.png'
+STAT graze_rock_open                 1.5s object 190833 px, back faces 4743 px (2.485%)
+00:36.453  render           | Saved: 'C:\t\out\inside_rock_open.png'
+STAT inside_rock_open                1.9s holes 1.1555% of directions
+00:43.484  render           | Saved: 'C:\t\out\beauty_rock_smooth.png'
+STAT beauty_rock_smooth              6.9s 
+00:44.625  render           | Saved: 'C:\t\out\diag_rock_smooth.png'
+STAT diag_rock_smooth                1.0s object 48675 px, back faces 240 px (0.493%)
+00:46.297  render           | Saved: 'C:\t\out\close_rock_smooth.png'
+STAT close_rock_smooth               1.6s object 102162 px, back faces 671 px (0.657%)
+00:48.719  render           | Saved: 'C:\t\out\graze_rock_smooth.png'
+STAT graze_rock_smooth               2.3s object 191272 px, back faces 2385 px (1.247%)
+00:51.234  render           | Saved: 'C:\t\out\inside_rock_smooth.png'
+STAT inside_rock_smooth              2.4s holes 0.0000% of directions
+00:57.156  render           | Saved: 'C:\t\out\beauty_rock_walls.png'
+STAT beauty_rock_walls               5.8s 
+00:58.140  render           | Saved: 'C:\t\out\diag_rock_walls.png'
+STAT diag_rock_walls                 0.9s object 48381 px, back faces 48 px (0.099%)
+00:59.594  render           | Saved: 'C:\t\out\close_rock_walls.png'
+STAT close_rock_walls                1.4s object 101562 px, back faces 124 px (0.122%)
+01:01.672  render           | Saved: 'C:\t\out\graze_rock_walls.png'
+STAT graze_rock_walls                2.0s object 190729 px, back faces 855 px (0.448%)
+01:04.015  render           | Saved: 'C:\t\out\inside_rock_walls.png'
+STAT inside_rock_walls               2.2s holes 0.0000% of directions
+STAT beauty_cube_open                3.9s 
+STAT diag_cube_open                  0.6s object 50250 px, back faces 4452 px (8.860%)
+STAT close_cube_open                 1.0s object 174746 px, back faces 15046 px (8.610%)
+STAT inside_cube_open                1.2s holes 1.6806% of directions
+STAT beauty_cube_smooth              6.7s 
+STAT diag_cube_smooth                0.9s object 52288 px, back faces 0 px (0.000%)
+STAT close_cube_smooth               1.9s object 177411 px, back faces 0 px (0.000%)
+STAT inside_cube_smooth              2.0s holes 0.0000% of directions
+STAT beauty_cube_walls               3.1s 
+STAT diag_cube_walls                 0.4s object 51427 px, back faces 0 px (0.000%)
+STAT close_cube_walls                0.9s object 180112 px, back faces 0 px (0.000%)
+STAT inside_cube_walls               1.3s holes 0.0000% of directions
+STAT beauty_rock_open                4.9s 
+STAT diag_rock_open                  0.7s object 48476 px, back faces 969 px (1.999%)
+STAT close_rock_open                 1.1s object 101449 px, back faces 2168 px (2.137%)
+STAT graze_rock_open                 1.5s object 190833 px, back faces 4743 px (2.485%)
+STAT inside_rock_open                1.9s holes 1.1555% of directions
+STAT beauty_rock_smooth              6.9s 
+STAT diag_rock_smooth                1.0s object 48675 px, back faces 240 px (0.493%)
+STAT close_rock_smooth               1.6s object 102162 px, back faces 671 px (0.657%)
+STAT graze_rock_smooth               2.3s object 191272 px, back faces 2385 px (1.247%)
+STAT inside_rock_smooth              2.4s holes 0.0000% of directions
+STAT beauty_rock_walls               5.8s 
+STAT diag_rock_walls                 0.9s object 48381 px, back faces 48 px (0.099%)
+STAT close_rock_walls                1.4s object 101562 px, back faces 124 px (0.122%)
+STAT graze_rock_walls                2.0s object 190729 px, back faces 855 px (0.448%)
+STAT inside_rock_walls               2.2s holes 0.0000% of directions
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 13:27:25)
+
+Blender quit
