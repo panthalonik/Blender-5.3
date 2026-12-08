@@ -1,0 +1,12 @@
+CHECK sculpt.unified_paint_settings True
+CHECK ups.use_unified_strength True True
+CHECK sculpt.show_low_resolution True
+CHECK sculpt.brush True
+CHECK prefs.system.gpu_backend True
+CHECK multires sculpt_levels True
+CHECK redraw_timer types ['DRAW', 'DRAW_SWAP', 'DRAW_WIN', 'DRAW_WIN_SWAP', 'ANIM_STEP', 'ANIM_PLAY', 'UNDO']
+D:\a\Blender-5.3\Blender-5.3\tests\check_attrs.py:7: DeprecationWarning: 'UnifiedPaintSettings.use_unified_strength' is expected to be removed in Blender 6.0
+  print("CHECK ups.use_unified_strength", hasattr(ups, "use_unified_strength"), hasattr(ups, "strength"))
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 13:27:25)
+
+Blender quit
