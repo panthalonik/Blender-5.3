@@ -31,13 +31,13 @@ przycisk **Bake Height Image** wypieka wysokość do obrazu i przełącza **Sour
 **Edges** – co się dzieje na ostrych krawędziach (Shade Flat lub ostre krawędzie przy Smooth
 by Angle) i na szwach UV:
 
-- *Open* (domyślnie) – każda ściana jest przesuwana wzdłuż własnej normalnej, szczeliny na
+- *Open* – każda ściana jest przesuwana wzdłuż własnej normalnej, szczeliny na
   ostrych krawędziach i szwach UV zostają otwarte (jak w buildach do 7).
 - *Smooth* – kierunek jest uśredniany między ścianami, powierzchnia na krawędzi pozostaje
   ciągła, a narożniki się zaokrąglają; szwy UV zamykają ścianki. Na bardzo prostych siatkach
   (sześcian z 8 wierzchołkami) faktura przy krawędziach jest lekko ukośna; z fazowanymi
   krawędziami lub gęstszą siatką efekt ogranicza się do samej krawędzi.
-- *Walls* – każda ściana jest przesuwana wzdłuż własnej normalnej, a szczeliny na krawędziach
+- *Walls* (domyślnie od buildu 14) – każda ściana jest przesuwana wzdłuż własnej normalnej, a szczeliny na krawędziach
   i szwach zamyka pionowa ścianka. Tekstura ścianki jest „zawinięta” z powierzchni, a jej
   wysokość daje ściance rzeźbę w cieniowaniu.
 
@@ -52,6 +52,13 @@ Midlevel) każdej ściany jest przesuwana wzdłuż jej własnej normalnej, więc
 („płetwa”, widoczna od tyłu jako ciemna plama). Im większy displacement w stosunku do kąta
 krawędzi, tym ich więcej. Pomaga Midlevel bliżej 0 (więcej wypychania niż wciskania) albo
 sfazowanie ostrych krawędzi siatki.
+
+**Soften Seams** (od buildu 14, domyślnie 1, w trybach Smooth i Walls) zmiękcza szwy UV: w
+każdym wierzchołku szwu wysokości wszystkich wysp UV, które się w nim spotykają, są sprowadzane do
+ich średniej, a poprawka płynnie wygasa w głąb wysp na odległość Soften Seams × Scale. Uskoki na
+szwach (np. przy Box UV) są przez to dużo niższe, ścianki zostają tylko na resztę różnicy
+między wierzchołkami. Poprawka jest liniowa w trójkącie, więc nie kosztuje nic przy renderze.
+0 wyłącza zmiękczanie.
 
 Brzegi otwartych siatek (np. krawędź płaszczyzny) nie dostają ścianek w żadnym trybie.
 

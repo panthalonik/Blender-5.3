@@ -1,5 +1,5 @@
 diff --git a/intern/cycles/app/cycles_xml.cpp b/intern/cycles/app/cycles_xml.cpp
-index b50d7fd5..8920be32 100644
+index b50d7fd5..8d987c75 100644
 --- a/intern/cycles/app/cycles_xml.cpp
 +++ b/intern/cycles/app/cycles_xml.cpp
 @@ -16,6 +16,7 @@
@@ -19,7 +19,7 @@ index b50d7fd5..8920be32 100644
  #include "app/cycles_xml.h"
  
  CCL_NAMESPACE_BEGIN
-@@ -349,6 +352,108 @@ static void xml_read_shader_graph(XMLReadState &state, Shader *shader, const xml
+@@ -349,6 +352,109 @@ static void xml_read_shader_graph(XMLReadState &state, Shader *shader, const xml
      }
    }
  
@@ -69,6 +69,7 @@ index b50d7fd5..8920be32 100644
 +    }
 +    xml_read_float(&hf.filter_radius, graph_node, "heightfield_filter");
 +    xml_read_int(&hf.max_resolution, graph_node, "heightfield_resolution");
++    xml_read_float(&hf.seam_softening, graph_node, "heightfield_seam_soften");
 +    string edges;
 +    if (xml_read_string(&edges, graph_node, "heightfield_edges")) {
 +      hf.edges = (edges == "smooth") ? ShaderHeightfield::EDGES_SMOOTH :
@@ -674,7 +675,7 @@ index 40237380..5d528e1e 100644
  
  
 diff --git a/intern/cycles/blender/addon/properties.py b/intern/cycles/blender/addon/properties.py
-index 1d140a11..ebd992b5 100644
+index 1d140a11..9f064be4 100644
 --- a/intern/cycles/blender/addon/properties.py
 +++ b/intern/cycles/blender/addon/properties.py
 @@ -10,6 +10,7 @@ from bpy.props import (
@@ -697,7 +698,7 @@ index 1d140a11..ebd992b5 100644
  def update_world(self, context):
      # Force a depsgraph update, because add-on properties don't.
      # (at least not from the UI, see #138071)
-@@ -1253,6 +1259,122 @@ class CyclesMaterialSettings(bpy.types.PropertyGroup):
+@@ -1253,6 +1259,131 @@ class CyclesMaterialSettings(bpy.types.PropertyGroup):
          min=0.001, max=1000.0, soft_min=0.1, soft_max=10.0, precision=4
      )
  
@@ -785,7 +786,16 @@ index 1d140a11..ebd992b5 100644
 +             "Displace every face along its own normal and close sharp edges and UV seams with "
 +             "walls", 2),
 +        ),
-+        default='OPEN',
++        default='WALLS',
++        update=update_heightfield,
++    )
++    heightfield_seam_soften: FloatProperty(
++        name="Soften Seams",
++        description="Bring the heights of both sides of UV seams together at the seam vertices, "
++                    "fading out over this distance relative to the displacement scale, so seams "
++                    "show smaller steps. 0 keeps the texture as it is (Smooth and Walls edges)",
++        default=1.0,
++        min=0.0, soft_max=4.0,
 +        update=update_heightfield,
 +    )
 +    heightfield_uv_map: StringProperty(
@@ -821,10 +831,10 @@ index 1d140a11..ebd992b5 100644
      def register(cls):
          bpy.types.Material.cycles = PointerProperty(
 diff --git a/intern/cycles/blender/addon/ui.py b/intern/cycles/blender/addon/ui.py
-index fac30423..745d8bac 100644
+index fac30423..50c230d5 100644
 --- a/intern/cycles/blender/addon/ui.py
 +++ b/intern/cycles/blender/addon/ui.py
-@@ -2079,6 +2079,126 @@ class CYCLES_MATERIAL_PT_settings_surface(CyclesButtonsPanel, Panel):
+@@ -2079,6 +2079,132 @@ class CYCLES_MATERIAL_PT_settings_surface(CyclesButtonsPanel, Panel):
          self.draw_shared(self, context.material)
  
  
@@ -923,6 +933,9 @@ index fac30423..745d8bac 100644
 +            elif image:
 +                row.label(text=image.name, icon='IMAGE_DATA')
 +            col.prop(cmat, "heightfield_edges")
++            sub = col.column()
++            sub.active = cmat.heightfield_edges != 'OPEN'
++            sub.prop(cmat, "heightfield_seam_soften")
 +            col.prop(cmat, "heightfield_filter")
 +            col.prop(cmat, "heightfield_resolution")
 +            if problem:
@@ -933,6 +946,9 @@ index fac30423..745d8bac 100644
 +        col.prop(cmat, "heightfield_scale")
 +        col.prop(cmat, "heightfield_midlevel")
 +        col.prop(cmat, "heightfield_edges")
++        sub = col.column()
++        sub.active = cmat.heightfield_edges != 'OPEN'
++        sub.prop(cmat, "heightfield_seam_soften")
 +        col.prop(cmat, "heightfield_filter")
 +        col.prop(cmat, "heightfield_resolution")
 +        col.separator()
@@ -951,7 +967,7 @@ index fac30423..745d8bac 100644
  class CYCLES_MATERIAL_PT_settings_volume(CyclesButtonsPanel, Panel):
      bl_label = "Volume"
      bl_translation_context = i18n_contexts.id_id
-@@ -2671,6 +2791,7 @@ classes = (
+@@ -2671,6 +2797,7 @@ classes = (
      CYCLES_MATERIAL_PT_settings,
      CYCLES_MATERIAL_PT_settings_surface,
      CYCLES_MATERIAL_PT_settings_volume,
@@ -960,7 +976,7 @@ index fac30423..745d8bac 100644
      CYCLES_RENDER_PT_bake_influence,
      CYCLES_RENDER_PT_bake_selected_to_active,
 diff --git a/intern/cycles/blender/shader.cpp b/intern/cycles/blender/shader.cpp
-index eb35726b..11ddf764 100644
+index eb35726b..24e3138e 100644
 --- a/intern/cycles/blender/shader.cpp
 +++ b/intern/cycles/blender/shader.cpp
 @@ -2,6 +2,7 @@
@@ -993,7 +1009,7 @@ index eb35726b..11ddf764 100644
  #include "DNA_light_types.h"
  #include "DNA_material_types.h"
  #include "DNA_world_types.h"
-@@ -84,6 +90,176 @@ static int validate_enum_value(const int value, const int num_values, const int
+@@ -84,6 +90,177 @@ static int validate_enum_value(const int value, const int num_values, const int
    return value;
  }
  
@@ -1141,6 +1157,7 @@ index eb35726b..11ddf764 100644
 +      hf.filter_radius = get_float(cmat, "heightfield_filter");
 +      hf.max_resolution = max(get_enum(cmat, "heightfield_resolution"), 0);
 +      hf.edges = clamp(get_enum(cmat, "heightfield_edges"), 0, 2);
++      hf.seam_softening = max(get_float(cmat, "heightfield_seam_soften"), 0.0f);
 +      LOG_INFO << "Heightfield of " << shader->name << ": image " << BKE_id_name(b_image->id)
 +               << " " << hf.width << "x" << hf.height << ", " << src.ops.size()
 +               << " value operations, scale " << hf.scale << ", midlevel " << hf.midlevel
@@ -1170,7 +1187,7 @@ index eb35726b..11ddf764 100644
  static DisplacementMethod get_displacement_method(blender::Material &b_mat)
  {
    const int value = b_mat.displacement_method;
-@@ -921,6 +1097,9 @@ static ShaderNode *add_node(Scene *scene,
+@@ -921,6 +1098,9 @@ static ShaderNode *add_node(Scene *scene,
      get_tex_mapping(image, &b_texture_mapping);
  
      if (b_image) {
@@ -1180,7 +1197,7 @@ index eb35726b..11ddf764 100644
        const blender::eImageSource b_image_source = blender::eImageSource(b_image->source);
        blender::PointerRNA image_rna_ptr = RNA_id_pointer_create(&b_image->id);
        image->set_colorspace(ustring(b_image->colorspace_settings.name));
-@@ -1747,6 +1926,7 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
+@@ -1747,6 +1927,7 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
  
        /* create nodes */
        if (b_mat.nodetree) {
@@ -1188,7 +1205,7 @@ index eb35726b..11ddf764 100644
          add_nodes(scene, *b_engine, *b_data, *b_scene, b_depsgraph, graph.get(), *b_mat.nodetree);
        }
        else {
-@@ -1769,6 +1949,7 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
+@@ -1769,6 +1950,7 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
        shader->set_volume_interpolation_method(get_volume_interpolation(cmat));
        shader->set_volume_step_rate(get_float(cmat, "volume_step_rate"));
        shader->set_displacement_method(get_displacement_method(b_mat));
@@ -1462,10 +1479,10 @@ index 7d803ea1..66b05bc1 100644
    geom/motion_gsplat.h
    geom/motion_point.h
 diff --git a/intern/cycles/kernel/data_arrays.h b/intern/cycles/kernel/data_arrays.h
-index 82587f15..e646a58f 100644
+index 82587f15..190008ec 100644
 --- a/intern/cycles/kernel/data_arrays.h
 +++ b/intern/cycles/kernel/data_arrays.h
-@@ -76,6 +76,25 @@ KERNEL_DATA_ARRAY(KernelParticle, particles)
+@@ -76,6 +76,29 @@ KERNEL_DATA_ARRAY(KernelParticle, particles)
  KERNEL_DATA_ARRAY(uint, svm_nodes)
  KERNEL_DATA_ARRAY(KernelShader, shaders)
  
@@ -1480,6 +1497,10 @@ index 82587f15..e646a58f 100644
 +/* Offset direction (xyz) and position index (w, as uint bits) of the three corners of every
 + * heightfield triangle, at the same offsets as heightfield_tri_st. */
 +KERNEL_DATA_ARRAY(float4, heightfield_tri_dir)
++/* Height correction of every corner of every heightfield triangle (same offsets as
++ * heightfield_tri_st), added to the texture height with the barycentric weights. Softens UV
++ * seams: both sides meet at the vertices of the seam. */
++KERNEL_DATA_ARRAY(float, heightfield_tri_corr)
 +/* Per object: offset into heightfield_tri_st of the first triangle of its mesh, or -1. */
 +KERNEL_DATA_ARRAY(int, object_heightfield_offset)
 +/* Custom primitives of meshes with heightfield shells:
@@ -2045,10 +2066,10 @@ index a9d8faf3..d287212d 100644
  ccl_device_intersect bool scene_intersect(KernelGlobals kg,
 diff --git a/intern/cycles/kernel/geom/heightfield.h b/intern/cycles/kernel/geom/heightfield.h
 new file mode 100644
-index 00000000..b58202da
+index 00000000..d9c917da
 --- /dev/null
 +++ b/intern/cycles/kernel/geom/heightfield.h
-@@ -0,0 +1,1315 @@
+@@ -0,0 +1,1349 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -2104,6 +2125,9 @@ index 00000000..b58202da
 +  int corner[3];
 +  float lo;
 +  float hi;
++  /* Height corrections of the sorted vertices (seam softening), the surface is the texture height
++   * plus their barycentric interpolation. */
++  float corr[3];
 +  int width;
 +  int height;
 +  /* All offset directions are equal (flat surfaces), so the mapping to texture space is affine
@@ -2255,8 +2279,8 @@ index 00000000..b58202da
 +  prism.corner[1] = c1;
 +  prism.corner[2] = c2;
 +
-+  float lo = hf.lo;
-+  float hi = hf.hi;
++  float lo = hf.lo - hf.shell_margin;
++  float hi = hf.hi + hf.shell_margin;
 +  /* Avoid a degenerate shell for flat textures. */
 +  const float min_thickness = 1e-5f * (len(V[1] - V[0]) + len(V[2] - V[0])) + 1e-7f;
 +  if (hi - lo < min_thickness) {
@@ -2284,6 +2308,7 @@ index 00000000..b58202da
 +    prism.P[i] = V[c] + N[c] * lo;
 +    prism.P[i + 3] = V[c] + N[c] * hi;
 +    prism.st[i] = make_float2(st[c].x - shift_s, st[c].y - shift_t);
++    prism.corr[i] = kernel_data_fetch(heightfield_tri_corr, st_offset + c);
 +  }
 +}
 +
@@ -2889,6 +2914,15 @@ index 00000000..b58202da
 +    const float3 S_D = (heightfield_prism_tex(prism, idx[1]) - T0) * l_b[1] +
 +                       (heightfield_prism_tex(prism, idx[2]) - T0) * l_b[2] +
 +                       (heightfield_prism_tex(prism, idx[3]) - T0) * l_b[3];
++    /* Seam correction along the segment, linear in the barycentric weights: the surface is the
++     * texture height plus corr_O + corr_D * t, so the texture height is intersected by the
++     * segment with its height lowered by that. */
++    float corr_O = 0.0f, corr_D = 0.0f;
++    for (int i = 0; i < 4; i++) {
++      const float c = prism.corr[idx[i] % 3];
++      corr_O += l_a[i] * c;
++      corr_D += l_b[i] * c;
++    }
 +
 +    /* Wall where the ray crosses a seam side face below the surface, in either direction. The
 +     * part of the side face below the surface bounds the solid under the displaced surface of
@@ -2929,7 +2963,7 @@ index 00000000..b58202da
 +          }
 +        }
 +        const float3 S = S_O + S_D * t_face;
-+        const float H = heightfield_height(kg, hf, S.x, S.y);
++        const float H = heightfield_height(kg, hf, S.x, S.y) + corr_O + corr_D * t_face;
 +        if (S.z < H - 1e-4f * (prism.hi - prism.lo)) {
 +          /* Position along the face, from corner c + 1 to c + 2. */
 +          float w1 = 0.0f, w2 = 0.0f;
@@ -2987,8 +3021,8 @@ index 00000000..b58202da
 +    if (t_surface0 <= min(t_surface1, t_best) &&
 +        heightfield_segment_intersect(kg,
 +                                      hf,
-+                                      S_O,
-+                                      S_D,
++                                      make_float3(S_O.x, S_O.y, S_O.z - corr_O),
++                                      make_float3(S_D.x, S_D.y, S_D.z - corr_D),
 +                                      t_surface0,
 +                                      min(t_surface1, t_best),
 +                                      t_hit,
@@ -3198,7 +3232,28 @@ index 00000000..b58202da
 +  const float t = wa * prism.st[0].y + wb * prism.st[1].y + wc * prism.st[2].y;
 +
 +  float3 Ng_tex, N_tex;
-+  const float h = heightfield_eval(kg, hf, s, t, &Ng_tex, &N_tex);
++  float h = heightfield_eval(kg, hf, s, t, &Ng_tex, &N_tex);
++
++  /* Seam correction: its value here, and its gradient in texture space added to the gradient of
++   * the texture height. It is affine in the barycentric weights, which are affine in (s, t). */
++  h += wa * prism.corr[0] + wb * prism.corr[1] + wc * prism.corr[2];
++  if (prism.corr[0] != 0.0f || prism.corr[1] != 0.0f || prism.corr[2] != 0.0f) {
++    const float2 d1 = prism.st[1] - prism.st[0];
++    const float2 d2 = prism.st[2] - prism.st[0];
++    const float det = d1.x * d2.y - d1.y * d2.x;
++    if (det != 0.0f) {
++      /* (wb, wc) = M (s - s0, t - t0) with M the inverse of [d1 d2]. */
++      const float inv_det = 1.0f / det;
++      const float dc1 = prism.corr[1] - prism.corr[0];
++      const float dc2 = prism.corr[2] - prism.corr[0];
++      const float grad_s = (dc1 * d2.y - dc2 * d1.y) * inv_det;
++      const float grad_t = (-dc1 * d2.x + dc2 * d1.x) * inv_det;
++      Ng_tex.x -= grad_s;
++      Ng_tex.y -= grad_t;
++      N_tex.x -= grad_s;
++      N_tex.y -= grad_t;
++    }
++  }
 +  const float e = (wall_corner >= 0) ? wall_e :
 +                                       clamp((h - prism.lo) / (prism.hi - prism.lo), 0.0f, 1.0f);
 +
@@ -3392,10 +3447,10 @@ index ed9525fd..fc0ac38f 100644
      else {
        kernel_assert(sd->type == PRIMITIVE_MOTION_TRIANGLE);
 diff --git a/intern/cycles/kernel/types.h b/intern/cycles/kernel/types.h
-index d7b5f3cd..54edb984 100644
+index d7b5f3cd..03ebc060 100644
 --- a/intern/cycles/kernel/types.h
 +++ b/intern/cycles/kernel/types.h
-@@ -1730,10 +1730,43 @@ struct KernelShader {
+@@ -1730,10 +1730,45 @@ struct KernelShader {
    float cryptomatte_id;
    int flags;
    int pass_id;
@@ -3433,7 +3488,9 @@ index d7b5f3cd..54edb984 100644
 +  float hi;
 +  /* Height of one quantization step of the texels: height = lo + texel * step. */
 +  float step;
-+  int pad0;
++  /* The shells reach this much further than the texture range on both sides, for the seam
++   * corrections (heightfield_tri_corr) that move the surface by at most this much. */
++  float shell_margin;
 +};
 +static_assert_align(KernelHeightfield, 16);
 +
@@ -3453,10 +3510,10 @@ index a4377db5..cd9f9726 100644
    image.h
    image_cache.h
 diff --git a/intern/cycles/scene/devicescene.cpp b/intern/cycles/scene/devicescene.cpp
-index 56a0956b..7aa6e57f 100644
+index 56a0956b..67eba05b 100644
 --- a/intern/cycles/scene/devicescene.cpp
 +++ b/intern/cycles/scene/devicescene.cpp
-@@ -53,6 +53,14 @@ DeviceScene::DeviceScene(Device *device)
+@@ -53,6 +53,15 @@ DeviceScene::DeviceScene(Device *device)
        particles(device, "particles", MEM_GLOBAL),
        svm_nodes(device, "svm_nodes", MEM_GLOBAL),
        shaders(device, "shaders", MEM_GLOBAL),
@@ -3465,6 +3522,7 @@ index 56a0956b..7aa6e57f 100644
 +      heightfield_nodes(device, "heightfield_nodes", MEM_GLOBAL),
 +      heightfield_tri_st(device, "heightfield_tri_st", MEM_GLOBAL),
 +      heightfield_tri_dir(device, "heightfield_tri_dir", MEM_GLOBAL),
++      heightfield_tri_corr(device, "heightfield_tri_corr", MEM_GLOBAL),
 +      object_heightfield_offset(device, "object_heightfield_offset", MEM_GLOBAL),
 +      heightfield_patches(device, "heightfield_patches", MEM_GLOBAL),
 +      object_heightfield_patch_offset(device, "object_heightfield_patch_offset", MEM_GLOBAL),
@@ -3472,10 +3530,10 @@ index 56a0956b..7aa6e57f 100644
        sample_pattern_lut(device, "sample_pattern_lut", MEM_GLOBAL),
        ies_lights(device, "ies", MEM_GLOBAL),
 diff --git a/intern/cycles/scene/devicescene.h b/intern/cycles/scene/devicescene.h
-index 0979d028..09a507ab 100644
+index 0979d028..f847f160 100644
 --- a/intern/cycles/scene/devicescene.h
 +++ b/intern/cycles/scene/devicescene.h
-@@ -79,6 +79,16 @@ class DeviceScene {
+@@ -79,6 +79,17 @@ class DeviceScene {
    device_vector<int> svm_nodes;
    device_vector<KernelShader> shaders;
  
@@ -3485,6 +3543,7 @@ index 0979d028..09a507ab 100644
 +  device_vector<uint> heightfield_nodes;
 +  device_vector<float2> heightfield_tri_st;
 +  device_vector<float4> heightfield_tri_dir;
++  device_vector<float> heightfield_tri_corr;
 +  device_vector<int> object_heightfield_offset;
 +  device_vector<int4> heightfield_patches;
 +  device_vector<int> object_heightfield_patch_offset;
@@ -3493,7 +3552,7 @@ index 0979d028..09a507ab 100644
    device_vector<float> lookup_table;
  
 diff --git a/intern/cycles/scene/geometry.cpp b/intern/cycles/scene/geometry.cpp
-index 5f5a06ad..af5fdb86 100644
+index 5f5a06ad..688af30c 100644
 --- a/intern/cycles/scene/geometry.cpp
 +++ b/intern/cycles/scene/geometry.cpp
 @@ -27,9 +27,17 @@
@@ -3544,7 +3603,7 @@ index 5f5a06ad..af5fdb86 100644
  bool Geometry::has_motion_blur() const
  {
    if (!use_motion_blur) {
-@@ -447,6 +478,812 @@ void GeometryManager::geom_calc_offset(Scene *scene, BVHLayout bvh_layout)
+@@ -447,6 +478,1055 @@ void GeometryManager::geom_calc_offset(Scene *scene, BVHLayout bvh_layout)
    }
  }
  
@@ -3658,8 +3717,8 @@ index 5f5a06ad..af5fdb86 100644
 +    std::swap(c[0], c[1]);
 +  }
 +
-+  float lo = hf.lo;
-+  float hi = hf.hi;
++  float lo = hf.lo - hf.shell_margin();
++  float hi = hf.hi + hf.shell_margin();
 +  const float min_thickness = 1e-5f * (len(V[1] - V[0]) + len(V[2] - V[0])) + 1e-7f;
 +  if (hi - lo < min_thickness) {
 +    const float mid = 0.5f * (lo + hi);
@@ -3770,6 +3829,7 @@ index 5f5a06ad..af5fdb86 100644
 +                                  const ShaderHeightfield &hf,
 +                                  const int base_prim,
 +                                  const float2 tst[3],
++                                  const float tcorr[3],
 +                                  const int n,
 +                                  const int pi,
 +                                  const int pj,
@@ -3798,6 +3858,17 @@ index 5f5a06ad..af5fdb86 100644
 +
 +  float h_lo, h_hi;
 +  heightfield_height_range(hf, st, h_lo, h_hi);
++  /* Seam corrections, linear over the patch. */
++  {
++    float c_lo = FLT_MAX, c_hi = -FLT_MAX;
++    for (int k = 0; k < 3; k++) {
++      const float c = tcorr[0] * (1.0f - b[k].x - b[k].y) + tcorr[1] * b[k].x + tcorr[2] * b[k].y;
++      c_lo = min(c_lo, c);
++      c_hi = max(c_hi, c);
++    }
++    h_lo += c_lo;
++    h_hi += c_hi;
++  }
 +  h_lo = max(h_lo, maps.lo);
 +  h_hi = min(h_hi, maps.hi);
 +
@@ -3864,6 +3935,7 @@ index 5f5a06ad..af5fdb86 100644
 +                                         const Shader *shader,
 +                                         const float2 tst[3],
 +                                         const float4 tdir[3],
++                                         const float tcorr[3],
 +                                         const int seams,
 +                                         const float patch_texels,
 +                                         const float patch_height_factor,
@@ -3887,7 +3959,7 @@ index 5f5a06ad..af5fdb86 100644
 +    /* Degenerate triangle, bounded by its shell. */
 +    BoundBox box = BoundBox::empty;
 +    mesh->get_triangle(i).bounds_grow(mesh->get_position(), box);
-+    const float extent = max(fabsf(hf.lo), fabsf(hf.hi)) + 1e-6f;
++    const float extent = max(fabsf(hf.lo), fabsf(hf.hi)) + hf.shell_margin() + 1e-6f;
 +    box.min -= make_float3(extent);
 +    box.max += make_float3(extent);
 +    patches.push_back(make_int4(base_prim, 1, 0, 0));
@@ -3915,9 +3987,11 @@ index 5f5a06ad..af5fdb86 100644
 +  const int n = clamp(int(ceilf(heightfield_triangle_span(tst) / patch_size)), 1, 4096);
 +  for (int pj = 0; pj < n; pj++) {
 +    for (int pi = 0; pi + pj < n; pi++) {
-+      heightfield_add_patch(maps, hf, base_prim, tst, n, pi, pj, false, seams, patches, bounds);
++      heightfield_add_patch(
++          maps, hf, base_prim, tst, tcorr, n, pi, pj, false, seams, patches, bounds);
 +      if (pi + pj + 1 < n) {
-+        heightfield_add_patch(maps, hf, base_prim, tst, n, pi, pj, true, seams, patches, bounds);
++        heightfield_add_patch(
++            maps, hf, base_prim, tst, tcorr, n, pi, pj, true, seams, patches, bounds);
 +      }
 +    }
 +  }
@@ -4151,6 +4225,223 @@ index 5f5a06ad..af5fdb86 100644
 +  }
 +}
 +
++/* Displacement of the texture at texel position (s, t), interpolated like in the kernel. */
++static float heightfield_sample(const ShaderHeightfield &hf, const float s, const float t)
++{
++  const float fs0 = floorf(s);
++  const float ft0 = floorf(t);
++  const float fs = s - fs0;
++  const float ft = t - ft0;
++  auto texel = [&](const int x, const int y) {
++    const int xw = ((x % hf.width) + hf.width) % hf.width;
++    const int yw = ((y % hf.height) + hf.height) % hf.height;
++    return (hf.pixels[size_t(yw) * hf.width + xw] - hf.midlevel) * hf.scale;
++  };
++  const int x = int(fs0);
++  const int y = int(ft0);
++  const float h00 = texel(x, y);
++  const float h10 = texel(x + 1, y);
++  const float h01 = texel(x, y + 1);
++  const float h11 = texel(x + 1, y + 1);
++  return (fs >= ft) ? h00 + fs * (h10 - h00) + ft * (h11 - h10) :
++                      h00 + fs * (h11 - h01) + ft * (h01 - h00);
++}
++
++/* Seam softening: height corrections of the corners of all triangles (see heightfield_tri_corr
++ * in the kernel), for shaders with ShaderHeightfield::seam_softening.
++ *
++ * Corners at the same position with the same texture position (modulo repeats) are one node of
++ * a UV island. At a position with nodes of several islands (a vertex of a UV seam), the node of
++ * every island is corrected to the average height of all of them, so the displaced surfaces of
++ * both sides of the seam meet at its vertices. Away from seams the correction fades out over
++ * the softening distance: nodes take the average of their neighbors in the island, each damped
++ * by its distance. Between the vertices of a seam the remaining difference of both textures is
++ * closed by walls as before. */
++static void heightfield_seam_corrections(const Mesh *mesh,
++                                         const vector<const Shader *> &shaders,
++                                         const float2 *mesh_st,
++                                         const float4 *mesh_dir,
++                                         float *mesh_corr)
++{
++  const size_t num_triangles = mesh->num_triangles();
++  std::fill(mesh_corr, mesh_corr + 3 * num_triangles, 0.0f);
++  bool any = false;
++  for (size_t i = 0; i < num_triangles && !any; i++) {
++    any = shaders[i] && shaders[i]->heightfield.shell_margin() > 0.0f;
++  }
++  if (!any) {
++    return;
++  }
++  const packed_float3 *verts = mesh->get_position();
++
++  /* Nodes. Texture positions are compared in 1/16 texels, wrapped into the first repeat. */
++  struct NodeKey {
++    uint position;
++    const Shader *shader;
++    int64_t s;
++    int64_t t;
++    bool operator==(const NodeKey &other) const
++    {
++      return position == other.position && shader == other.shader && s == other.s &&
++             t == other.t;
++    }
++  };
++  struct NodeKeyHash {
++    size_t operator()(const NodeKey &k) const
++    {
++      return size_t(hash_uint2(hash_uint2(k.position, uint(uintptr_t(k.shader) >> 4)),
++                               hash_uint2(uint(k.s), uint(k.t))));
++    }
++  };
++  struct Node {
++    uint position;
++    const Shader *shader;
++    float2 st;
++  };
++  vector<int> corner_node(3 * num_triangles, -1);
++  vector<Node> nodes;
++  {
++    std::unordered_map<NodeKey, int, NodeKeyHash> index;
++    index.reserve(3 * num_triangles);
++    for (size_t i = 0; i < num_triangles; i++) {
++      const Shader *shader = shaders[i];
++      if (!shader || shader->heightfield.shell_margin() <= 0.0f) {
++        continue;
++      }
++      const ShaderHeightfield &hf = shader->heightfield;
++      for (int k = 0; k < 3; k++) {
++        const float2 st = mesh_st[i * 3 + k];
++        const float sw = st.x - floorf(st.x / float(hf.width)) * float(hf.width);
++        const float tw = st.y - floorf(st.y / float(hf.height)) * float(hf.height);
++        NodeKey key;
++        key.position = __float_as_uint(mesh_dir[i * 3 + k].w);
++        key.shader = shader;
++        key.s = int64_t(llroundf(sw * 16.0f)) % (int64_t(hf.width) * 16);
++        key.t = int64_t(llroundf(tw * 16.0f)) % (int64_t(hf.height) * 16);
++        const auto it = index.emplace(key, int(nodes.size()));
++        if (it.second) {
++          nodes.push_back({key.position, shader, st});
++        }
++        corner_node[i * 3 + k] = it.first->second;
++      }
++    }
++  }
++  const size_t num_nodes = nodes.size();
++
++  /* Fixed corrections at the vertices of seams. */
++  vector<float> corr(num_nodes, 0.0f);
++  vector<uint8_t> fixed(num_nodes, 0);
++  {
++    vector<int> order(num_nodes);
++    for (size_t n = 0; n < num_nodes; n++) {
++      order[n] = int(n);
++    }
++    std::sort(order.begin(), order.end(), [&](const int a, const int b) {
++      if (nodes[a].position != nodes[b].position) {
++        return nodes[a].position < nodes[b].position;
++      }
++      return nodes[a].shader < nodes[b].shader;
++    });
++    bool any_seam = false;
++    for (size_t first = 0; first < num_nodes;) {
++      size_t last = first + 1;
++      while (last < num_nodes && nodes[order[last]].position == nodes[order[first]].position &&
++             nodes[order[last]].shader == nodes[order[first]].shader)
++      {
++        last++;
++      }
++      if (last - first > 1) {
++        const ShaderHeightfield &hf = nodes[order[first]].shader->heightfield;
++        const float margin = hf.shell_margin();
++        double sum = 0.0;
++        for (size_t k = first; k < last; k++) {
++          const float2 st = nodes[order[k]].st;
++          sum += heightfield_sample(hf, st.x, st.y);
++        }
++        const float average = float(sum / double(last - first));
++        for (size_t k = first; k < last; k++) {
++          const int n = order[k];
++          corr[n] = clamp(average - heightfield_sample(hf, nodes[n].st.x, nodes[n].st.y),
++                          -margin,
++                          margin);
++          fixed[n] = 1;
++        }
++        any_seam = true;
++      }
++      first = last;
++    }
++    if (!any_seam) {
++      return;
++    }
++  }
++
++  /* Neighbors in the islands along triangle edges, with damping by length. */
++  vector<std::pair<int, std::pair<int, float>>> links;
++  links.reserve(6 * num_triangles);
++  for (size_t i = 0; i < num_triangles; i++) {
++    const Shader *shader = shaders[i];
++    if (corner_node[i * 3] < 0) {
++      continue;
++    }
++    const float distance = max(shader->heightfield.seam_softening *
++                                   fabsf(shader->heightfield.scale),
++                               1e-12f);
++    const Mesh::Triangle tri = mesh->get_triangle(i);
++    for (int k = 0; k < 3; k++) {
++      const int a = corner_node[i * 3 + k];
++      const int b = corner_node[i * 3 + (k + 1) % 3];
++      if (a == b) {
++        continue;
++      }
++      const float length = len(float3(verts[tri.v[k]]) - float3(verts[tri.v[(k + 1) % 3]]));
++      const float damping = expf(-length / distance);
++      links.push_back({a, {b, damping}});
++      links.push_back({b, {a, damping}});
++    }
++  }
++  std::sort(links.begin(), links.end());
++  vector<size_t> link_offset(num_nodes + 1, 0);
++  for (const auto &l : links) {
++    link_offset[l.first + 1]++;
++  }
++  for (size_t n = 0; n < num_nodes; n++) {
++    link_offset[n + 1] += link_offset[n];
++  }
++
++  /* Gauss-Seidel iterations of the damped average, until the corrections settle, with a limit on
++   * the work for huge meshes. */
++  float max_corr = 0.0f;
++  for (size_t n = 0; n < num_nodes; n++) {
++    max_corr = max(max_corr, fabsf(corr[n]));
++  }
++  const int max_iterations = int(
++      std::clamp(2e8 / double(max(links.size(), size_t(1))), 20.0, 2000.0));
++  for (int iteration = 0; iteration < max_iterations; iteration++) {
++    float change = 0.0f;
++    for (size_t n = 0; n < num_nodes; n++) {
++      if (fixed[n] || link_offset[n] == link_offset[n + 1]) {
++        continue;
++      }
++      float sum = 0.0f;
++      for (size_t l = link_offset[n]; l < link_offset[n + 1]; l++) {
++        sum += links[l].second.second * corr[links[l].second.first];
++      }
++      const float value = sum / float(link_offset[n + 1] - link_offset[n]);
++      change = max(change, fabsf(value - corr[n]));
++      corr[n] = value;
++    }
++    if (change <= 1e-5f * max_corr) {
++      break;
++    }
++  }
++
++  for (size_t c = 0; c < 3 * num_triangles; c++) {
++    if (corner_node[c] >= 0) {
++      mesh_corr[c] = corr[corner_node[c]];
++    }
++  }
++}
++
 +void GeometryManager::device_update_heightfield_st(DeviceScene *dscene,
 +                                                   Scene *scene,
 +                                                   const BVHLayout bvh_layout)
@@ -4171,6 +4462,7 @@ index 5f5a06ad..af5fdb86 100644
 +      geom->heightfield_patch_bounds.clear();
 +      geom->heightfield_st.clear();
 +      geom->heightfield_dir.clear();
++      geom->heightfield_corr.clear();
 +      geom->heightfield_cache_prim_offset = -1;
 +    }
 +  }
@@ -4181,6 +4473,9 @@ index 5f5a06ad..af5fdb86 100644
 +  dscene->heightfield_tri_dir.free();
 +  float4 *tri_dir = dscene->heightfield_tri_dir.alloc(max(num_st, size_t(1)));
 +  tri_dir[0] = zero_float4();
++  dscene->heightfield_tri_corr.free();
++  float *tri_corr = dscene->heightfield_tri_corr.alloc(max(num_st, size_t(1)));
++  tri_corr[0] = 0.0f;
 +
 +  size_t num_patches = 0;
 +
@@ -4191,6 +4486,7 @@ index 5f5a06ad..af5fdb86 100644
 +    Mesh *mesh = static_cast<Mesh *>(geom);
 +    float2 *mesh_st = st + geom->heightfield_st_offset;
 +    float4 *mesh_dir = tri_dir + geom->heightfield_st_offset;
++    float *mesh_corr = tri_corr + geom->heightfield_st_offset;
 +    const size_t num_triangles = mesh->num_triangles();
 +
 +    /* Reuse the patches when neither the mesh nor the heightfields of its shaders changed, for
@@ -4198,6 +4494,7 @@ index 5f5a06ad..af5fdb86 100644
 +    bool reuse = !mesh->is_modified() && mesh->heightfield_cache_prim_offset >= 0 &&
 +                 mesh->heightfield_st.size() == 3 * num_triangles &&
 +                 mesh->heightfield_dir.size() == 3 * num_triangles &&
++                 mesh->heightfield_corr.size() == 3 * num_triangles &&
 +                 !mesh->heightfield_patches.empty();
 +    for (Node *node : mesh->get_used_shaders()) {
 +      if (static_cast<const Shader *>(node)->need_update_heightfield) {
@@ -4207,6 +4504,7 @@ index 5f5a06ad..af5fdb86 100644
 +    if (reuse) {
 +      std::copy(mesh->heightfield_st.begin(), mesh->heightfield_st.end(), mesh_st);
 +      std::copy(mesh->heightfield_dir.begin(), mesh->heightfield_dir.end(), mesh_dir);
++      std::copy(mesh->heightfield_corr.begin(), mesh->heightfield_corr.end(), mesh_corr);
 +      const int prim_delta = int(mesh->prim_offset) - mesh->heightfield_cache_prim_offset;
 +      if (prim_delta != 0) {
 +        for (int4 &patch : mesh->heightfield_patches) {
@@ -4260,6 +4558,7 @@ index 5f5a06ad..af5fdb86 100644
 +
 +    vector<uint8_t> seams;
 +    heightfield_directions_and_seams(mesh, shaders, mesh_st, mesh_dir, seams);
++    heightfield_seam_corrections(mesh, shaders, mesh_st, mesh_dir, mesh_corr);
 +
 +    /* Patches of every triangle, a grid of about HEIGHTFIELD_PATCH_TEXELS texels. Triangles are
 +     * processed in blocks in parallel, the patches of a block are in order of its triangles. */
@@ -4297,6 +4596,7 @@ index 5f5a06ad..af5fdb86 100644
 +                                       shaders[i],
 +                                       &mesh_st[i * 3],
 +                                       &mesh_dir[i * 3],
++                                       &mesh_corr[i * 3],
 +                                       seams[i],
 +                                       patch_texels,
 +                                       patch_height_factor,
@@ -4334,6 +4634,7 @@ index 5f5a06ad..af5fdb86 100644
 +    num_patches += mesh_patches;
 +    mesh->heightfield_st.assign(mesh_st, mesh_st + 3 * num_triangles);
 +    mesh->heightfield_dir.assign(mesh_dir, mesh_dir + 3 * num_triangles);
++    mesh->heightfield_corr.assign(mesh_corr, mesh_corr + 3 * num_triangles);
 +    mesh->heightfield_cache_prim_offset = int(mesh->prim_offset);
 +  }
 +
@@ -4351,13 +4652,14 @@ index 5f5a06ad..af5fdb86 100644
 +
 +  dscene->heightfield_tri_st.copy_to_device();
 +  dscene->heightfield_tri_dir.copy_to_device();
++  dscene->heightfield_tri_corr.copy_to_device();
 +  dscene->heightfield_patches.copy_to_device();
 +}
 +
  void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Progress &progress)
  {
    if (!need_update() && !need_flags_update) {
-@@ -511,6 +1348,13 @@ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Pro
+@@ -511,6 +1591,13 @@ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Pro
          }
        }
  
@@ -4371,7 +4673,7 @@ index 5f5a06ad..af5fdb86 100644
        if (shader->need_update_displacement) {
          /* tag displacement related sockets as modified */
          if (geom->is_mesh()) {
-@@ -995,6 +1839,7 @@ void GeometryManager::device_update(Device *device,
+@@ -995,6 +2082,7 @@ void GeometryManager::device_update(Device *device,
    const BVHLayout bvh_layout = BVHParams::best_bvh_layout(
        scene->params.bvh_layout, device->get_bvh_layout_mask(dscene->data.kernel_features));
    geom_calc_offset(scene, bvh_layout);
@@ -4379,7 +4681,7 @@ index 5f5a06ad..af5fdb86 100644
    if (true_displacement_used || curve_need_update_shadow_transparency) {
      const scoped_callback_timer timer([scene](double time) {
        if (scene->update_stats) {
-@@ -1154,6 +1999,7 @@ void GeometryManager::device_update(Device *device,
+@@ -1154,6 +2242,7 @@ void GeometryManager::device_update(Device *device,
      shader->need_update_uvs = false;
      shader->need_update_attribute = false;
      shader->need_update_displacement = false;
@@ -4387,21 +4689,22 @@ index 5f5a06ad..af5fdb86 100644
      shader->need_update_shadow_transparency = false;
      shader->shadow_transparency_needs_realloc = false;
    }
-@@ -1291,6 +2137,9 @@ void GeometryManager::device_free(Device *device, DeviceScene *dscene, bool forc
+@@ -1291,6 +2380,10 @@ void GeometryManager::device_free(Device *device, DeviceScene *dscene, bool forc
    dscene->attributes_normal.free_if_need_realloc(force_free);
    dscene->attributes_quaternion.free_if_need_realloc(force_free);
    dscene->attributes_spherical_harmonics_rest.free_if_need_realloc(force_free);
 +  dscene->heightfield_tri_st.free_if_need_realloc(force_free);
 +  dscene->heightfield_tri_dir.free_if_need_realloc(force_free);
++  dscene->heightfield_tri_corr.free_if_need_realloc(force_free);
 +  dscene->heightfield_patches.free_if_need_realloc(force_free);
  
    /* Signal for shaders like displacement not to do ray tracing. */
    dscene->data.bvh.bvh_layout = BVH_LAYOUT_NONE;
 diff --git a/intern/cycles/scene/geometry.h b/intern/cycles/scene/geometry.h
-index 4366c6f8..961cf0ad 100644
+index 4366c6f8..62255de7 100644
 --- a/intern/cycles/scene/geometry.h
 +++ b/intern/cycles/scene/geometry.h
-@@ -188,6 +188,27 @@ class Geometry : public Node {
+@@ -188,6 +188,28 @@ class Geometry : public Node {
  
    bool has_true_displacement() const;
    virtual bool has_motion_blur() const;
@@ -4425,11 +4728,12 @@ index 4366c6f8..961cf0ad 100644
 +   * offset. */
 +  vector<float2> heightfield_st;
 +  vector<float4> heightfield_dir;
++  vector<float> heightfield_corr;
 +  int heightfield_cache_prim_offset = -1;
    bool has_voxel_attributes() const;
  
    bool is_mesh() const
-@@ -299,6 +320,7 @@ class GeometryManager {
+@@ -299,6 +321,7 @@ class GeometryManager {
  
    /* Compute verts/triangles/curves offsets in global arrays. */
    void geom_calc_offset(Scene *scene, BVHLayout bvh_layout);
@@ -5013,7 +5317,7 @@ index 399000d2..2f8be371 100644
      if (geom->is_mesh()) {
        Mesh *mesh = static_cast<Mesh *>(geom);
 diff --git a/intern/cycles/scene/shader.cpp b/intern/cycles/scene/shader.cpp
-index 0a51f9d2..61a2a722 100644
+index 0a51f9d2..e1ee67f7 100644
 --- a/intern/cycles/scene/shader.cpp
 +++ b/intern/cycles/scene/shader.cpp
 @@ -23,6 +23,7 @@
@@ -5024,7 +5328,7 @@ index 0a51f9d2..61a2a722 100644
  #include "util/transform.h"
  
  #include "scene/shader.tables"
-@@ -122,6 +123,164 @@ Shader::Shader() : Node(get_node_type())
+@@ -122,6 +123,165 @@ Shader::Shader() : Node(get_node_type())
    shadow_transparency_needs_realloc = true;
  }
  
@@ -5057,6 +5361,7 @@ index 0a51f9d2..61a2a722 100644
 +  h = util_murmur_hash3(params, sizeof(params), h);
 +  h = util_murmur_hash3(uv_map.c_str(), uv_map.length(), h);
 +  h = util_murmur_hash3(&edges, sizeof(edges), h);
++  h = util_murmur_hash3(&seam_softening, sizeof(seam_softening), h);
 +  return (uint64_t(h) << 1) | 1;
 +}
 +
@@ -5189,7 +5494,7 @@ index 0a51f9d2..61a2a722 100644
  static float3 output_estimate_emission(ShaderOutput *output, bool &is_constant)
  {
    /* Only supports a few nodes for now, not arbitrary shader graphs. */
-@@ -396,6 +555,23 @@ void Shader::tag_update(Scene *scene)
+@@ -396,6 +556,23 @@ void Shader::tag_update(Scene *scene)
      node->global_attributes(this, &global_attributes);
    }
  
@@ -5213,7 +5518,7 @@ index 0a51f9d2..61a2a722 100644
    if (has_displacement) {
      if (displacement_method == DISPLACE_BOTH) {
        attributes.add(ATTR_STD_POSITION_UNDISPLACED);
-@@ -448,7 +624,8 @@ void Shader::tag_used(Scene *scene)
+@@ -448,7 +625,8 @@ void Shader::tag_used(Scene *scene)
  
  bool Shader::need_update_geometry() const
  {
@@ -5223,7 +5528,7 @@ index 0a51f9d2..61a2a722 100644
  }
  
  /* Shader Manager */
-@@ -610,6 +787,162 @@ void ShaderManager::device_update_post(Device *device,
+@@ -610,6 +788,163 @@ void ShaderManager::device_update_post(Device *device,
    /* This runs after kernels have been loaded, so can copy to device. */
    dscene->shaders.copy_to_device_if_modified();
    dscene->svm_nodes.copy_to_device_if_modified();
@@ -5310,6 +5615,7 @@ index 0a51f9d2..61a2a722 100644
 +    k.lo = hf.lo;
 +    k.hi = hf.hi;
 +    k.step = (hf.hi - hf.lo) / 65535.0f;
++    k.shell_margin = hf.shell_margin();
 +
 +    /* Displacement in object space, quantized to 16 bits between lo and hi. */
 +    uint16_t *h = texels + texel_offset;
@@ -5386,7 +5692,7 @@ index 0a51f9d2..61a2a722 100644
  }
  
  void ShaderManager::device_update_common(Device * /*device*/,
-@@ -626,6 +959,9 @@ void ShaderManager::device_update_common(Device * /*device*/,
+@@ -626,6 +961,9 @@ void ShaderManager::device_update_common(Device * /*device*/,
    KernelShader *kshader = dscene->shaders.alloc(scene->shaders.size());
    bool has_transparent_shadow = false;
  
@@ -5396,7 +5702,7 @@ index 0a51f9d2..61a2a722 100644
    for (Shader *shader : scene->shaders) {
      uint flag = 0;
  
-@@ -712,6 +1048,8 @@ void ShaderManager::device_update_common(Device * /*device*/,
+@@ -712,6 +1050,8 @@ void ShaderManager::device_update_common(Device * /*device*/,
      kshader->constant_emission[1] = shader->emission_estimate.y;
      kshader->constant_emission[2] = shader->emission_estimate.z;
      kshader->cryptomatte_id = util_hash_to_float(cryptomatte_id);
@@ -5405,7 +5711,7 @@ index 0a51f9d2..61a2a722 100644
      kshader++;
  
      has_transparent_shadow |= (flag & SD_HAS_TRANSPARENT_SHADOW) != 0;
-@@ -763,6 +1101,9 @@ void ShaderManager::device_free_common(Device * /*device*/, DeviceScene *dscene,
+@@ -763,6 +1103,9 @@ void ShaderManager::device_free_common(Device * /*device*/, DeviceScene *dscene,
    thin_film_table_offset_ = TABLE_OFFSET_INVALID;
  
    dscene->shaders.free();
@@ -5416,7 +5722,7 @@ index 0a51f9d2..61a2a722 100644
  
  void ShaderManager::add_default(Scene *scene)
 diff --git a/intern/cycles/scene/shader.h b/intern/cycles/scene/shader.h
-index 6c13f3ba..f6a7a16f 100644
+index 6c13f3ba..e24efa66 100644
 --- a/intern/cycles/scene/shader.h
 +++ b/intern/cycles/scene/shader.h
 @@ -24,6 +24,7 @@
@@ -5427,7 +5733,7 @@ index 6c13f3ba..f6a7a16f 100644
  
  CCL_NAMESPACE_BEGIN
  
-@@ -68,6 +69,54 @@ enum DisplacementMethod {
+@@ -68,6 +69,63 @@ enum DisplacementMethod {
   * volume and displacement, that the shader manager will compile and execute
   * separately. */
  
@@ -5464,7 +5770,10 @@ index 6c13f3ba..f6a7a16f 100644
 +    /* Displace along the shading normal and close sharp edges and seams with walls. */
 +    EDGES_WALLS = 2,
 +  };
-+  int edges = EDGES_OPEN;
++  int edges = EDGES_WALLS;
++  /* Soften UV seams: the heights of both sides meet at the vertices of a seam, the correction
++   * fades out over this distance relative to the displacement scale (0 for none). */
++  float seam_softening = 0.0f;
 +
 +  /* Displacement range of the texture, computed by Shader::set_heightfield(). */
 +  float lo = 0.0f;
@@ -5474,6 +5783,12 @@ index 6c13f3ba..f6a7a16f 100644
 +  {
 +    return use && width > 0 && height > 0 && pixels.size() == size_t(width) * size_t(height);
 +  }
++  /* Extra room of the shells beyond the texture range on both sides, for the seam corrections,
++   * which are clamped to it. */
++  float shell_margin() const
++  {
++    return (seam_softening > 0.0f && edges != EDGES_OPEN) ? 0.25f * (hi - lo) : 0.0f;
++  }
 +  /* Hash of the input heights and their filtering, and of everything given the former. */
 +  uint64_t pixels_hash() const;
 +  uint64_t hash(uint64_t pixels_hash) const;
@@ -5482,7 +5797,7 @@ index 6c13f3ba..f6a7a16f 100644
  class Shader : public Node {
   public:
    NODE_DECLARE
-@@ -88,6 +137,19 @@ class Shader : public Node {
+@@ -88,6 +146,19 @@ class Shader : public Node {
    /* displacement */
    NODE_SOCKET_API(DisplacementMethod, displacement_method)
  
@@ -5502,7 +5817,7 @@ index 6c13f3ba..f6a7a16f 100644
    float prev_volume_step_rate;
    bool prev_has_surface_shadow_transparency;
  
-@@ -279,6 +341,7 @@ class ShaderManager {
+@@ -279,6 +350,7 @@ class ShaderManager {
                                        Progress &progress) = 0;
  
    void device_update_common(Device *device, DeviceScene *dscene, Scene *scene, Progress &progress);
