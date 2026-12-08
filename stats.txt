@@ -1,0 +1,5 @@
+PERF plain            flat   0.93s  hft32f0  14.18s (first 16.43s, x15.2)  hff0.5   5.55s (first  6.28s, x6.0)  hf   5.54s (first  6.27s, x6.0)
+PERF mixz_sss         flat   1.42s  hft32f0  20.29s (first 20.80s, x14.3)  hff0.5   8.99s (first  8.41s, x6.3)  hf   7.40s (first  8.25s, x5.2)
+PERF mixz_ao          flat   1.26s  hft32f0  31.14s (first 31.92s, x24.8)  hff0.5  12.50s (first 13.28s, x10.0)  hf  12.42s (first 13.29s, x9.9)
+PERF snow             flat   1.82s  hft32f0  33.23s (first 34.04s, x18.3)  hff0.5  13.36s (first 14.07s, x7.3)  hf  13.38s (first 14.03s, x7.3)
+PERF plane            flat   1.25s  hft32f0   6.85s (first  7.14s, x5.5)  hff0.5   5.62s (first  6.14s, x4.5)  hf   5.41s (first  5.97s, x4.3)

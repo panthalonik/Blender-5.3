@@ -1,0 +1,55 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_perf_mix.py:38: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:03.782  render           | Saved: 'C:\t\out\plain_flat.png'
+00:04.704  render           | Saved: 'C:\t\out\plain_flat.png'
+00:21.250  render           | Saved: 'C:\t\out\plain_hft32f0.png'
+00:35.438  render           | Saved: 'C:\t\out\plain_hft32f0.png'
+00:41.782  render           | Saved: 'C:\t\out\plain_hff0.5.png'
+00:47.329  render           | Saved: 'C:\t\out\plain_hff0.5.png'
+00:53.688  render           | Saved: 'C:\t\out\plain_hf.png'
+00:59.235  render           | Saved: 'C:\t\out\plain_hf.png'
+PERF plain            flat   0.93s  hft32f0  14.18s (first 16.43s, x15.2)  hff0.5   5.55s (first  6.28s, x6.0)  hf   5.54s (first  6.27s, x6.0)
+01:00.875  render           | Saved: 'C:\t\out\mixz_sss_flat.png'
+01:02.297  render           | Saved: 'C:\t\out\mixz_sss_flat.png'
+01:23.172  render           | Saved: 'C:\t\out\mixz_sss_hft32f0.png'
+01:43.469  render           | Saved: 'C:\t\out\mixz_sss_hft32f0.png'
+01:51.954  render           | Saved: 'C:\t\out\mixz_sss_hff0.5.png'
+02:00.938  render           | Saved: 'C:\t\out\mixz_sss_hff0.5.png'
+02:09.282  render           | Saved: 'C:\t\out\mixz_sss_hf.png'
+02:16.672  render           | Saved: 'C:\t\out\mixz_sss_hf.png'
+PERF mixz_sss         flat   1.42s  hft32f0  20.29s (first 20.80s, x14.3)  hff0.5   8.99s (first  8.41s, x6.3)  hf   7.40s (first  8.25s, x5.2)
+02:18.141  render           | Saved: 'C:\t\out\mixz_ao_flat.png'
+02:19.391  render           | Saved: 'C:\t\out\mixz_ao_flat.png'
+02:51.407  render           | Saved: 'C:\t\out\mixz_ao_hft32f0.png'
+03:22.547  render           | Saved: 'C:\t\out\mixz_ao_hft32f0.png'
+03:35.907  render           | Saved: 'C:\t\out\mixz_ao_hff0.5.png'
+03:48.407  render           | Saved: 'C:\t\out\mixz_ao_hff0.5.png'
+04:01.782  render           | Saved: 'C:\t\out\mixz_ao_hf.png'
+04:14.204  render           | Saved: 'C:\t\out\mixz_ao_hf.png'
+PERF mixz_ao          flat   1.26s  hft32f0  31.14s (first 31.92s, x24.8)  hff0.5  12.50s (first 13.28s, x10.0)  hf  12.42s (first 13.29s, x9.9)
+04:16.250  render           | Saved: 'C:\t\out\snow_flat.png'
+04:18.079  render           | Saved: 'C:\t\out\snow_flat.png'
+04:52.204  render           | Saved: 'C:\t\out\snow_hft32f0.png'
+05:25.438  render           | Saved: 'C:\t\out\snow_hft32f0.png'
+05:39.579  render           | Saved: 'C:\t\out\snow_hff0.5.png'
+05:52.938  render           | Saved: 'C:\t\out\snow_hff0.5.png'
+06:07.047  render           | Saved: 'C:\t\out\snow_hf.png'
+06:20.422  render           | Saved: 'C:\t\out\snow_hf.png'
+PERF snow             flat   1.82s  hft32f0  33.23s (first 34.04s, x18.3)  hff0.5  13.36s (first 14.07s, x7.3)  hf  13.38s (first 14.03s, x7.3)
+06:21.860  render           | Saved: 'C:\t\out\plane_flat.png'
+06:23.094  render           | Saved: 'C:\t\out\plane_flat.png'
+06:30.297  render           | Saved: 'C:\t\out\plane_hft32f0.png'
+06:37.157  render           | Saved: 'C:\t\out\plane_hft32f0.png'
+06:43.344  render           | Saved: 'C:\t\out\plane_hff0.5.png'
+06:48.969  render           | Saved: 'C:\t\out\plane_hff0.5.png'
+06:55.000  render           | Saved: 'C:\t\out\plane_hf.png'
+07:00.407  render           | Saved: 'C:\t\out\plane_hf.png'
+PERF plane            flat   1.25s  hft32f0   6.85s (first  7.14s, x5.5)  hff0.5   5.62s (first  6.14s, x4.5)  hf   5.41s (first  5.97s, x4.3)
+PERF plain            flat   0.93s  hft32f0  14.18s (first 16.43s, x15.2)  hff0.5   5.55s (first  6.28s, x6.0)  hf   5.54s (first  6.27s, x6.0)
+PERF mixz_sss         flat   1.42s  hft32f0  20.29s (first 20.80s, x14.3)  hff0.5   8.99s (first  8.41s, x6.3)  hf   7.40s (first  8.25s, x5.2)
+PERF mixz_ao          flat   1.26s  hft32f0  31.14s (first 31.92s, x24.8)  hff0.5  12.50s (first 13.28s, x10.0)  hf  12.42s (first 13.29s, x9.9)
+PERF snow             flat   1.82s  hft32f0  33.23s (first 34.04s, x18.3)  hff0.5  13.36s (first 14.07s, x7.3)  hf  13.38s (first 14.03s, x7.3)
+PERF plane            flat   1.25s  hft32f0   6.85s (first  7.14s, x5.5)  hff0.5   5.62s (first  6.14s, x4.5)  hf   5.41s (first  5.97s, x4.3)
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 00:13:38)
+
+Blender quit
