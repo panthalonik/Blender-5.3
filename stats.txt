@@ -1,0 +1,1 @@
+TIME without  off_nocomp first    4.8s  second    0.9s  (480x270, 8 samples)
