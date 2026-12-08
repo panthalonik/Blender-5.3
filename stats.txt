@@ -1,0 +1,1 @@
+TIME without  s1_nocomp first   35.5s  second   28.3s  (960x540, 16 samples)
