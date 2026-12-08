@@ -43,6 +43,11 @@ def load_sources():
 
 class Shaders:
     def __init__(self):
+        if hasattr(gpu, "init"):
+            try:
+                gpu.init()   # background mode: create the GPU context
+            except Exception as exc:
+                print("gpu.init:", exc)
         src = load_sources()
         self.sh = {}
         for name, (samplers, pushes) in LAYOUT.items():
