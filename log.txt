@@ -1,0 +1,30 @@
+VERSION 5.3.0
+D:\a\Blender-5.3\Blender-5.3\tests\hf_auto.py:39: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:01.390  render           | Saved: 'C:\t\out\1_nodes.png'
+00:01.906  render           | Saved: 'C:\t\out\1_settings.png'
+COMPARE nodes vs settings            max 0.0000  pixels over 0.02: 0.000%
+00:02.094  render           | Saved: 'C:\t\out\1_off.png'
+CHECK heightfield changes the image: 25.7% of pixels
+00:02.187  cycles           | WARNING Heightfield of D not read from the Displacement output: the height comes from a node that is not supported (noise_texture), use Bake Height Image
+00:02.797  render           | Saved: 'C:\t\out\2_before.png'
+00:03.672  render           | Saved: 'C:\t\out\2_changed_persistent.png'
+00:03.750  cycles           | WARNING Heightfield of D not read from the Displacement output: the height comes from a node that is not supported (noise_texture), use Bake Height Image
+00:04.531  render           | Saved: 'C:\t\out\2_changed_scratch.png'
+COMPARE persistent vs scratch        max 0.0000  pixels over 0.02: 0.000%
+00:04.594  cycles           | WARNING Heightfield of D not read from the Displacement output: the height comes from a node that is not supported (noise_texture), use Bake Height Image
+00:05.187  render           | Saved: 'C:\t\out\3_before.png'
+00:05.765  render           | Saved: 'C:\t\out\3_moved_persistent.png'
+00:05.828  cycles           | WARNING Heightfield of D not read from the Displacement output: the height comes from a node that is not supported (noise_texture), use Bake Height Image
+00:06.437  render           | Saved: 'C:\t\out\3_moved_scratch.png'
+COMPARE moved vs scratch             max 0.0000  pixels over 0.02: 0.000%
+00:06.828  render           | Saved: 'C:\t\out\4_cube_open.png'
+00:07.187  render           | Saved: 'C:\t\out\4_cube_smooth.png'
+00:07.515  render           | Saved: 'C:\t\out\4_cube_walls.png'
+CHECK cube OPEN vs SMOOTH differ: 2.8% of pixels
+CHECK cube OPEN vs WALLS differ: 1.4% of pixels
+CHECK cube SMOOTH vs WALLS differ: 2.7% of pixels
+ALL CHECKS PASSED
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 01:11:22)
+
+Blender quit
