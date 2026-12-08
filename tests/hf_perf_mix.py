@@ -69,14 +69,25 @@ def material(variant, img, use_hf):
         snow = N("ShaderNodeBsdfPrincipled")
         snow.inputs["Base Color"].default_value = (0.86, 0.9, 0.94, 1)
         snow.inputs["Roughness"].default_value = 0.65
-        if variant in ("mixz_sss", "snow"):
-            snow.subsurface_method = 'RANDOM_WALK'
+        if variant in ("mixz_sss", "snow", "mixz_sss_burley", "snow_fast"):
+            snow.subsurface_method = 'BURLEY' if variant in ("mixz_sss_burley", "snow_fast") else 'RANDOM_WALK'
             snow.inputs["Subsurface Weight"].default_value = 0.3
             snow.inputs["Subsurface Scale"].default_value = 0.003
         f = fac.outputs["Result"]
-        if variant in ("mixz_ao", "mixz_ao_global", "snow"):
+        if variant in ("mixz_cavity", "snow_fast"):
+            # Cavities from the height texture instead of ambient occlusion: free.
+            cav = N("ShaderNodeMapRange")
+            cav.inputs["From Min"].default_value = 0.3
+            cav.inputs["From Max"].default_value = 0.6
+            L(tx.outputs["Color"], cav.inputs["Value"])
+            mul = N("ShaderNodeMath")
+            mul.operation = 'MULTIPLY'
+            L(f, mul.inputs[0])
+            L(cav.outputs["Result"], mul.inputs[1])
+            f = mul.outputs[0]
+        if variant in ("mixz_ao", "mixz_ao_global", "snow", "mixz_ao2"):
             ao = N("ShaderNodeAmbientOcclusion")
-            ao.samples = 4
+            ao.samples = 2 if variant == "mixz_ao2" else 4
             ao.only_local = variant != "mixz_ao_global"
             ao.inputs["Distance"].default_value = 0.6
             mul = N("ShaderNodeMath")
@@ -84,7 +95,7 @@ def material(variant, img, use_hf):
             L(f, mul.inputs[0])
             L(ao.outputs["AO"], mul.inputs[1])
             f = mul.outputs[0]
-        if variant in ("mixz_bump", "snow"):
+        if variant in ("mixz_bump", "snow", "snow_fast"):
             for strength, scale in ((0.12, 40.0), (0.25, 8.0)):
                 nz = N("ShaderNodeTexNoise")
                 nz.inputs["Scale"].default_value = scale
