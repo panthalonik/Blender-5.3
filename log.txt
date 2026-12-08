@@ -1,0 +1,64 @@
+From https://github.com/panthalonik/Blender-5.3
+ * branch            user-scenes -> FETCH_HEAD
+ * [new branch]      user-scenes -> origin/user-scenes
+joined 2 parts, 176706765 bytes
+STAGE open s1_nocomp
+00:15.313  blend            | Read blend: "C:\t\out\with.blend"
+00:15.469  color_management | WARNING scene view "Film / Agfacolor HDC 100 plus (raw)" not found, setting to "Standard".
+STAGE opened
+SCENE Scene engine CYCLES compositing True sequencer True view layers ['ViewLayer']
+OBJECT Camera CAMERA []
+OBJECT Plane MESH []
+OBJECT Rock Blocky MESH [('Strata Smooth by Angle', 'NODES', True), ('Strata Rock Surface', 'NODES', True), ('Box UV', 'NODES', True)]
+VARIANT s1 Material: edges WALLS soften 1.0 lod 2048; Material.001: edges WALLS soften 1.0 lod 2048
+STAGE evaluate
+EVALUATED Plane 4 verts 1 faces
+EVALUATED Rock Blocky 68904 verts 68902 faces
+STAGE render
+00:20.828  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+01:07.422  render           | Saved: 'C:\t\out\with_s1_nocomp.png'
+01:07.422  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+01:51.172  render           | Saved: 'C:\t\out\with_s1_nocomp.png'
+TIME with     s1_nocomp first   50.0s  second   43.8s  (960x540, 16 samples)
+STAGE open s0_nocomp
+01:51.172  blend            | Read blend: "C:\t\out\with.blend"
+01:51.328  color_management | WARNING scene view "Film / Agfacolor HDC 100 plus (raw)" not found, setting to "Standard".
+STAGE opened
+SCENE Scene engine CYCLES compositing True sequencer True view layers ['ViewLayer']
+OBJECT Camera CAMERA []
+OBJECT Plane MESH []
+OBJECT Rock Blocky MESH [('Strata Smooth by Angle', 'NODES', True), ('Strata Rock Surface', 'NODES', True), ('Box UV', 'NODES', True)]
+VARIANT s0 Material: edges WALLS soften 0.0 lod 2048; Material.001: edges WALLS soften 0.0 lod 2048
+STAGE evaluate
+EVALUATED Plane 4 verts 1 faces
+EVALUATED Rock Blocky 68904 verts 68902 faces
+STAGE render
+01:56.609  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+02:31.563  render           | Saved: 'C:\t\out\with_s0_nocomp.png'
+02:31.563  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+03:05.188  render           | Saved: 'C:\t\out\with_s0_nocomp.png'
+TIME with     s0_nocomp first   38.4s  second   33.6s  (960x540, 16 samples)
+STAGE open off_nocomp
+03:05.188  blend            | Read blend: "C:\t\out\with.blend"
+03:05.344  color_management | WARNING scene view "Film / Agfacolor HDC 100 plus (raw)" not found, setting to "Standard".
+STAGE opened
+SCENE Scene engine CYCLES compositing True sequencer True view layers ['ViewLayer']
+OBJECT Camera CAMERA []
+OBJECT Plane MESH []
+OBJECT Rock Blocky MESH [('Strata Smooth by Angle', 'NODES', True), ('Strata Rock Surface', 'NODES', True), ('Box UV', 'NODES', True)]
+VARIANT off Material: edges WALLS soften 1.0 lod 2048; Material.001: edges WALLS soften 1.0 lod 2048
+STAGE evaluate
+EVALUATED Plane 4 verts 1 faces
+EVALUATED Rock Blocky 68904 verts 68902 faces
+STAGE render
+03:10.438  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+03:24.469  render           | Saved: 'C:\t\out\with_off_nocomp.png'
+03:24.469  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+03:38.063  render           | Saved: 'C:\t\out\with_off_nocomp.png'
+TIME with     off_nocomp first   17.3s  second   13.6s  (960x540, 16 samples)
+TIME with     s1_nocomp first   50.0s  second   43.8s  (960x540, 16 samples)
+TIME with     s0_nocomp first   38.4s  second   33.6s  (960x540, 16 samples)
+TIME with     off_nocomp first   17.3s  second   13.6s  (960x540, 16 samples)
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 08:02:59)
+
+Blender quit
