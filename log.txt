@@ -1,0 +1,12 @@
+RESULT build already has Camera.postfx: True
+RESULT defaults False 0.0 5.0 0.0 3 0.261799 0.0010000000474974513 0.0 2.0 0.0005000000237487257 0.25
+RESULT system props before: {'postfx': <bpy id prop: owner="CAC", name="postfx", address=0x000002616C20DC18>}
+RESULT group type: IDPropertyGroup
+RESULT key enabled int 1
+RESULT key bloom_power float 12.5
+RESULT key glare_rays int 6
+RESULT key glare_angle float 0.5
+RESULT user props: []
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 21:56:50)
+
+Blender quit
