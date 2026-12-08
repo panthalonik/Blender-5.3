@@ -63,11 +63,22 @@ jobs:
 
       - name: Fetch Blender LFS files
         working-directory: C:\b\src
+        timeout-minutes: 40
         run: |
           # The GitHub mirror has no LFS objects, projects.blender.org has them.
+          # The server sometimes stalls: each attempt gets 10 minutes, finished objects are kept.
           git remote add lfs-fallback https://projects.blender.org/blender/blender.git
-          git lfs pull lfs-fallback
-          if ($LASTEXITCODE) { exit 1 }
+          for ($i = 1; $i -le 3; $i++) {
+            $p = Start-Process git -ArgumentList "lfs", "pull", "lfs-fallback" -NoNewWindow -PassThru
+            $null = $p.Handle
+            if ($p.WaitForExit(600000) -and $p.ExitCode -eq 0) { exit 0 }
+            if (-not $p.HasExited) {
+              Stop-Process -Id $p.Id -Force
+              Get-Process git-lfs -ErrorAction SilentlyContinue | Stop-Process -Force
+            }
+            Write-Host "LFS pull attempt $i failed or timed out"
+          }
+          exit 1
 
       - name: Fetch precompiled libraries (lib/windows_x64)
         working-directory: C:\b\src
