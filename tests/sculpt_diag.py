@@ -78,8 +78,9 @@ d = draw_time(area, region, 20)
 log("draw:   %.1f ms per frame (%.0f fps)" % (d * 1000, 1.0 / max(d, 1e-6)))
 
 brush = sc.brush
-ups = ctx.tool_settings.unified_paint_settings
-unified = getattr(ups, "use_unified_strength", False)
+# Unified settings moved from the tool settings to each paint mode in Blender 5.
+ups = getattr(sc, "unified_paint_settings", None) or getattr(ctx.tool_settings, "unified_paint_settings", None)
+unified = ups is not None and getattr(ups, "use_unified_strength", False)
 holder = ups if unified else brush
 old_strength = holder.strength
 holder.strength = 0.002
