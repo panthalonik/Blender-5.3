@@ -1,0 +1,8 @@
+PERF plain            flat   0.65s  hf   4.47s (first  4.83s, x6.9)
+PERF mixz_sss         flat   1.18s  hf   5.58s (first  6.17s, x4.7)
+PERF mixz_sss_burley  flat   0.74s  hf   4.39s (first  5.02s, x5.9)
+PERF mixz_ao          flat   0.96s  hf   9.66s (first 10.26s, x10.1)
+PERF mixz_ao2         flat   0.82s  hf   6.92s (first  7.60s, x8.4)
+PERF mixz_cavity      flat   0.69s  hf   4.52s (first  5.22s, x6.6)
+PERF snow             flat   1.36s  hf  10.29s (first 10.95s, x7.6)
+PERF snow_fast        flat   0.81s  hf   4.72s (first  5.44s, x5.8)

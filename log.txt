@@ -1,0 +1,53 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_perf_mix.py:39: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:02.891  render           | Saved: 'C:\t\out\plain_flat.png'
+00:03.531  render           | Saved: 'C:\t\out\plain_flat.png'
+00:08.438  render           | Saved: 'C:\t\out\plain_hf.png'
+00:12.906  render           | Saved: 'C:\t\out\plain_hf.png'
+PERF plain            flat   0.65s  hf   4.47s (first  4.83s, x6.9)
+00:14.313  render           | Saved: 'C:\t\out\mixz_sss_flat.png'
+00:15.484  render           | Saved: 'C:\t\out\mixz_sss_flat.png'
+00:21.719  render           | Saved: 'C:\t\out\mixz_sss_hf.png'
+00:27.297  render           | Saved: 'C:\t\out\mixz_sss_hf.png'
+PERF mixz_sss         flat   1.18s  hf   5.58s (first  6.17s, x4.7)
+00:28.188  render           | Saved: 'C:\t\out\mixz_sss_burley_flat.png'
+00:28.938  render           | Saved: 'C:\t\out\mixz_sss_burley_flat.png'
+00:34.031  render           | Saved: 'C:\t\out\mixz_sss_burley_hf.png'
+00:38.406  render           | Saved: 'C:\t\out\mixz_sss_burley_hf.png'
+PERF mixz_sss_burley  flat   0.74s  hf   4.39s (first  5.02s, x5.9)
+00:39.531  render           | Saved: 'C:\t\out\mixz_ao_flat.png'
+00:40.500  render           | Saved: 'C:\t\out\mixz_ao_flat.png'
+00:50.813  render           | Saved: 'C:\t\out\mixz_ao_hf.png'
+01:00.469  render           | Saved: 'C:\t\out\mixz_ao_hf.png'
+PERF mixz_ao          flat   0.96s  hf   9.66s (first 10.26s, x10.1)
+01:01.469  render           | Saved: 'C:\t\out\mixz_ao2_flat.png'
+01:02.281  render           | Saved: 'C:\t\out\mixz_ao2_flat.png'
+01:09.953  render           | Saved: 'C:\t\out\mixz_ao2_hf.png'
+01:16.875  render           | Saved: 'C:\t\out\mixz_ao2_hf.png'
+PERF mixz_ao2         flat   0.82s  hf   6.92s (first  7.60s, x8.4)
+01:17.734  render           | Saved: 'C:\t\out\mixz_cavity_flat.png'
+01:18.422  render           | Saved: 'C:\t\out\mixz_cavity_flat.png'
+01:23.703  render           | Saved: 'C:\t\out\mixz_cavity_hf.png'
+01:28.219  render           | Saved: 'C:\t\out\mixz_cavity_hf.png'
+PERF mixz_cavity      flat   0.69s  hf   4.52s (first  5.22s, x6.6)
+01:29.781  render           | Saved: 'C:\t\out\snow_flat.png'
+01:31.141  render           | Saved: 'C:\t\out\snow_flat.png'
+01:42.156  render           | Saved: 'C:\t\out\snow_hf.png'
+01:52.469  render           | Saved: 'C:\t\out\snow_hf.png'
+PERF snow             flat   1.36s  hf  10.29s (first 10.95s, x7.6)
+01:53.438  render           | Saved: 'C:\t\out\snow_fast_flat.png'
+01:54.234  render           | Saved: 'C:\t\out\snow_fast_flat.png'
+01:59.750  render           | Saved: 'C:\t\out\snow_fast_hf.png'
+02:04.469  render           | Saved: 'C:\t\out\snow_fast_hf.png'
+PERF snow_fast        flat   0.81s  hf   4.72s (first  5.44s, x5.8)
+PERF plain            flat   0.65s  hf   4.47s (first  4.83s, x6.9)
+PERF mixz_sss         flat   1.18s  hf   5.58s (first  6.17s, x4.7)
+PERF mixz_sss_burley  flat   0.74s  hf   4.39s (first  5.02s, x5.9)
+PERF mixz_ao          flat   0.96s  hf   9.66s (first 10.26s, x10.1)
+PERF mixz_ao2         flat   0.82s  hf   6.92s (first  7.60s, x8.4)
+PERF mixz_cavity      flat   0.69s  hf   4.52s (first  5.22s, x6.6)
+PERF snow             flat   1.36s  hf  10.29s (first 10.95s, x7.6)
+PERF snow_fast        flat   0.81s  hf   4.72s (first  5.44s, x5.8)
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-07 23:33:24)
+
+Blender quit
