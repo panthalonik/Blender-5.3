@@ -1,0 +1,3 @@
+PERF plain            flat   0.88s  hf   5.70s (first  6.65s, x6.5)
+PERF weather          flat   2.26s  hf   8.07s (first  8.80s, x3.6)
+PERF weather_cam      flat   1.97s  hf   6.79s (first  7.52s, x3.4)

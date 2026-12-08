@@ -1,0 +1,31 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_perf_mix.py:39: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:04.031  render           | Saved: 'C:\t\out\plain_flat.png'
+00:04.906  render           | Saved: 'C:\t\out\plain_flat.png'
+00:11.672  render           | Saved: 'C:\t\out\plain_hf.png'
+00:17.375  render           | Saved: 'C:\t\out\plain_hf.png'
+PERF plain            flat   0.88s  hf   5.70s (first  6.65s, x6.5)
+00:17.718  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+00:20.047  render           | Saved: 'C:\t\out\weather_flat.png'
+00:20.047  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+00:22.312  render           | Saved: 'C:\t\out\weather_flat.png'
+00:22.718  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+00:31.390  render           | Saved: 'C:\t\out\weather_hf.png'
+00:31.390  cycles           | WARNING Maximum number of closures exceeded: 77 > 64
+00:39.468  render           | Saved: 'C:\t\out\weather_hf.png'
+PERF weather          flat   2.26s  hf   8.07s (first  8.80s, x3.6)
+00:39.781  cycles           | WARNING Maximum number of closures exceeded: 89 > 64
+00:41.890  render           | Saved: 'C:\t\out\weather_cam_flat.png'
+00:41.890  cycles           | WARNING Maximum number of closures exceeded: 89 > 64
+00:43.875  render           | Saved: 'C:\t\out\weather_cam_flat.png'
+00:44.297  cycles           | WARNING Maximum number of closures exceeded: 89 > 64
+00:51.703  render           | Saved: 'C:\t\out\weather_cam_hf.png'
+00:51.703  cycles           | WARNING Maximum number of closures exceeded: 89 > 64
+00:58.500  render           | Saved: 'C:\t\out\weather_cam_hf.png'
+PERF weather_cam      flat   1.97s  hf   6.79s (first  7.52s, x3.4)
+PERF plain            flat   0.88s  hf   5.70s (first  6.65s, x6.5)
+PERF weather          flat   2.26s  hf   8.07s (first  8.80s, x3.6)
+PERF weather_cam      flat   1.97s  hf   6.79s (first  7.52s, x3.4)
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 01:11:22)
+
+Blender quit
