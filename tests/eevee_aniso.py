@@ -51,7 +51,7 @@ def build_scene():
     nt.links.new(sep.outputs["Z"], ramp.inputs[0])
     nt.links.new(ramp.outputs[0], bg.inputs[0])
 
-    bpy.ops.object.camera_add(location=(0, -9, 5.5), rotation=(1.0, 0, 0))
+    bpy.ops.object.camera_add(location=(0, -8.5, 7.5), rotation=(0.85, 0, 0))
     sc.camera = bpy.context.object
     bpy.ops.object.light_add(type='AREA', location=(2.5, -2, 4))
     bpy.context.object.data.energy = 400
@@ -86,13 +86,13 @@ def build_scene():
     # Row of discs: brushed metal with the default radial tangent.
     for i, (aniso, rot) in enumerate([(0.0, 0.0), (0.5, 0.0), (0.9, 0.0), (0.9, 0.25)]):
         bpy.ops.mesh.primitive_cylinder_add(vertices=96, radius=0.9, depth=0.1,
-                                            location=(-3.3 + 2.2 * i, 1.0, 0.05))
+                                            location=(-3.3 + 2.2 * i, -2.3, 0.05))
         bpy.ops.object.shade_smooth()
         bpy.context.object.data.materials.append(principled("disc_%d" % i, aniso, rot))
     # Spheres: Principled (radial tangent) and Glossy positive / negative.
     for i, mat in enumerate([principled("sph_p", 0.8), glossy("sph_g+", 0.8), glossy("sph_g-", -0.8)]):
         bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, radius=0.8,
-                                             location=(-2.4 + 2.4 * i, -1.6, 0.8))
+                                             location=(-2.4 + 2.4 * i, 0.9, 0.8))
         bpy.ops.object.shade_smooth()
         bpy.context.object.data.materials.append(mat)
     bpy.ops.mesh.primitive_plane_add(size=20)
