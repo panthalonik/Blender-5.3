@@ -1,0 +1,12 @@
+Info: Deleted 5 data-block(s)
+CASE grid 150 level 3 (1.4M faces): Draw         stroke 0.052 s  undo push 0.000 s  (subdivide 4.30 s)
+CASE grid 150 level 3 (1.4M faces): Clay Strips  stroke 0.109 s  undo push 0.000 s  (subdivide 4.30 s)
+CASE grid 150 level 3 (1.4M faces): Smooth       stroke 0.159 s  undo push 0.000 s  (subdivide 4.30 s)
+CASE grid 150 level 3: enter sculpt mode 0.51 s
+CASE grid 150 level 3 (1.4M faces): Draw         stroke 0.052 s  undo push 0.000 s  (subdivide 4.30 s)
+CASE grid 150 level 3 (1.4M faces): Clay Strips  stroke 0.109 s  undo push 0.000 s  (subdivide 4.30 s)
+CASE grid 150 level 3 (1.4M faces): Smooth       stroke 0.159 s  undo push 0.000 s  (subdivide 4.30 s)
+CASE grid 150 level 3: enter sculpt mode 0.51 s
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 16:10:18)
+
+Blender quit
