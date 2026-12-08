@@ -98,16 +98,27 @@ Weryfikacja: render powłoki porównany z siatką referencyjną (wierzchołek na
 przesunięty na CPU) daje ten sam obraz (różnice tylko na brzegu płaszczyzny, gdzie siatka
 referencyjna kończy się pół teksela wcześniej).
 
+## Inne zmiany w tym buildzie
+
+- **Anizotropia w EEVEE (przybliżona).** Anisotropic, Rotation i Tangent w Principled BSDF i Glossy BSDF
+  działają w EEVEE (viewport i render): normalna odblasku jest „wyginana” w poprzek włókna, jak w silnikach
+  gier, więc odblaski lamp i odbicia rozciągają się wzdłuż tangenta. Bez podłączonego tangenta używany jest
+  promienisty wokół osi Z, jak w Cycles. Przy Anisotropic = 0 obraz jest taki sam jak w zwykłym Blenderze.
+  To przybliżenie: kierunek i charakter odblasku zgadzają się z Cycles, kształt przy dużych lampach mniej.
+- **Undo sculptu na multires:** cofnięcie tuż po pociągnięciu czeka na spakowanie danych (wcześniej mogło nic
+  nie cofnąć). Zmienna środowiskowa `BLENDER_SCULPT_TIMING=1` (np. `tools/blender_sculpt_timing.bat` z gałęzi
+  `investigate-holes`) wypisuje w konsoli czasy undo, normalnych i buforów GPU sculptu.
+
 ## Układ repozytorium
 
 | Ścieżka | Zawartość |
 |---|---|
-| `patches/*.patch` | zmiany w kodzie Blendera, nakładane po kolei na tag `v5.3.0` |
+| `patches/*.patch` | zmiany w kodzie Blendera, nakładane po kolei na tag `v5.3.1` |
 | `.github/workflows/build-windows.yml` | build Windows x64 z jądrami CUDA `sm_86` i OptiX (RTX 30xx) |
 | `.github/workflows/test-windows.yml`, `tests/` | testy gotowego buildu na Windows (render na CPU, wyniki w gałęziach `test-results/N`) |
 
 Źródła Blendera nie są trzymane w tym repozytorium: CI pobiera oficjalny tag
-`v5.3.0` z `github.com/blender/blender`, biblioteki z `projects.blender.org`
+`v5.3.1` z `github.com/blender/blender`, biblioteki z `projects.blender.org`
 i nakłada łatki z `patches/`.
 
 ## Pobieranie buildu

@@ -1,0 +1,216 @@
+diff --git a/source/blender/gpu/shaders/material/gpu_shader_material_glossy.bsl.hh b/source/blender/gpu/shaders/material/gpu_shader_material_glossy.bsl.hh
+index a0792800..77d9b0f7 100644
+--- a/source/blender/gpu/shaders/material/gpu_shader_material_glossy.bsl.hh
++++ b/source/blender/gpu/shaders/material/gpu_shader_material_glossy.bsl.hh
+@@ -5,15 +5,55 @@
+ #pragma once
+ 
+ #include "gpu_shader_material_interface.bsl.hh"
++#include "gpu_shader_math_constants.bsl.hh"
+ #include "gpu_shader_math_vector_safe.bsl.hh"
+ 
++/* Approximate anisotropic specular (custom build, until EEVEE supports anisotropy).
++ *
++ * EEVEE stores a single normal and roughness per specular closure, so the elongated highlight
++ * of anisotropic GGX is approximated by bending the normal used for the specular closure, as
++ * done for reflections in game engines: the normal is moved towards the normal of a cylinder
++ * around the "grain" direction, which mirrors the view direction across the plane perpendicular
++ * to the grain. Lights and reflections then stretch along the tangent like on brushed metal or
++ * hair. Highlights are elongated along the tangent for positive anisotropy, like in Cycles where
++ * the roughness along the tangent is the larger one. Rough surfaces stretch more than smooth
++ * ones (the elongation of the GGX lobe grows with roughness). */
++float3 glossy_anisotropic_normal(
++    float3 N, float3 T, const float3 V, const float anisotropy, const float rotation, const float roughness)
++{
++  T = T - N * dot(N, T);
++  const float t_len = length(T);
++  if (anisotropy == 0.0f || t_len < 1e-6f) {
++    return N;
++  }
++  T /= t_len;
++  float3 B = cross(N, T);
++  if (rotation != 0.0f) {
++    const float angle = rotation * M_TAU;
++    const float3 T_rot = T * cos(angle) + B * sin(angle);
++    B = cross(N, T_rot);
++    T = T_rot;
++  }
++  /* Positive anisotropy stretches along the tangent (grain across it), negative across it. */
++  const float3 grain = (anisotropy > 0.0f) ? B : T;
++  const float3 grain_normal = cross(cross(grain, V), grain);
++  const float g_len = length(grain_normal);
++  if (g_len < 1e-6f) {
++    return N;
++  }
++  const float stretch = saturate(abs(anisotropy)) * saturate(5.0f * roughness);
++  const float3 bent = N + (grain_normal / g_len - N) * stretch;
++  const float b_len = length(bent);
++  return (b_len > 1e-6f) ? bent / b_len : N;
++}
++
+ [[node]]
+ void node_bsdf_glossy(float4 color,
+                       float roughness,
+-                      float /*anisotropy*/, /* Unsupported. */
+-                      float /*rotation*/,   /* Unsupported. */
++                      float anisotropy,
++                      float rotation,
+                       float3 N,
+-                      float3 /*T*/, /* Unsupported. */
++                      float3 T,
+                       float weight,
+                       const float do_multiscatter,
+                       [[resource_table]] KernelGlobals &kg,
+@@ -23,7 +63,7 @@ void node_bsdf_glossy(float4 color,
+   color = max(color, float4(0.0f));
+   roughness = saturate(roughness);
+   N = safe_normalize(N);
+-  /* anisotropy = clamp(anisotropy, -0.99f, 0.99f) */
++  anisotropy = clamp(anisotropy, -0.99f, 0.99f);
+ 
+   float3 V = coordinate_impl(kg, sd, sd.P, sd.N).incoming;
+   float NV = dot(N, V);
+@@ -32,7 +72,7 @@ void node_bsdf_glossy(float4 color,
+ 
+   ClosureReflection reflection_data;
+   reflection_data.color = weight * brdf;
+-  reflection_data.N = N;
++  reflection_data.N = glossy_anisotropic_normal(N, T, V, anisotropy, rotation, roughness);
+   reflection_data.roughness = roughness;
+ 
+   result = closure_eval(kg, sd, reflection_data);
+diff --git a/source/blender/gpu/shaders/material/gpu_shader_material_principled.bsl.hh b/source/blender/gpu/shaders/material/gpu_shader_material_principled.bsl.hh
+index 373e7e0b..5a9a33aa 100644
+--- a/source/blender/gpu/shaders/material/gpu_shader_material_principled.bsl.hh
++++ b/source/blender/gpu/shaders/material/gpu_shader_material_principled.bsl.hh
+@@ -5,9 +5,48 @@
+ #pragma once
+ 
+ #include "gpu_shader_material_interface.bsl.hh"
++#include "gpu_shader_math_constants.bsl.hh"
+ #include "gpu_shader_material_open_pbr_util.bsl.hh"
+ #include "gpu_shader_math_vector_safe.bsl.hh"
+ 
++/* Approximate anisotropic specular (custom build, until EEVEE supports anisotropy).
++ *
++ * EEVEE stores a single normal and roughness per specular closure, so the elongated highlight
++ * of anisotropic GGX is approximated by bending the normal used for the specular closure, as
++ * done for reflections in game engines: the normal is moved towards the normal of a cylinder
++ * around the "grain" direction, which mirrors the view direction across the plane perpendicular
++ * to the grain. Lights and reflections then stretch along the tangent like on brushed metal or
++ * hair. Highlights are elongated along the tangent for positive anisotropy, like in Cycles where
++ * the roughness along the tangent is the larger one. Rough surfaces stretch more than smooth
++ * ones (the elongation of the GGX lobe grows with roughness). */
++float3 principled_anisotropic_normal(
++    float3 N, float3 T, const float3 V, const float anisotropic, const float rotation, const float roughness)
++{
++  /* Tangent in the surface plane, rotated like in Cycles. */
++  T = T - N * dot(N, T);
++  const float t_len = length(T);
++  if (anisotropic <= 0.0f || t_len < 1e-6f) {
++    return N;
++  }
++  T /= t_len;
++  float3 B = cross(N, T);
++  if (rotation != 0.0f) {
++    const float angle = rotation * M_TAU;
++    B = cross(N, T * cos(angle) + B * sin(angle));
++  }
++  /* Grain across the stretch direction (the rotated tangent). */
++  const float3 grain = B;
++  const float3 grain_normal = cross(cross(grain, V), grain);
++  const float g_len = length(grain_normal);
++  if (g_len < 1e-6f) {
++    return N;
++  }
++  const float stretch = saturate(anisotropic) * saturate(5.0f * roughness);
++  const float3 bent = N + (grain_normal / g_len - N) * stretch;
++  const float b_len = length(bent);
++  return (b_len > 1e-6f) ? bent / b_len : N;
++}
++
+ float3 principled_eval_translucent(KernelGlobals &kg,
+                                    ShadingData &sd,
+                                    float3 weight,
+@@ -87,9 +126,9 @@ void node_bsdf_principled(float4 base_color,
+                           const float subsurface_anisotropy,
+                           const float specular_ior_level,
+                           const float4 specular_tint,
+-                          const float /*anisotropic*/,
+-                          const float /*anisotropic_rotation*/,
+-                          const float3 /*T*/,
++                          const float anisotropic,
++                          const float anisotropic_rotation,
++                          const float3 T,
+                           const float transmission_weight,
+                           const float /*transmission_dispersion_scale*/,
+                           const float /*transmission_dispersion_abbe_number*/,
+@@ -131,8 +170,6 @@ void node_bsdf_principled(float4 base_color,
+   specular.roughness = saturate(roughness);
+   specular.ior = max(ior, 1e-5f);
+   specular.weight = max(specular_ior_level * 2.0f, 0.0f);
+-  /* Not used by EEVEE */
+-  /* anisotropic = saturate(anisotropic); */
+ 
+   Transmission transmission;
+   transmission.tint = clamped_base_color;
+@@ -171,7 +208,11 @@ void node_bsdf_principled(float4 base_color,
+       kg, weight, clamped_base_color, specular, metallic, NV, multiggx, reflection_data);
+   weight = principled_eval_translucent(
+       kg, sd, weight, specular, transmission, N, NV, thin_wall, multiggx, reflection_data);
+-  weight = principled_eval_gloss(kg, sd, weight, specular, N, NV, multiggx, reflection_data);
++  /* The specular closure (gloss, metal and the reflection of glass) uses the bent normal,
++   * the energy lookups keep the shading normal. */
++  const float3 N_spec = principled_anisotropic_normal(
++      N, T, V, anisotropic, anisotropic_rotation, specular.roughness);
++  weight = principled_eval_gloss(kg, sd, weight, specular, N_spec, NV, multiggx, reflection_data);
+   weight = openpbr_eval_subsurface(kg, sd, weight, subsurface, thin_wall, N, diffuse_data);
+   openpbr_eval_diffuse(kg, sd, weight, base_color.rgb, N, diffuse_data);
+ 
+diff --git a/source/blender/nodes/shader/nodes/node_shader_bsdf_glossy.cc b/source/blender/nodes/shader/nodes/node_shader_bsdf_glossy.cc
+index e0eaa24e..ee0860ca 100644
+--- a/source/blender/nodes/shader/nodes/node_shader_bsdf_glossy.cc
++++ b/source/blender/nodes/shader/nodes/node_shader_bsdf_glossy.cc
+@@ -57,6 +57,12 @@ static int node_shader_gpu_bsdf_glossy(GPUMaterial *mat,
+   if (!in[4].link) {
+     GPU_link(mat, "world_normals_get", GPU_shading_data(), &in[4].link);
+   }
++  /* Default radial tangent around Z like Cycles, for the approximate EEVEE anisotropy. */
++  if (!in[5].link && in[2].socket_not_zero()) {
++    GPUNodeLink *orco = GPU_attribute(mat, CD_ORCO, "");
++    GPU_link(mat, "tangent_orco_z", orco, &orco);
++    GPU_link(mat, "node_tangent", orco, GPU_kernel_globals(), GPU_shading_data(), &in[5].link);
++  }
+ 
+   GPU_material_flag_set(mat, GPU_MATFLAG_GLOSSY);
+ 
+diff --git a/source/blender/nodes/shader/nodes/node_shader_bsdf_principled.cc b/source/blender/nodes/shader/nodes/node_shader_bsdf_principled.cc
+index c41d687e..7a57eed9 100644
+--- a/source/blender/nodes/shader/nodes/node_shader_bsdf_principled.cc
++++ b/source/blender/nodes/shader/nodes/node_shader_bsdf_principled.cc
+@@ -377,14 +377,18 @@ static int node_shader_gpu_bsdf_principled(GPUMaterial *mat,
+     GPU_link(mat, "world_normals_get", GPU_shading_data(), &in[SOCK_COAT_NORMAL_ID].link);
+   }
+ 
+-#if 0 /* Not used at the moment. */
+-  /* Tangents */
+-  if (!in[SOCK_TANGENT_ID].link) {
+-    GPUNodeLink *orco = GPU_attribute(CD_ORCO, "");
+-    GPU_link(mat, "tangent_orco_z", orco, &in[SOCK_TANGENT_ID].link);
+-    GPU_link(mat, "node_tangent", in[SOCK_TANGENT_ID].link, GPU_kernel_globals(), GPU_shading_data(), &in[SOCK_TANGENT_ID].link);
++  /* Tangents: default radial tangent around Z like Cycles, only when the approximate EEVEE
++   * anisotropy can use it (avoids the generated coordinates attribute otherwise). */
++  if (!in[SOCK_TANGENT_ID].link && in[SOCK_ANISOTROPIC_ID].socket_not_zero()) {
++    GPUNodeLink *orco = GPU_attribute(mat, CD_ORCO, "");
++    GPU_link(mat, "tangent_orco_z", orco, &orco);
++    GPU_link(mat,
++             "node_tangent",
++             orco,
++             GPU_kernel_globals(),
++             GPU_shading_data(),
++             &in[SOCK_TANGENT_ID].link);
+   }
+-#endif
+ 
+   bool use_diffuse = in[SOCK_SHEEN_WEIGHT_ID].socket_not_zero() ||
+                      (in[SOCK_METALLIC_ID].socket_not_one() &&

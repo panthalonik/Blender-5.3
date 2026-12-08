@@ -25,7 +25,7 @@ permissions:
   contents: write
 
 env:
-  BLENDER_TAG: v5.3.0
+  BLENDER_TAG: v5.3.1
   CUDA_VERSION: 12.9.1
   OPTIX_TAG: v9.0.0
   DLSS_TAG: v310.9.1
