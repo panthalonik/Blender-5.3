@@ -1,0 +1,23 @@
+Mesa 26.3.1 mesa3d-26.3.1-release-msvc.7z
+copied opengl32.dll
+copied libgallium_wgl.dll
+copied dxil.dll
+00:00.016  color_management | Using config from OCIO: "C:\t\x\blender-5.3-pdisp-windows-x64-20261208-22\5.3\datafiles\colormanagement\config.ocio"
+00:20.907  render           | Saved: 'C:\t\out\aniso_blender_eevee.png'
+RESULT BLENDER_EEVEE 20.5 s
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 21:56:50)
+
+Blender quit
+
+D:\a\Blender-5.3\Blender-5.3\tests\eevee_aniso.py:41: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  world.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\eevee_aniso.py:65: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\eevee_aniso.py:76: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\eevee_aniso.py:102: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  floor.use_nodes = True
+
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 21:56:50)
+
+Blender quit
