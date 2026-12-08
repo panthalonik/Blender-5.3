@@ -1,0 +1,63 @@
+00:23.125  render           | Saved: 'C:\t\out\low_rock_s0.png'
+STAT low_rock_s0              22.1s dark pixels (<0.02) 11.40%
+00:24.453  render           | Saved: 'C:\t\out\graze_rock_s0.png'
+STAT graze_rock_s0             1.2s back faces 0.091%
+00:26.156  render           | Saved: 'C:\t\out\inside_rock_s0.png'
+STAT inside_rock_s0            1.6s holes 0.0008% of directions
+00:50.421  render           | Saved: 'C:\t\out\low_rock_s1.png'
+STAT low_rock_s1              24.2s dark pixels (<0.02) 11.23%
+00:51.953  render           | Saved: 'C:\t\out\graze_rock_s1.png'
+STAT graze_rock_s1             1.4s back faces 0.448%
+00:53.750  render           | Saved: 'C:\t\out\inside_rock_s1.png'
+STAT inside_rock_s1            1.7s holes 0.0000% of directions
+01:18.015  render           | Saved: 'C:\t\out\low_rock_s2.png'
+STAT low_rock_s2              24.2s dark pixels (<0.02) 11.20%
+01:19.515  render           | Saved: 'C:\t\out\graze_rock_s2.png'
+STAT graze_rock_s2             1.4s back faces 0.447%
+01:21.296  render           | Saved: 'C:\t\out\inside_rock_s2.png'
+STAT inside_rock_s2            1.7s holes 0.0000% of directions
+01:45.406  render           | Saved: 'C:\t\out\low_rock_s4.png'
+STAT low_rock_s4              24.0s dark pixels (<0.02) 11.19%
+01:46.890  render           | Saved: 'C:\t\out\graze_rock_s4.png'
+STAT graze_rock_s4             1.4s back faces 0.443%
+01:48.640  render           | Saved: 'C:\t\out\inside_rock_s4.png'
+STAT inside_rock_s4            1.7s holes 0.0000% of directions
+01:58.703  render           | Saved: 'C:\t\out\low_cube_s0.png'
+STAT low_cube_s0              10.0s dark pixels (<0.02) 0.04%
+01:59.734  render           | Saved: 'C:\t\out\inside_cube_s0.png'
+STAT inside_cube_s0            1.0s holes 0.0008% of directions
+02:09.984  render           | Saved: 'C:\t\out\low_cube_s1.png'
+STAT low_cube_s1              10.2s dark pixels (<0.02) 0.03%
+02:11.046  render           | Saved: 'C:\t\out\inside_cube_s1.png'
+STAT inside_cube_s1            1.0s holes 0.0000% of directions
+02:21.250  render           | Saved: 'C:\t\out\low_cube_s2.png'
+STAT low_cube_s2              10.1s dark pixels (<0.02) 0.03%
+02:22.312  render           | Saved: 'C:\t\out\inside_cube_s2.png'
+STAT inside_cube_s2            1.0s holes 0.0000% of directions
+02:32.484  render           | Saved: 'C:\t\out\low_cube_s4.png'
+STAT low_cube_s4              10.1s dark pixels (<0.02) 0.03%
+02:33.546  render           | Saved: 'C:\t\out\inside_cube_s4.png'
+STAT inside_cube_s4            1.0s holes 0.0000% of directions
+STAT low_rock_s0              22.1s dark pixels (<0.02) 11.40%
+STAT graze_rock_s0             1.2s back faces 0.091%
+STAT inside_rock_s0            1.6s holes 0.0008% of directions
+STAT low_rock_s1              24.2s dark pixels (<0.02) 11.23%
+STAT graze_rock_s1             1.4s back faces 0.448%
+STAT inside_rock_s1            1.7s holes 0.0000% of directions
+STAT low_rock_s2              24.2s dark pixels (<0.02) 11.20%
+STAT graze_rock_s2             1.4s back faces 0.447%
+STAT inside_rock_s2            1.7s holes 0.0000% of directions
+STAT low_rock_s4              24.0s dark pixels (<0.02) 11.19%
+STAT graze_rock_s4             1.4s back faces 0.443%
+STAT inside_rock_s4            1.7s holes 0.0000% of directions
+STAT low_cube_s0              10.0s dark pixels (<0.02) 0.04%
+STAT inside_cube_s0            1.0s holes 0.0008% of directions
+STAT low_cube_s1              10.2s dark pixels (<0.02) 0.03%
+STAT inside_cube_s1            1.0s holes 0.0000% of directions
+STAT low_cube_s2              10.1s dark pixels (<0.02) 0.03%
+STAT inside_cube_s2            1.0s holes 0.0000% of directions
+STAT low_cube_s4              10.1s dark pixels (<0.02) 0.03%
+STAT inside_cube_s4            1.0s holes 0.0000% of directions
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 08:02:59)
+
+Blender quit
