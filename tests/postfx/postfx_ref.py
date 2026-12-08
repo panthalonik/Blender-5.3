@@ -66,8 +66,13 @@ def grid(h, w):
 
 # ----------------------------------------------------------------------------- steps
 
+PFX_MAX = 65504.0
+
+
 def source(img, cutoff):
     rgb = img[..., :3]
+    with np.errstate(invalid="ignore"):
+        rgb = np.where(rgb > 0.0, np.minimum(rgb, PFX_MAX), 0.0).astype(np.float32)
     lum = rgb @ LUMA
     scale = np.maximum(lum - cutoff, 0.0) / np.maximum(lum, 1e-6)
     s = np.zeros_like(img)

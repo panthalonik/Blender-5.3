@@ -95,6 +95,22 @@ def worker(out, w, h):
             worst = max(worst, float(np.percentile(d, 99.9)))
         ref_tiles.append(to_display(ref))
         gpu_tiles.append(to_display(g))
+    # NaN / Inf pixels (half float overflow in the viewport) must stay local
+    bad = img.copy()
+    bad[50, 100, :3] = np.inf
+    bad[200, 300, 1] = np.nan
+    p = R.Params(bloom_power=10.0, glare_power=10.0)
+    g = G.apply(sh, bad, film, p)
+    ref = R.apply(bad, film, p)
+    nonfinite = int((~np.isfinite(g[..., :3])).any(axis=2).sum())
+    good = np.isfinite(ref[..., :3]).all(axis=2) & np.isfinite(g[..., :3]).all(axis=2)
+    d = np.abs(g[..., :3] - ref[..., :3])[good] / (np.abs(ref[..., :3])[good] + 0.01)
+    print(f"RESULT nan_inf: non-finite pixels in output {nonfinite} (expected 2), "
+          f"rel diff max {d.max():.2e}", flush=True)
+    if nonfinite > 2:
+        raise SystemExit("NaN / Inf spread")
+    ref_tiles.append(to_display(np.nan_to_num(ref, posinf=0, neginf=0)))
+    gpu_tiles.append(to_display(np.nan_to_num(g, posinf=0, neginf=0)))
     save_sheet(os.path.join(out, "postfx_ref.png"), ref_tiles)
     save_sheet(os.path.join(out, "postfx_gpu.png"), gpu_tiles)
     print(f"RESULT worst p99.9 relative difference GPU vs reference: {worst:.2e}", flush=True)

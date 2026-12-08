@@ -25,6 +25,8 @@ vec4 pfx_bilinear(sampler2D t, vec2 pos, bool zero_outside)
   return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
 }
 
+#define PFX_MAX 65504.0
+
 #define PFX_TEXEL \
   ivec2 texel = ivec2(gl_GlobalInvocationID.xy); \
   if (texel.x >= imageSize(out_img).x || texel.y >= imageSize(out_img).y) { \
@@ -37,9 +39,14 @@ void main()
 {
   PFX_TEXEL
   vec4 c = texelFetch(in_tx, texel, 0);
-  float lum = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+  /* NaN -> 0, negative -> 0, Inf (half float overflow, fireflies) -> PFX_MAX: one bad pixel must
+   * not spread over the whole image through the blur pyramid. */
+  vec3 rgb = vec3((c.r > 0.0) ? min(c.r, PFX_MAX) : 0.0,
+                  (c.g > 0.0) ? min(c.g, PFX_MAX) : 0.0,
+                  (c.b > 0.0) ? min(c.b, PFX_MAX) : 0.0);
+  float lum = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
   float scale = max(lum - cutoff, 0.0) / max(lum, 1e-6);
-  imageStore(out_img, texel, vec4(c.rgb * scale, 0.0));
+  imageStore(out_img, texel, vec4(rgb * scale, 0.0));
 }
 
 //@ down
