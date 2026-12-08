@@ -1,0 +1,48 @@
+From https://github.com/panthalonik/Blender-5.3
+ * branch            user-scenes -> FETCH_HEAD
+ * [new branch]      user-scenes -> origin/user-scenes
+joined 2 parts, 176646283 bytes
+STAGE open off_nomod
+00:16.922  blend            | Read blend: "C:\t\out\without.blend"
+00:17.094  color_management | WARNING scene view "Film / Agfacolor HDC 100 plus (raw)" not found, setting to "Standard".
+STAGE opened
+SCENE Scene engine CYCLES compositing True sequencer True view layers ['ViewLayer']
+OBJECT Camera CAMERA []
+OBJECT Plane MESH []
+OBJECT Rock Blocky MESH [('Strata Smooth by Angle', 'NODES', True), ('Strata Rock Surface', 'NODES', True), ('Box UV', 'NODES', True)]
+VARIANT off Material: edges WALLS soften 1.0 lod 2048; Material.001: edges WALLS soften 1.0 lod 2048
+STAGE evaluate
+EVALUATED Plane 4 verts 1 faces
+EVALUATED Rock Blocky 17104 verts 17349 faces
+STAGE render
+00:19.281  gpu.vulkan       | WARNING Unable to initialize a Vulkan 1.1 instance.
+Warning! Using result of ChoosePixelFormat.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Warning! Using result of ChoosePixelFormat.
+Warning! Using result of ChoosePixelFormat.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Warning! Using result of ChoosePixelFormat.
+Warning! Using result of ChoosePixelFormat.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Warning! Using result of ChoosePixelFormat.
+Warning! Using result of ChoosePixelFormat.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Implementation unexpectedly missing WGL_ARB_extensions_string.  Probably a libepoxy bug.
+Warning! Using result of ChoosePixelFormat.
+Error   : EXCEPTION_ACCESS_VIOLATION
+Address : 0x00007FF725A58710
+Module  : blender.exe
+Thread  : 00000e7c
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 08:02:59)
+Writing: C:\Users\RUNNER~1\AppData\Local\Temp\without.crash.txt
