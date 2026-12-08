@@ -67,7 +67,7 @@ if len(argv) >= 2 and argv[0] == "--worker":
 else:
     blend = os.path.abspath(argv[0])
     percentage = argv[1] if len(argv) > 1 else ""
-    if os.path.isdir(blend):
+    if os.path.isdir(blend) and os.environ.get("GITHUB_ACTIONS"):
         # Test runner: OUTDIR "name;percentage" with the scene from the user-scenes branch.
         parts = (argv[1] if len(argv) > 1 else "with;5").split(";")
         percentage = parts[1] if len(parts) > 1 else "5"
@@ -84,7 +84,23 @@ else:
                 k += 1
         blend = path
         os.environ["HF_TEST_CPU"] = "1"
+    if os.path.isdir(blend):
+        found = sorted(f for f in os.listdir(blend) if f.lower().endswith(".blend"))
+        if len(found) == 1:
+            blend = os.path.join(blend, found[0])
+        else:
+            print("\nPodaj plik .blend, nie folder. Pliki w tym folderze: %s\n" % ", ".join(found))
+            sys.exit(1)
+    if not os.path.isfile(blend):
+        folder = os.path.dirname(blend)
+        found = sorted(f for f in os.listdir(folder) if f.lower().endswith(".blend")) \
+            if os.path.isdir(folder) else []
+        print("\nNie ma pliku: %s\nPliki .blend w tym folderze: %s\n" % (
+            blend, ", ".join(found) or "(brak folderu albo plikow)"))
+        sys.exit(1)
+    print("Scene: %s" % blend, flush=True)
     lines = []
+    errors = []
     for label, texels, factor in SETTINGS:
         env = dict(os.environ)
         env.pop("CYCLES_HEIGHTFIELD_PATCH_TEXELS", None)
@@ -101,11 +117,14 @@ else:
         found = [l for l in r.stdout.splitlines() if l.startswith("HFRESULT")]
         line = found[0][9:] if found else "%s failed (exit code %d)" % (label, r.returncode)
         if not found:
-            print(r.stdout[-3000:], r.stderr[-3000:])
+            tail = "\n".join((r.stdout + "\n" + r.stderr).splitlines()[-40:])
+            print(tail)
+            errors.append("--- %s ---\n%s" % (label, tail))
         print(line, flush=True)
         lines.append(line)
-    text = ("Render time in seconds: first = with building the scene, second = render only.\n" +
-            "\n".join(lines) + "\n")
+    text = ("Scene: %s\n" % blend +
+            "Render time in seconds: first = with building the scene, second = render only.\n" +
+            "\n".join(lines) + "\n" + ("\nErrors:\n" + "\n".join(errors) + "\n" if errors else ""))
     with open(os.path.join(os.path.dirname(blend), "hf_gpu_patch.txt"), "w") as f:
         f.write(text)
     print("\n" + text)
