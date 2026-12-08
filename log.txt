@@ -1,0 +1,35 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_holes.py:71: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:07.532  render           | Saved: 'C:\t\out\beauty_rock_walls.png'
+STAT beauty_rock_walls               6.0s 
+00:08.563  render           | Saved: 'C:\t\out\diag_rock_walls.png'
+STAT diag_rock_walls                 0.9s object 35234 px, back faces 306 px (0.868%)
+00:10.157  render           | Saved: 'C:\t\out\close_rock_walls.png'
+STAT close_rock_walls                1.5s object 75503 px, back faces 714 px (0.946%)
+00:12.375  render           | Saved: 'C:\t\out\graze_rock_walls.png'
+STAT graze_rock_walls                2.1s object 136303 px, back faces 2088 px (1.532%)
+00:15.750  render           | Saved: 'C:\t\out\inside_rock_walls.png'
+STAT inside_rock_walls               3.2s holes 0.0058% of directions
+00:23.219  render           | Saved: 'C:\t\out\beauty_rock_smooth.png'
+STAT beauty_rock_smooth              7.3s 
+00:24.391  render           | Saved: 'C:\t\out\diag_rock_smooth.png'
+STAT diag_rock_smooth                1.0s object 34374 px, back faces 1253 px (3.645%)
+00:26.188  render           | Saved: 'C:\t\out\close_rock_smooth.png'
+STAT close_rock_smooth               1.7s object 74253 px, back faces 3050 px (4.108%)
+00:28.641  render           | Saved: 'C:\t\out\graze_rock_smooth.png'
+STAT graze_rock_smooth               2.3s object 135755 px, back faces 6854 px (5.049%)
+00:31.813  render           | Saved: 'C:\t\out\inside_rock_smooth.png'
+STAT inside_rock_smooth              3.0s holes 0.0123% of directions
+STAT beauty_rock_walls               6.0s 
+STAT diag_rock_walls                 0.9s object 35234 px, back faces 306 px (0.868%)
+STAT close_rock_walls                1.5s object 75503 px, back faces 714 px (0.946%)
+STAT graze_rock_walls                2.1s object 136303 px, back faces 2088 px (1.532%)
+STAT inside_rock_walls               3.2s holes 0.0058% of directions
+STAT beauty_rock_smooth              7.3s 
+STAT diag_rock_smooth                1.0s object 34374 px, back faces 1253 px (3.645%)
+STAT close_rock_smooth               1.7s object 74253 px, back faces 3050 px (4.108%)
+STAT graze_rock_smooth               2.3s object 135755 px, back faces 6854 px (5.049%)
+STAT inside_rock_smooth              3.0s holes 0.0123% of directions
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-12-08 00:13:38)
+
+Blender quit
