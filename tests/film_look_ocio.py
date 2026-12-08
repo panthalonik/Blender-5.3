@@ -50,6 +50,9 @@ def env_for(root):
     e["BLENDER_USER_CONFIG"] = os.path.join(root, "res", "config")
     e["BLENDER_USER_SCRIPTS"] = os.path.join(root, "scripts")
     e["BLENDER_USER_DATAFILES"] = os.path.join(root, "res", "datafiles")
+    cfg = os.path.join(root, "res", "datafiles", "colormanagement", "config.ocio")
+    if os.path.isfile(cfg):   # the runner's Blender does not pick the user datafiles copy up by itself
+        e["OCIO"] = cfg
     return e
 
 
