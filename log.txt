@@ -1,0 +1,216 @@
+D:\a\Blender-5.3\Blender-5.3\tests\lens_render.py:37: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  world.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\lens_render.py:51: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  floor.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\lens_render.py:63: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:07.515  render           | Saved: 'C:\t\out\00_pinhole.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 00_pinhole {"time": 5.81, "center_lum": 1.3714284896850586, "corner_lum": 0.17795397341251373, "nan": 0, "Z_center": 5.637296199798584, "Z_bottom": 4.368581295013428, "Z_zero_frac": 0.0, "Mist_center": 0.28226006031036377, "Mist_bottom": 0.22271355986595154, "Mist_zero_frac": 0.0}
+00:14.547  render           | Saved: 'C:\t\out\01_thin_lens_f2.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 01_thin_lens_f2 {"time": 6.27, "center_lum": 1.424908995628357, "corner_lum": 0.17795397341251373, "nan": 0, "Z_center": 5.6371965408325195, "Z_bottom": 4.369174480438232, "Z_zero_frac": 0.0, "Mist_center": 0.2822340130805969, "Mist_bottom": 0.222714364528656, "Mist_zero_frac": 0.0}
+00:22.281  render           | Saved: 'C:\t\out\02_physical_no_dof.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 02_physical_no_dof {"time": 7.7, "center_lum": 1.5401209592819214, "corner_lum": 0.17795397341251373, "nan": 0, "Z_center": 5.637355804443359, "Z_bottom": 4.346663475036621, "Z_zero_frac": 0.0, "Mist_center": 0.28227388858795166, "Mist_bottom": 0.2216312289237976, "Mist_zero_frac": 0.0}
+00:29.390  render           | Saved: 'C:\t\out\03_physical_f2.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 03_physical_f2 {"time": 7.08, "center_lum": 1.4193788766860962, "corner_lum": 0.04630396515130997, "nan": 0, "Z_center": 5.637195587158203, "Z_bottom": 4.356274127960205, "Z_zero_frac": 0.0, "Mist_center": 0.2822222411632538, "Mist_bottom": 0.2220512330532074, "Mist_zero_frac": 0.0}
+RESULT real lenses 49
+RESULT r00_10-100mm_f2.8_Zeiss_Vario-Sonnar lens 50.0 fstop 2.799999952316284 sensor 10.420000076293945
+00:41.172  render           | Saved: 'C:\t\out\r00_10-100mm_f2.8_Zeiss_Vario-Sonnar.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r00_10-100mm_f2.8_Zeiss_Vario-Sonnar {"time": 11.76, "center_lum": 0.4885282814502716, "corner_lum": 0.16122202575206757, "nan": 0, "Z_center": 5.621397972106934, "Z_bottom": 5.646871566772461, "Z_zero_frac": 0.0, "Mist_center": 0.28108906745910645, "Mist_bottom": 0.2827741503715515, "Mist_zero_frac": 0.0}
+RESULT r01_10mm_f1.6_Helios-58 lens 10.0 fstop 1.600000023841858 sensor 5.519999980926514
+00:48.703  render           | Saved: 'C:\t\out\r01_10mm_f1.6_Helios-58.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r01_10mm_f1.6_Helios-58 {"time": 7.5, "center_lum": 0.48044729232788086, "corner_lum": 0.23780596256256104, "nan": 0, "Z_center": 5.631584167480469, "Z_bottom": 5.322539329528809, "Z_zero_frac": 0.0, "Mist_center": 0.28178542852401733, "Mist_bottom": 0.26898419857025146, "Mist_zero_frac": 0.0}
+RESULT r02_13mm_f2.8_Nikon_R-UW_AF_Fisheye-Nikkor lens 13.0 fstop 2.869999885559082 sensor 24.559999465942383
+00:55.140  render           | Saved: 'C:\t\out\r02_13mm_f2.8_Nikon_R-UW_AF_Fisheye-Nikkor.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r02_13mm_f2.8_Nikon_R-UW_AF_Fisheye-Nikkor {"time": 6.41, "center_lum": 1.3206907510757446, "corner_lum": 0.116900734603405, "nan": 0, "Z_center": 8.643401145935059, "Z_bottom": 1.947122573852539, "Z_zero_frac": 0.0, "Mist_center": 0.4347617030143738, "Mist_bottom": 0.11201971024274826, "Mist_zero_frac": 0.0}
+RESULT r03_15mm_f4.0_Venus_Laowa_Wide_Angle_Macro lens 15.0 fstop 4.0 sensor 33.27000045776367
+01:02.312  render           | Saved: 'C:\t\out\r03_15mm_f4.0_Venus_Laowa_Wide_Angle_Macro.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r03_15mm_f4.0_Venus_Laowa_Wide_Angle_Macro {"time": 7.15, "center_lum": 1.149353265762329, "corner_lum": 0.0784853920340538, "nan": 0, "Z_center": 8.662836074829102, "Z_bottom": 1.7923147678375244, "Z_zero_frac": 0.0, "Mist_center": 0.43678319454193115, "Mist_bottom": 0.1057775542140007, "Mist_zero_frac": 0.0}
+RESULT r04_20mm_f8.0_Nikon_Gyogyotto_Fisheye lens 20.0 fstop 8.0 sensor 23.969999313354492
+01:08.047  render           | Saved: 'C:\t\out\r04_20mm_f8.0_Nikon_Gyogyotto_Fisheye.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r04_20mm_f8.0_Nikon_Gyogyotto_Fisheye {"time": 5.7, "center_lum": 1.1065329313278198, "corner_lum": 0.10698451846837997, "nan": 0, "Z_center": 8.60548210144043, "Z_bottom": 2.99273681640625, "Z_zero_frac": 0.0, "Mist_center": 0.4312136769294739, "Mist_bottom": 0.15801073610782623, "Mist_zero_frac": 0.0}
+RESULT r05_24-35mm_f3.5_Konica_Minolta_MD_Zoom lens 24.0 fstop 3.5 sensor 36.65999984741211
+01:15.250  render           | Saved: 'C:\t\out\r05_24-35mm_f3.5_Konica_Minolta_MD_Zoom.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r05_24-35mm_f3.5_Konica_Minolta_MD_Zoom {"time": 7.19, "center_lum": 1.812472939491272, "corner_lum": 0.08035808801651001, "nan": 0, "Z_center": 8.615096092224121, "Z_bottom": 2.5171356201171875, "Z_zero_frac": 0.0, "Mist_center": 0.4334834814071655, "Mist_bottom": 0.13649620115756989, "Mist_zero_frac": 0.0}
+RESULT r06_24mm_f2.8_1.332x_Super_wide-angle_large_aperture_anamorphic_lens lens 24.0 fstop 2.799999952316284 sensor 34.15999984741211
+01:24.922  render           | Saved: 'C:\t\out\r06_24mm_f2.8_1.332x_Super_wide-angle_large_aperture_anamorphic_lens.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r06_24mm_f2.8_1.332x_Super_wide-angle_large_aperture_anamorphic_lens {"time": 9.63, "center_lum": 1.4103342294692993, "corner_lum": 0.026423396542668343, "nan": 0, "Z_center": 8.613945007324219, "Z_bottom": 2.695939779281616, "Z_zero_frac": 0.0, "Mist_center": 0.43287140130996704, "Mist_bottom": 0.1459183394908905, "Mist_zero_frac": 0.0}
+RESULT r07_25mm_f2.5_Minolta_Fisheye_1978 lens 25.0 fstop 2.5 sensor 53.40999984741211
+01:31.218  render           | Saved: 'C:\t\out\r07_25mm_f2.5_Minolta_Fisheye_1978.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r07_25mm_f2.5_Minolta_Fisheye_1978 {"time": 6.27, "center_lum": 1.077252745628357, "corner_lum": 0.10269378870725632, "nan": 0, "Z_center": 8.651700973510742, "Z_bottom": 1.7090283632278442, "Z_zero_frac": 0.0, "Mist_center": 0.4363114833831787, "Mist_bottom": 0.10253378748893738, "Mist_zero_frac": 0.0}
+RESULT r08_28mm_f2.8_Leica_Elmarit lens 28.0 fstop 2.799999952316284 sensor 40.29999923706055
+01:38.125  render           | Saved: 'C:\t\out\r08_28mm_f2.8_Leica_Elmarit.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r08_28mm_f2.8_Leica_Elmarit {"time": 6.9, "center_lum": 1.4933843612670898, "corner_lum": 0.032453086227178574, "nan": 0, "Z_center": 8.61178970336914, "Z_bottom": 2.6876680850982666, "Z_zero_frac": 0.0, "Mist_center": 0.4329443573951721, "Mist_bottom": 0.14402855932712555, "Mist_zero_frac": 0.0}
+RESULT r09_28mm_f2.8_Ricoh_smc_Pentax-FA_Soft lens 28.0 fstop 2.8000001907348633 sensor 44.83000183105469
+01:44.281  render           | Saved: 'C:\t\out\r09_28mm_f2.8_Ricoh_smc_Pentax-FA_Soft.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r09_28mm_f2.8_Ricoh_smc_Pentax-FA_Soft {"time": 6.11, "center_lum": 1.5945943593978882, "corner_lum": 0.06178196519613266, "nan": 0, "Z_center": 8.613790512084961, "Z_bottom": 2.6492464542388916, "Z_zero_frac": 0.0, "Mist_center": 0.4330577254295349, "Mist_bottom": 0.1424037367105484, "Mist_zero_frac": 0.0}
+RESULT r10_35-70mm_f3.6_Olympus_Zuiko_Auto-Zoom lens 50.0 fstop 3.5999999046325684 sensor 38.880001068115234
+01:52.187  render           | Saved: 'C:\t\out\r10_35-70mm_f3.6_Olympus_Zuiko_Auto-Zoom.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r10_35-70mm_f3.6_Olympus_Zuiko_Auto-Zoom {"time": 7.89, "center_lum": 1.9480905532836914, "corner_lum": 0.13622042536735535, "nan": 0, "Z_center": 5.640913009643555, "Z_bottom": 4.1496429443359375, "Z_zero_frac": 0.0, "Mist_center": 0.2825455665588379, "Mist_bottom": 0.21182629466056824, "Mist_zero_frac": 0.0}
+RESULT r11_35mm_f1.8_1.33x_Sirui_Anamorphic_Lens lens 35.0 fstop 1.7999999523162842 sensor 31.56999969482422
+02:00.375  render           | Saved: 'C:\t\out\r11_35mm_f1.8_1.33x_Sirui_Anamorphic_Lens.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r11_35mm_f1.8_1.33x_Sirui_Anamorphic_Lens {"time": 8.15, "center_lum": 1.6147069931030273, "corner_lum": 0.0002247259981231764, "nan": 0, "Z_center": 5.650644302368164, "Z_bottom": 3.6877846717834473, "Z_zero_frac": 0.0, "Mist_center": 0.28864049911499023, "Mist_bottom": 0.19057601690292358, "Mist_zero_frac": 0.0}
+RESULT r12_35mm_f2.0_Helios_-23_2x_Anamorph_Adapter lens 35.0 fstop 2.0 sensor 40.93000030517578
+02:09.187  render           | Saved: 'C:\t\out\r12_35mm_f2.0_Helios_-23_2x_Anamorph_Adapter.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r12_35mm_f2.0_Helios_-23_2x_Anamorph_Adapter {"time": 8.8, "center_lum": 1.128194808959961, "corner_lum": 0.0, "nan": 0, "Z_center": 8.60303783416748, "Z_bottom": 3.9022481441497803, "Z_zero_frac": 0.0, "Mist_center": 0.4264666736125946, "Mist_bottom": 0.2157050520181656, "Mist_zero_frac": 0.0}
+RESULT r13_35mm_f2.0_Helios-23 lens 35.0 fstop 2.0 sensor 21.65999984741211
+02:16.578  render           | Saved: 'C:\t\out\r13_35mm_f2.0_Helios-23.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r13_35mm_f2.0_Helios-23 {"time": 7.35, "center_lum": 0.6038262844085693, "corner_lum": 0.10281214118003845, "nan": 0, "Z_center": 5.633713722229004, "Z_bottom": 4.89495849609375, "Z_zero_frac": 0.0, "Mist_center": 0.28196221590042114, "Mist_bottom": 0.2482186257839203, "Mist_zero_frac": 0.0}
+RESULT r14_35mm_f2.5_Angenieux_R1 lens 35.0 fstop 2.5 sensor 32.70000076293945
+02:23.328  render           | Saved: 'C:\t\out\r14_35mm_f2.5_Angenieux_R1.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r14_35mm_f2.5_Angenieux_R1 {"time": 6.74, "center_lum": 1.6760611534118652, "corner_lum": 0.11035708338022232, "nan": 0, "Z_center": 5.65064001083374, "Z_bottom": 3.6905570030212402, "Z_zero_frac": 0.0, "Mist_center": 0.2885911464691162, "Mist_bottom": 0.19083362817764282, "Mist_zero_frac": 0.0}
+RESULT r15_35mm_f2.5_Angenieux_R1_2x_Anamorphic_Adapter lens 35.0 fstop 2.5 sensor 45.119998931884766
+02:29.875  render           | Saved: 'C:\t\out\r15_35mm_f2.5_Angenieux_R1_2x_Anamorphic_Adapter.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r15_35mm_f2.5_Angenieux_R1_2x_Anamorphic_Adapter {"time": 6.51, "center_lum": 0.932545006275177, "corner_lum": 0.0, "nan": 0, "Z_center": 8.608247756958008, "Z_bottom": 10000000000.0, "Z_zero_frac": 0.0, "Mist_center": 0.4314832389354706, "Mist_bottom": 1.0, "Mist_zero_frac": 0.0}
+RESULT r16_35mm_f2.8_Konica_Hexanon lens 35.0 fstop 2.799999952316284 sensor 33.95000076293945
+02:36.547  render           | Saved: 'C:\t\out\r16_35mm_f2.8_Konica_Hexanon.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r16_35mm_f2.8_Konica_Hexanon {"time": 6.64, "center_lum": 1.49311363697052, "corner_lum": 0.07464662939310074, "nan": 0, "Z_center": 6.064969062805176, "Z_bottom": 3.638011932373047, "Z_zero_frac": 0.0, "Mist_center": 0.303776353597641, "Mist_bottom": 0.18760234117507935, "Mist_zero_frac": 0.0}
+RESULT r17_35mm_f4.5_Meyer lens 35.0 fstop 4.5 sensor 37.45000076293945
+02:42.765  render           | Saved: 'C:\t\out\r17_35mm_f4.5_Meyer.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r17_35mm_f4.5_Meyer {"time": 6.21, "center_lum": 1.2907766103744507, "corner_lum": 0.07646305114030838, "nan": 0, "Z_center": 8.136310577392578, "Z_bottom": 3.4001290798187256, "Z_zero_frac": 0.0, "Mist_center": 0.4027937650680542, "Mist_bottom": 0.17680710554122925, "Mist_zero_frac": 0.0}
+RESULT r18_36-193mm_f3.6-4.65_Tokina_AT-X lens 50.0 fstop 3.5999999046325684 sensor 36.349998474121094
+02:52.093  render           | Saved: 'C:\t\out\r18_36-193mm_f3.6-4.65_Tokina_AT-X.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r18_36-193mm_f3.6-4.65_Tokina_AT-X {"time": 9.29, "center_lum": 1.7316828966140747, "corner_lum": 0.052581340074539185, "nan": 0, "Z_center": 5.638389587402344, "Z_bottom": 4.283108234405518, "Z_zero_frac": 0.0, "Mist_center": 0.28234243392944336, "Mist_bottom": 0.21843406558036804, "Mist_zero_frac": 0.0}
+RESULT r19_36mm_f2.5_1.942x_Anamorphic_lens_for_digital_projection_display lens 36.0 fstop 2.5 sensor 39.25
+03:00.297  render           | Saved: 'C:\t\out\r19_36mm_f2.5_1.942x_Anamorphic_lens_for_digital_projection_display.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r19_36mm_f2.5_1.942x_Anamorphic_lens_for_digital_projection_display {"time": 8.18, "center_lum": 1.365694522857666, "corner_lum": 0.0, "nan": 0, "Z_center": 6.106203556060791, "Z_bottom": 10000000000.0, "Z_zero_frac": 0.0, "Mist_center": 0.35419782996177673, "Mist_bottom": 1.0, "Mist_zero_frac": 0.0}
+RESULT r20_45mm_f2.8_Tale78_Nikon_AI_Nikkor lens 45.0 fstop 2.9000000953674316 sensor 40.11000061035156
+03:06.687  render           | Saved: 'C:\t\out\r20_45mm_f2.8_Tale78_Nikon_AI_Nikkor.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r20_45mm_f2.8_Tale78_Nikon_AI_Nikkor {"time": 6.35, "center_lum": 1.7267848253250122, "corner_lum": 0.08435310423374176, "nan": 0, "Z_center": 5.650257110595703, "Z_bottom": 3.7325592041015625, "Z_zero_frac": 0.0, "Mist_center": 0.2875938415527344, "Mist_bottom": 0.19211119413375854, "Mist_zero_frac": 0.0}
+RESULT r21_50-135mm_f3.5_Konica_Minolta_MD_Zoom lens 50.0 fstop 3.5 sensor 38.810001373291016
+03:14.953  render           | Saved: 'C:\t\out\r21_50-135mm_f3.5_Konica_Minolta_MD_Zoom.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r21_50-135mm_f3.5_Konica_Minolta_MD_Zoom {"time": 8.25, "center_lum": 1.940293312072754, "corner_lum": 0.07899552583694458, "nan": 0, "Z_center": 5.640821933746338, "Z_bottom": 4.127936363220215, "Z_zero_frac": 0.0, "Mist_center": 0.28252851963043213, "Mist_bottom": 0.21101611852645874, "Mist_zero_frac": 0.0}
+RESULT r22_50mm_f1.5_Jupiter-3 lens 50.0 fstop 1.5 sensor 31.510000228881836
+03:22.343  render           | Saved: 'C:\t\out\r22_50mm_f1.5_Jupiter-3.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r22_50mm_f1.5_Jupiter-3 {"time": 7.36, "center_lum": 0.9418511390686035, "corner_lum": 0.07398630678653717, "nan": 0, "Z_center": 5.634000778198242, "Z_bottom": 4.871232032775879, "Z_zero_frac": 0.0, "Mist_center": 0.2819517254829407, "Mist_bottom": 0.24702244997024536, "Mist_zero_frac": 0.0}
+RESULT r23_50mm_f2.0_Leica_Summicron_R lens 50.0 fstop 2.0 sensor 34.599998474121094
+03:29.640  render           | Saved: 'C:\t\out\r23_50mm_f2.0_Leica_Summicron_R.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r23_50mm_f2.0_Leica_Summicron_R {"time": 7.27, "center_lum": 1.2500265836715698, "corner_lum": 0.06784403324127197, "nan": 0, "Z_center": 5.6359357833862305, "Z_bottom": 4.485217094421387, "Z_zero_frac": 0.0, "Mist_center": 0.28212404251098633, "Mist_bottom": 0.22893819212913513, "Mist_zero_frac": 0.0}
+RESULT r24_50mm_f2.5_Canon_Compact_Macro lens 50.0 fstop 2.5 sensor 49.66999816894531
+03:37.672  render           | Saved: 'C:\t\out\r24_50mm_f2.5_Canon_Compact_Macro.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r24_50mm_f2.5_Canon_Compact_Macro {"time": 7.99, "center_lum": 1.40802001953125, "corner_lum": 0.03143547475337982, "nan": 0, "Z_center": 6.27728271484375, "Z_bottom": 3.583651065826416, "Z_zero_frac": 0.0, "Mist_center": 0.37021148204803467, "Mist_bottom": 0.1852523237466812, "Mist_zero_frac": 0.0}
+RESULT r25_50mm_f2.8_Rodenstock_Ragnar_2x_Anamorph_Adapter lens 50.0 fstop 2.799999952316284 sensor 60.13999938964844
+03:45.078  render           | Saved: 'C:\t\out\r25_50mm_f2.8_Rodenstock_Ragnar_2x_Anamorph_Adapter.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r25_50mm_f2.8_Rodenstock_Ragnar_2x_Anamorph_Adapter {"time": 7.37, "center_lum": 1.0346609354019165, "corner_lum": 0.0, "nan": 0, "Z_center": 8.604740142822266, "Z_bottom": 10000000000.0, "Z_zero_frac": 0.0, "Mist_center": 0.43146711587905884, "Mist_bottom": 0.7030893564224243, "Mist_zero_frac": 0.0}
+RESULT r26_50mm_f2.8_Rodenstock_Rognar lens 50.0 fstop 2.799999952316284 sensor 41.9900016784668
+03:52.281  render           | Saved: 'C:\t\out\r26_50mm_f2.8_Rodenstock_Rognar.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r26_50mm_f2.8_Rodenstock_Rognar {"time": 6.95, "center_lum": 1.8753725290298462, "corner_lum": 0.0465809628367424, "nan": 0, "Z_center": 5.645879745483398, "Z_bottom": 3.9162235260009766, "Z_zero_frac": 0.0, "Mist_center": 0.28301942348480225, "Mist_bottom": 0.2009422481060028, "Mist_zero_frac": 0.0}
+RESULT r27_50mm_f2.8_Zeiss_Tessar lens 50.0 fstop 2.799999952316284 sensor 52.060001373291016
+03:58.390  render           | Saved: 'C:\t\out\r27_50mm_f2.8_Zeiss_Tessar.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r27_50mm_f2.8_Zeiss_Tessar {"time": 6.1, "center_lum": 1.3609434366226196, "corner_lum": 0.05574947968125343, "nan": 0, "Z_center": 7.849617958068848, "Z_bottom": 3.467665672302246, "Z_zero_frac": 0.0, "Mist_center": 0.3979676365852356, "Mist_bottom": 0.17990157008171082, "Mist_zero_frac": 0.0}
+RESULT r28_50mm_f3.5_Kodak_1942_Heliar-type lens 50.0 fstop 3.5 sensor 56.2400016784668
+04:04.672  render           | Saved: 'C:\t\out\r28_50mm_f3.5_Kodak_1942_Heliar-type.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r28_50mm_f3.5_Kodak_1942_Heliar-type {"time": 6.24, "center_lum": 1.2297143936157227, "corner_lum": 0.04057211056351662, "nan": 0, "Z_center": 8.454879760742188, "Z_bottom": 3.25738525390625, "Z_zero_frac": 0.0, "Mist_center": 0.42415833473205566, "Mist_bottom": 0.1702050119638443, "Mist_zero_frac": 0.0}
+RESULT r29_55mm_f1.4_Zeiss_Planar lens 55.0 fstop 1.399999976158142 sensor 42.59000015258789
+04:11.843  render           | Saved: 'C:\t\out\r29_55mm_f1.4_Zeiss_Planar.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r29_55mm_f1.4_Zeiss_Planar {"time": 7.16, "center_lum": 1.6371937990188599, "corner_lum": 0.04118131846189499, "nan": 0, "Z_center": 5.640835762023926, "Z_bottom": 4.121254920959473, "Z_zero_frac": 0.0, "Mist_center": 0.28251588344573975, "Mist_bottom": 0.21061743795871735, "Mist_zero_frac": 0.0}
+RESULT r30_57mm_f1.2_Konica_Hexanon lens 57.0 fstop 1.2000000476837158 sensor 36.54999923706055
+04:19.468  render           | Saved: 'C:\t\out\r30_57mm_f1.2_Konica_Hexanon.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r30_57mm_f1.2_Konica_Hexanon {"time": 7.6, "center_lum": 1.1681135892868042, "corner_lum": 0.07053790986537933, "nan": 0, "Z_center": 5.634461402893066, "Z_bottom": 4.7766947746276855, "Z_zero_frac": 0.0, "Mist_center": 0.28194722533226013, "Mist_bottom": 0.24237579107284546, "Mist_zero_frac": 0.0}
+RESULT r31_59mm_f2.0_Helios-44 lens 59.0 fstop 2.0 sensor 50.34000015258789
+04:26.359  render           | Saved: 'C:\t\out\r31_59mm_f2.0_Helios-44.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r31_59mm_f2.0_Helios-44 {"time": 6.87, "center_lum": 1.6757100820541382, "corner_lum": 0.024093709886074066, "nan": 0, "Z_center": 5.647055625915527, "Z_bottom": 3.8687477111816406, "Z_zero_frac": 0.0, "Mist_center": 0.283098042011261, "Mist_bottom": 0.19873544573783875, "Mist_zero_frac": 0.0}
+RESULT r32_59mm_f2.0_Helios-44_2x_Anamorph_Adapter lens 59.0 fstop 2.0 sensor 64.4000015258789
+04:34.937  render           | Saved: 'C:\t\out\r32_59mm_f2.0_Helios-44_2x_Anamorph_Adapter.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r32_59mm_f2.0_Helios-44_2x_Anamorph_Adapter {"time": 8.56, "center_lum": 1.1431108713150024, "corner_lum": 0.0, "nan": 0, "Z_center": 8.187873840332031, "Z_bottom": 3.847243309020996, "Z_zero_frac": 0.0, "Mist_center": 0.41140323877334595, "Mist_bottom": 0.20766207575798035, "Mist_zero_frac": 0.0}
+RESULT r33_61mm_f2.5_Anastigmatic_anamorphic_lens lens 61.0 fstop 2.5 sensor 69.73999786376953
+04:42.359  render           | Saved: 'C:\t\out\r33_61mm_f2.5_Anastigmatic_anamorphic_lens.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r33_61mm_f2.5_Anastigmatic_anamorphic_lens {"time": 7.39, "center_lum": 1.130637288093567, "corner_lum": 0.0, "nan": 0, "Z_center": 8.400430679321289, "Z_bottom": 10000000000.0, "Z_zero_frac": 0.0, "Mist_center": 0.42268669605255127, "Mist_bottom": 0.9824875593185425, "Mist_zero_frac": 0.0}
+RESULT r34_85mm_f1.1_Saburo_Murakami_1958 lens 85.0 fstop 1.100000023841858 sensor 56.18000030517578
+04:50.250  render           | Saved: 'C:\t\out\r34_85mm_f1.1_Saburo_Murakami_1958.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r34_85mm_f1.1_Saburo_Murakami_1958 {"time": 7.87, "center_lum": 1.3242324590682983, "corner_lum": 0.059665799140930176, "nan": 0, "Z_center": 5.634997844696045, "Z_bottom": 4.645498752593994, "Z_zero_frac": 0.0, "Mist_center": 0.28199732303619385, "Mist_bottom": 0.2361651360988617, "Mist_zero_frac": 0.0}
+RESULT r35_85mm_f1.5_Canon_Serenar lens 85.0 fstop 1.5 sensor 51.77000045776367
+04:57.703  render           | Saved: 'C:\t\out\r35_85mm_f1.5_Canon_Serenar.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r35_85mm_f1.5_Canon_Serenar {"time": 7.42, "center_lum": 1.1402428150177002, "corner_lum": 0.05771993100643158, "nan": 0, "Z_center": 5.6331915855407715, "Z_bottom": 4.959743976593018, "Z_zero_frac": 0.0, "Mist_center": 0.28185686469078064, "Mist_bottom": 0.2512176036834717, "Mist_zero_frac": 0.0}
+RESULT r36_85mm_f1.5_Zeiss_Biotar_1929 lens 85.0 fstop 1.5 sensor 54.45000076293945
+05:04.984  render           | Saved: 'C:\t\out\r36_85mm_f1.5_Zeiss_Biotar_1929.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r36_85mm_f1.5_Zeiss_Biotar_1929 {"time": 7.27, "center_lum": 1.2801038026809692, "corner_lum": 0.11220349371433258, "nan": 0, "Z_center": 5.634364604949951, "Z_bottom": 4.745744228363037, "Z_zero_frac": 0.0, "Mist_center": 0.2819262742996216, "Mist_bottom": 0.24101413786411285, "Mist_zero_frac": 0.0}
+RESULT r37_85mm_f2.8_Richo_smc_Pentax-F_soft lens 85.0 fstop 2.0000007152557373 sensor 71.69000244140625
+05:11.687  render           | Saved: 'C:\t\out\r37_85mm_f2.8_Richo_smc_Pentax-F_soft.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r37_85mm_f2.8_Richo_smc_Pentax-F_soft {"time": 6.68, "center_lum": 1.7661418914794922, "corner_lum": 0.0670270174741745, "nan": 0, "Z_center": 5.646601676940918, "Z_bottom": 3.8956947326660156, "Z_zero_frac": 0.0, "Mist_center": 0.29883837699890137, "Mist_bottom": 0.19985657930374146, "Mist_zero_frac": 0.0}
+RESULT r38_100mm_f1.9_Kodak_Petzval_1948_Cooke_Triplet lens 100.0 fstop 1.899999976158142 sensor 67.1500015258789
+05:18.406  render           | Saved: 'C:\t\out\r38_100mm_f1.9_Kodak_Petzval_1948_Cooke_Triplet.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r38_100mm_f1.9_Kodak_Petzval_1948_Cooke_Triplet {"time": 6.69, "center_lum": 1.3757295608520508, "corner_lum": 0.12346620857715607, "nan": 0, "Z_center": 5.635190963745117, "Z_bottom": 4.583688735961914, "Z_zero_frac": 0.0, "Mist_center": 0.2820483148097992, "Mist_bottom": 0.23295888304710388, "Mist_zero_frac": 0.0}
+RESULT r39_100mm_f2.0_German_Lens_1936 lens 100.0 fstop 2.0 sensor 58.189998626708984
+05:25.734  render           | Saved: 'C:\t\out\r39_100mm_f2.0_German_Lens_1936.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r39_100mm_f2.0_German_Lens_1936 {"time": 7.29, "center_lum": 0.9994451999664307, "corner_lum": 0.37538230419158936, "nan": 0, "Z_center": 5.632491111755371, "Z_bottom": 5.141912460327148, "Z_zero_frac": 0.0, "Mist_center": 0.2817918062210083, "Mist_bottom": 0.25996118783950806, "Mist_zero_frac": 0.0}
+RESULT r40_100mm_f2.0_Kodak_Petzval_1950 lens 100.0 fstop 2.0 sensor 53.119998931884766
+05:32.922  render           | Saved: 'C:\t\out\r40_100mm_f2.0_Kodak_Petzval_1950.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r40_100mm_f2.0_Kodak_Petzval_1950 {"time": 7.18, "center_lum": 0.7405514717102051, "corner_lum": 0.3126886487007141, "nan": 0, "Z_center": 5.63077449798584, "Z_bottom": 5.461793899536133, "Z_zero_frac": 0.0, "Mist_center": 0.2817220091819763, "Mist_bottom": 0.2757580280303955, "Mist_zero_frac": 0.0}
+RESULT r41_100mm_f5.6_Rodenstock_Sironar-N lens 100.0 fstop 5.599999904632568 sensor 110.0
+05:39.312  render           | Saved: 'C:\t\out\r41_100mm_f5.6_Rodenstock_Sironar-N.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r41_100mm_f5.6_Rodenstock_Sironar-N {"time": 6.36, "center_lum": 1.1844404935836792, "corner_lum": 0.02239399589598179, "nan": 0, "Z_center": 8.158306121826172, "Z_bottom": 3.3217546939849854, "Z_zero_frac": 0.0, "Mist_center": 0.41608479619026184, "Mist_bottom": 0.17309612035751343, "Mist_zero_frac": 0.0}
+RESULT r42_120mm_f4.1_Hasselblad_HC_Macro_(Fujinon) lens 120.0 fstop 4.099999904632568 sensor 75.0
+05:47.734  render           | Saved: 'C:\t\out\r42_120mm_f4.1_Hasselblad_HC_Macro_(Fujinon).exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r42_120mm_f4.1_Hasselblad_HC_Macro_(Fujinon) {"time": 8.4, "center_lum": 0.7996733784675598, "corner_lum": 0.04678039252758026, "nan": 0, "Z_center": 5.633885383605957, "Z_bottom": 4.877111434936523, "Z_zero_frac": 0.0, "Mist_center": 0.2819584012031555, "Mist_bottom": 0.24725843966007233, "Mist_zero_frac": 0.0}
+RESULT r43_135mm_f2.3_Vivitar_Series_1 lens 135.0 fstop 2.299999952316284 sensor 75.16000366210938
+05:55.515  render           | Saved: 'C:\t\out\r43_135mm_f2.3_Vivitar_Series_1.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r43_135mm_f2.3_Vivitar_Series_1 {"time": 7.75, "center_lum": 0.9964408874511719, "corner_lum": 0.1951405555009842, "nan": 0, "Z_center": 5.631429672241211, "Z_bottom": 5.37786865234375, "Z_zero_frac": 0.0, "Mist_center": 0.281746506690979, "Mist_bottom": 0.2718997895717621, "Mist_zero_frac": 0.0}
+RESULT r44_167mm_f5.0_Single_lens_system lens 167.0 fstop 5.0 sensor 99.19000244140625
+06:01.922  render           | Saved: 'C:\t\out\r44_167mm_f5.0_Single_lens_system.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r44_167mm_f5.0_Single_lens_system {"time": 6.37, "center_lum": 0.6613894701004028, "corner_lum": 0.34452158212661743, "nan": 0, "Z_center": 5.632884979248047, "Z_bottom": 5.059686660766602, "Z_zero_frac": 0.0, "Mist_center": 0.2818903923034668, "Mist_bottom": 0.255971223115921, "Mist_zero_frac": 0.0}
+RESULT r45_200mm_f4.0_Konica_Minolta_Hexanon lens 200.0 fstop 4.0 sensor 49.959999084472656
+06:11.375  render           | Saved: 'C:\t\out\r45_200mm_f4.0_Konica_Minolta_Hexanon.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r45_200mm_f4.0_Konica_Minolta_Hexanon {"time": 9.43, "center_lum": 0.4865039885044098, "corner_lum": 0.055916912853717804, "nan": 0, "Z_center": 5.621702671051025, "Z_bottom": 5.652041435241699, "Z_zero_frac": 0.0, "Mist_center": 0.2811321020126343, "Mist_bottom": 0.2832253575325012, "Mist_zero_frac": 0.0}
+RESULT r46_400mm_f8.0_Nikon_Dodotto_Tele lens 400.0 fstop 8.0 sensor 129.22999572753906
+06:19.640  render           | Saved: 'C:\t\out\r46_400mm_f8.0_Nikon_Dodotto_Tele.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r46_400mm_f8.0_Nikon_Dodotto_Tele {"time": 8.25, "center_lum": 0.4406335651874542, "corner_lum": 0.13706743717193604, "nan": 0, "Z_center": 5.62396240234375, "Z_bottom": 5.660411834716797, "Z_zero_frac": 0.0, "Mist_center": 0.28126978874206543, "Mist_bottom": 0.284027099609375, "Mist_zero_frac": 0.0}
+RESULT r47_800mm_f6.3_Leica_Telyt-S lens 800.0 fstop 6.300000190734863 sensor 59.5099983215332
+06:30.140  render           | Saved: 'C:\t\out\r47_800mm_f6.3_Leica_Telyt-S.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r47_800mm_f6.3_Leica_Telyt-S {"time": 10.48, "center_lum": 0.4932011365890503, "corner_lum": 0.43965208530426025, "nan": 0, "Z_center": 5.621382713317871, "Z_bottom": 5.630528450012207, "Z_zero_frac": 0.0, "Mist_center": 0.2810722589492798, "Mist_bottom": 0.2815825939178467, "Mist_zero_frac": 0.0}
+RESULT r48_1000mm_f11.0_Olymppus_E_Zuiko_Auto-T lens 1000.0 fstop 11.0 sensor 91.66000366210938
+06:41.390  render           | Saved: 'C:\t\out\r48_1000mm_f11.0_Olymppus_E_Zuiko_Auto-T.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT r48_1000mm_f11.0_Olymppus_E_Zuiko_Auto-T {"time": 11.2, "center_lum": 0.49080923199653625, "corner_lum": 0.312394917011261, "nan": 0, "Z_center": 5.62138557434082, "Z_bottom": 5.631831645965576, "Z_zero_frac": 0.0, "Mist_center": 0.2810734510421753, "Mist_bottom": 0.2723812162876129, "Mist_zero_frac": 0.0}
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-09 13:39:09)
