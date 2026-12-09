@@ -656,6 +656,58 @@ index 00000000..c43e121b
 +}
 +
 +CCL_NAMESPACE_END
+diff --git a/intern/cycles/kernel/film/data_passes.h b/intern/cycles/kernel/film/data_passes.h
+index 3d1339ba..3fdc695c 100644
+--- a/intern/cycles/kernel/film/data_passes.h
++++ b/intern/cycles/kernel/film/data_passes.h
+@@ -5,6 +5,7 @@
+ #pragma once
+ 
+ #include "kernel/integrator/surface_shader.h"
++#include "kernel/integrator/path_state.h"
+ 
+ #include "kernel/camera/camera.h"
+ 
+@@ -97,7 +98,7 @@ ccl_device_inline void film_write_data_passes(KernelGlobals kg,
+ 
+   if (kernel_data.film.cryptomatte_passes) {
+     const Spectrum throughput = INTEGRATOR_STATE(state, path, throughput);
+-    const float matte_weight = average(throughput) *
++    const float matte_weight = average(throughput) * path_state_coverage_scale(state) *
+                                (1.0f - average(surface_shader_transparency(sd)));
+     if (matte_weight > 0.0f) {
+       ccl_global float *cryptomatte_buffer = buffer + kernel_data.film.pass_cryptomatte;
+@@ -161,7 +162,8 @@ ccl_device_inline void film_write_data_passes(KernelGlobals kg,
+     /* Modulate by transparency */
+     const Spectrum throughput = INTEGRATOR_STATE(state, path, throughput);
+     const Spectrum alpha = surface_shader_alpha(sd);
+-    const float mist_output = (1.0f - mist) * average(throughput * alpha);
++    const float mist_output = (1.0f - mist) * average(throughput * alpha) *
++                              path_state_coverage_scale(state);
+ 
+     /* Note that the final value in the render buffer we want is 1 - mist_output,
+      * to avoid having to tracking this in the Integrator state we do the negation
+diff --git a/intern/cycles/kernel/film/light_passes.h b/intern/cycles/kernel/film/light_passes.h
+index 7e76c4e6..f676c49c 100644
+--- a/intern/cycles/kernel/film/light_passes.h
++++ b/intern/cycles/kernel/film/light_passes.h
+@@ -7,6 +7,7 @@
+ #include "kernel/film/write.h"
+ 
+ #include "kernel/integrator/shadow_catcher.h"
++#include "kernel/integrator/path_state.h"
+ 
+ #include "kernel/sample/pattern.h"
+ #include "util/atomic.h"
+@@ -331,7 +332,7 @@ ccl_device_forceinline void film_write_shadow_catcher_bounce_data(
+    * transparency to the matte. */
+   const Spectrum throughput = INTEGRATOR_STATE(state, path, throughput);
+   film_write_pass_float(buffer + kernel_data.film.pass_shadow_catcher_matte + 3,
+-                        average(throughput));
++                        average(throughput) * path_state_coverage_scale(state));
+ }
+ 
+ #endif /* __SHADOW_CATCHER__ */
 diff --git a/intern/cycles/kernel/integrator/init_from_camera.h b/intern/cycles/kernel/integrator/init_from_camera.h
 index 948a83a7..a0d4e661 100644
 --- a/intern/cycles/kernel/integrator/init_from_camera.h
@@ -670,6 +722,60 @@ index 948a83a7..a0d4e661 100644
    const bool use_custom_cam = kernel_data.cam.type == CAMERA_CUSTOM;
    const float3 rand_time_lens = (use_motionblur || use_dof || use_custom_cam) ?
                                      path_rng_3D(kg, rng_pixel, sample, PRNG_LENS_TIME) :
+diff --git a/intern/cycles/kernel/integrator/path_state.h b/intern/cycles/kernel/integrator/path_state.h
+index 2585b237..64c17b9a 100644
+--- a/intern/cycles/kernel/integrator/path_state.h
++++ b/intern/cycles/kernel/integrator/path_state.h
+@@ -38,6 +38,13 @@ ccl_device_inline void path_state_init(IntegratorState state,
+   path_state_init_queues(state);
+ }
+ 
++/* Throughput relative to the camera sample weight, for passes that measure coverage. */
++ccl_device_inline float path_state_coverage_scale(ConstIntegratorState state)
++{
++  const float camera_weight = INTEGRATOR_STATE(state, path, camera_weight);
++  return (camera_weight > 0.0f) ? 1.0f / camera_weight : 1.0f;
++}
++
+ /* Initialize the rest of the path state needed to continue the path integration. */
+ ccl_device_inline void path_state_init_integrator(KernelGlobals kg,
+                                                   IntegratorState state,
+@@ -64,6 +71,7 @@ ccl_device_inline void path_state_init_integrator(KernelGlobals kg,
+   INTEGRATOR_STATE_WRITE(state, path, min_ray_pdf) = FLT_MAX;
+   INTEGRATOR_STATE_WRITE(state, path, continuation_probability) = 1.0f;
+   INTEGRATOR_STATE_WRITE(state, path, throughput) = throughput;
++  INTEGRATOR_STATE_WRITE(state, path, camera_weight) = average(throughput);
+   INTEGRATOR_STATE_WRITE(state, path, optical_depth) = 0.0f;
+ #if defined(__PATH_GUIDING__)
+   if ((kernel_data.kernel_features & KERNEL_FEATURE_PATH_GUIDING)) {
+diff --git a/intern/cycles/kernel/integrator/shade_background.h b/intern/cycles/kernel/integrator/shade_background.h
+index 66df2982..7d848055 100644
+--- a/intern/cycles/kernel/integrator/shade_background.h
++++ b/intern/cycles/kernel/integrator/shade_background.h
+@@ -104,7 +104,8 @@ ccl_device_inline ShaderEvalResult integrate_background(
+                                              (path_flag & PATH_RAY_TRANSPARENT_BACKGROUND);
+ 
+   if (is_transparent_background_ray) {
+-    transparent = average(INTEGRATOR_STATE(state, path, throughput));
++    transparent = average(INTEGRATOR_STATE(state, path, throughput)) *
++                  path_state_coverage_scale(state);
+ 
+ #ifdef __PASSES__
+     eval_background = (kernel_data.film.light_pass_flag & PASSMASK(BACKGROUND));
+diff --git a/intern/cycles/kernel/integrator/state_template.h b/intern/cycles/kernel/integrator/state_template.h
+index eeeca4d8..178efad5 100644
+--- a/intern/cycles/kernel/integrator/state_template.h
++++ b/intern/cycles/kernel/integrator/state_template.h
+@@ -63,6 +63,9 @@ KERNEL_STRUCT_MEMBER(path,
+                      KERNEL_FEATURE_PATH_TRACING)
+ /* Throughput. */
+ KERNEL_STRUCT_MEMBER(path, PackedSpectrum, throughput, KERNEL_FEATURE_PATH_TRACING)
++/* Average weight of the camera sample (physical lens vignetting), divided out of coverage-like
++ * passes (alpha, mist, cryptomatte) so they are not darkened. */
++KERNEL_STRUCT_MEMBER(path, float, camera_weight, KERNEL_FEATURE_PATH_TRACING)
+ /* Factor to multiple with throughput to get remove any guiding PDFS.
+  * Such throughput without guiding PDFS is used for Russian roulette termination. */
+ KERNEL_STRUCT_MEMBER(path, float, unguided_throughput, KERNEL_FEATURE_PATH_GUIDING)
 diff --git a/intern/cycles/kernel/types.h b/intern/cycles/kernel/types.h
 index 03ebc060..3fefacea 100644
 --- a/intern/cycles/kernel/types.h
