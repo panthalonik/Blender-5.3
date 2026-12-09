@@ -100,14 +100,34 @@ def render_exr(sc, path):
     return time.time() - t
 
 
+def effects(sc):
+    return [(e.name, e.node_group.name if e.node_group else None) for e in sc.compositor_effects]
+
+
 def worker(out, width, samples, engine, tag):
     sc = build_scene(width, samples, engine)
+    if hasattr(sc.render, "compositor_device"):
+        sc.render.compositor_device = os.environ.get("POSTFX_COMPOSITOR_DEVICE", "CPU")
     cam = sc.camera
     assert hasattr(cam.data, "postfx"), "this build has no Camera.postfx"
+    # A user effect first: ours must be added after it, right before the output.
+    if os.environ.get("POSTFX_USER_EFFECT"):
+        ng = bpy.data.node_groups.new("User Effect", 'CompositorNodeTree')
+        ng.interface.new_socket("Image", in_out='INPUT', socket_type='NodeSocketColor')
+        ng.interface.new_socket("Image", in_out='OUTPUT', socket_type='NodeSocketColor')
+        gi, go = ng.nodes.new('NodeGroupInput'), ng.nodes.new('NodeGroupOutput')
+        ng.links.new(gi.outputs[0], go.inputs[0])
+        sc.compositor_effects.new("User Effect").node_group = ng
     set_fx(cam, dict(FX, enabled=False))
+    print(f"RESULT {tag} effects off: {effects(sc)}", flush=True)
     t0 = render_exr(sc, os.path.join(out, f"{tag}_off.exr"))
     set_fx(cam, FX)
+    print(f"RESULT {tag} effects on: {effects(sc)} compositing {sc.render.use_compositing} "
+          f"device {getattr(sc.render, 'compositor_device', '?')}", flush=True)
     t1 = render_exr(sc, os.path.join(out, f"{tag}_on.exr"))
+    set_fx(cam, dict(FX, enabled=False))
+    set_fx(cam, dict(FX, enabled=True))
+    print(f"RESULT {tag} effects after off/on: {effects(sc)}", flush=True)
     print(f"RESULT {tag} render off {t0:.1f}s on {t1:.1f}s", flush=True)
 
 
@@ -180,11 +200,11 @@ else:
     except Exception as exc:
         print("Mesa install failed:", exc, flush=True)
     base = dict(os.environ, GALLIUM_DRIVER="llvmpipe")
-    base.pop("BLENDER_POSTFX_CPU", None)
-    cpu = dict(base, BLENDER_POSTFX_CPU="1")
+    gpu = dict(base, POSTFX_COMPOSITOR_DEVICE="GPU", POSTFX_USER_EFFECT="1")
+    cpu = dict(base, POSTFX_COMPOSITOR_DEVICE="CPU")
     tags = []
-    for engine, env, tag in (("CYCLES", base, "cycles_gpu"), ("CYCLES", cpu, "cycles_cpu"),
-                             ("BLENDER_EEVEE", base, "eevee_gpu")):
+    for engine, env, tag in (("CYCLES", gpu, "cycles_gpu"), ("CYCLES", cpu, "cycles_cpu"),
+                             ("BLENDER_EEVEE", gpu, "eevee_gpu")):
         rc = run_child(out, ["--worker", out, width, samples, engine, tag], env)
         if rc == 0:
             tags.append(tag)
