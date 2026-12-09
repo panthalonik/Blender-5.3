@@ -1,0 +1,52 @@
+D:\a\Blender-5.3\Blender-5.3\tests\lens_render.py:37: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  world.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\lens_render.py:51: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  floor.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\lens_render.py:63: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:06.469  render           | Saved: 'C:\t\out\00_pinhole.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 00_pinhole {"time": 5.75, "center_lum": 1.3744148015975952, "corner_lum": 0.17795400321483612, "nan": 0, "Z_center": 5.637296199798584, "Z_bottom": 4.368581295013428, "Z_zero_frac": 0.0, "Mist_center": 0.2822650372982025, "Mist_bottom": 0.22271603345870972, "Mist_zero_frac": 0.0}
+00:12.766  render           | Saved: 'C:\t\out\01_thin_lens_f2.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 01_thin_lens_f2 {"time": 5.74, "center_lum": 1.3873586654663086, "corner_lum": 0.17795400321483612, "nan": 0, "Z_center": 5.637204170227051, "Z_bottom": 4.369656562805176, "Z_zero_frac": 0.0, "Mist_center": 0.28223395347595215, "Mist_bottom": 0.22271659970283508, "Mist_zero_frac": 0.0}
+00:20.422  render           | Saved: 'C:\t\out\02_physical_no_dof.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 02_physical_no_dof {"time": 7.64, "center_lum": 1.5552440881729126, "corner_lum": 0.177952840924263, "nan": 0, "Z_center": 5.637355804443359, "Z_bottom": 4.346775054931641, "Z_zero_frac": 0.0, "Mist_center": 0.28227418661117554, "Mist_bottom": 0.22161376476287842, "Mist_zero_frac": 0.0}
+00:27.672  render           | Saved: 'C:\t\out\03_physical_f2.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 03_physical_f2 {"time": 7.23, "center_lum": 1.408805251121521, "corner_lum": 0.04630953446030617, "nan": 0, "Z_center": 5.637192726135254, "Z_bottom": 4.356337070465088, "Z_zero_frac": 0.0, "Mist_center": 0.2822234034538269, "Mist_bottom": 0.22202464938163757, "Mist_zero_frac": 0.0}
+RESULT presets 10 ['Anamorphic_50mm_f2.8_2x.py', 'Fisheye_10mm_f4.py', 'Portrait_85mm_f2.py', 'Smooth_Bokeh_85mm_f2_Apodization.py', 'Soap_Bubble_100mm_f2.8.py', 'Standard_50mm_f2.py', 'Street_35mm_f2.8.py', 'Swirly_58mm_f2_Helios_Style.py', 'Telephoto_200mm_f5.6.py', 'Wide_24mm_f2.8.py']
+00:35.359  render           | Saved: 'C:\t\out\10_Anamorphic_50mm_f2.8_2x.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 10_Anamorphic_50mm_f2.8_2x {"time": 7.66, "center_lum": 1.437522053718567, "corner_lum": 0.14919278025627136, "nan": 0, "Z_center": 5.6372151374816895, "Z_bottom": 4.35931921005249, "Z_zero_frac": 0.0, "Mist_center": 0.2822476923465729, "Mist_bottom": 0.22229650616645813, "Mist_zero_frac": 0.0}
+00:39.188  render           | Saved: 'C:\t\out\11_Fisheye_10mm_f4.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 11_Fisheye_10mm_f4 {"time": 3.81, "center_lum": 0.7708672881126404, "corner_lum": 0.0, "nan": 0, "Z_center": 11.240652084350586, "Z_bottom": 0.8105880618095398, "Z_zero_frac": 0.0, "Mist_center": 0.5723446607589722, "Mist_bottom": 0.07325553894042969, "Mist_zero_frac": 0.0}
+00:47.719  render           | Saved: 'C:\t\out\12_Portrait_85mm_f2.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 12_Portrait_85mm_f2 {"time": 8.51, "center_lum": 0.4825640618801117, "corner_lum": 0.12197612971067429, "nan": 0, "Z_center": 5.627362251281738, "Z_bottom": 5.665842056274414, "Z_zero_frac": 0.0, "Mist_center": 0.2814801335334778, "Mist_bottom": 0.2847180664539337, "Mist_zero_frac": 0.0}
+00:56.094  render           | Saved: 'C:\t\out\13_Smooth_Bokeh_85mm_f2_Apodization.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 13_Smooth_Bokeh_85mm_f2_Apodization {"time": 8.36, "center_lum": 0.4861339330673218, "corner_lum": 0.1612275242805481, "nan": 0, "Z_center": 5.627399444580078, "Z_bottom": 5.665841579437256, "Z_zero_frac": 0.0, "Mist_center": 0.28148043155670166, "Mist_bottom": 0.2847178280353546, "Mist_zero_frac": 0.0}
+01:05.063  render           | Saved: 'C:\t\out\14_Soap_Bubble_100mm_f2.8.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 14_Soap_Bubble_100mm_f2.8 {"time": 8.96, "center_lum": 0.48358145356178284, "corner_lum": 0.32842758297920227, "nan": 0, "Z_center": 5.625222682952881, "Z_bottom": 5.665920257568359, "Z_zero_frac": 0.0, "Mist_center": 0.2813431918621063, "Mist_bottom": 0.28460660576820374, "Mist_zero_frac": 0.0}
+01:12.516  render           | Saved: 'C:\t\out\15_Standard_50mm_f2.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 15_Standard_50mm_f2 {"time": 7.42, "center_lum": 1.4258209466934204, "corner_lum": 0.08580148965120316, "nan": 0, "Z_center": 5.637192726135254, "Z_bottom": 4.356337070465088, "Z_zero_frac": 0.0, "Mist_center": 0.2822234034538269, "Mist_bottom": 0.22202467918395996, "Mist_zero_frac": 0.0}
+01:19.984  render           | Saved: 'C:\t\out\16_Street_35mm_f2.8.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 16_Street_35mm_f2.8 {"time": 7.45, "center_lum": 1.3517719507217407, "corner_lum": 0.13081245124340057, "nan": 0, "Z_center": 7.786177635192871, "Z_bottom": 3.4789042472839355, "Z_zero_frac": 0.0, "Mist_center": 0.3964706361293793, "Mist_bottom": 0.180495947599411, "Mist_zero_frac": 0.0}
+01:27.750  render           | Saved: 'C:\t\out\17_Swirly_58mm_f2_Helios_Style.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 17_Swirly_58mm_f2_Helios_Style {"time": 7.74, "center_lum": 0.80841064453125, "corner_lum": 0.033878929913043976, "nan": 0, "Z_center": 5.6338043212890625, "Z_bottom": 4.881277084350586, "Z_zero_frac": 0.0, "Mist_center": 0.28194981813430786, "Mist_bottom": 0.24754038453102112, "Mist_zero_frac": 0.0}
+01:38.172  render           | Saved: 'C:\t\out\18_Telephoto_200mm_f5.6.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 18_Telephoto_200mm_f5.6 {"time": 10.42, "center_lum": 0.4917811155319214, "corner_lum": 0.2529013156890869, "nan": 0, "Z_center": 5.62141227722168, "Z_bottom": 5.643095970153809, "Z_zero_frac": 0.0, "Mist_center": 0.2810848653316498, "Mist_bottom": 0.28212231397628784, "Mist_zero_frac": 0.0}
+01:45.250  render           | Saved: 'C:\t\out\19_Wide_24mm_f2.8.exr'
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A', 'ViewLayer.Depth.Z', 'ViewLayer.Mist.Z']
+RESULT 19_Wide_24mm_f2.8 {"time": 7.05, "center_lum": 1.9061392545700073, "corner_lum": 0.09566468745470047, "nan": 0, "Z_center": 8.61546516418457, "Z_bottom": 2.583165168762207, "Z_zero_frac": 0.0, "Mist_center": 0.43310415744781494, "Mist_bottom": 0.1394464671611786, "Mist_zero_frac": 0.0}
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-09 12:46:56)
+
+Blender quit
