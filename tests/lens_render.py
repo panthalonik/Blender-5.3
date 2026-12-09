@@ -141,24 +141,24 @@ def read_passes(path):
 
 
 def render(sc, tag):
+    s = sc.render.image_settings
+    if hasattr(s, "media_type"):
+        s.media_type = 'MULTI_LAYER_IMAGE'
+    s.file_format = 'OPEN_EXR_MULTILAYER'
+    s.color_depth = '32'
+    exr = os.path.join(OUT, f"{tag}.exr")
+    sc.render.filepath = exr
+    sc.render.use_file_extension = False
     t = time.time()
-    bpy.ops.render.render()
+    bpy.ops.render.render(write_still=True)
     dt = time.time() - t
     rr = bpy.data.images["Render Result"]
-    s = sc.render.image_settings
     if hasattr(s, "media_type"):
         s.media_type = 'IMAGE'
     s.file_format = 'PNG'
     s.color_mode = 'RGB'
+    s.color_depth = '8'
     rr.save_render(os.path.join(OUT, f"{tag}.png"), scene=sc)
-    if hasattr(s, "media_type"):
-        s.media_type = 'MULTI_LAYER_IMAGE'
-        s.file_format = 'OPEN_EXR_MULTILAYER'
-    else:
-        s.file_format = 'OPEN_EXR_MULTILAYER'
-    s.color_depth = '32'
-    exr = os.path.join(OUT, f"{tag}.exr")
-    rr.save_render(exr, scene=sc)
     info = {"time": round(dt, 2)}
     p = read_passes(exr)
     if p is not None:
