@@ -91,7 +91,7 @@ class Shaders:
             info.local_group_size(16, 16)
             for i, s in enumerate(samplers):
                 info.sampler(i, 'FLOAT_2D', s)
-            info.image(0, 'RGBA32F', 'FLOAT_2D', "out_img", qualifiers={'WRITE'})
+            info.image(0, 'RGBA32F', 'FLOAT_2D', "output_img", qualifiers={'WRITE'})
             for t, n in pushes:
                 info.push_constant(t, n)
             info.compute_source(src[name])
@@ -103,7 +103,7 @@ class Shaders:
         names = LAYOUT[name][0]
         for n, tex in zip(names, samplers):
             sh.uniform_sampler(n, tex)
-        sh.image("out_img", out)
+        sh.image("output_img", out)
         for t, n in LAYOUT[name][1]:
             v = push[n]
             if t == "INT":
