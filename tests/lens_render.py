@@ -117,17 +117,23 @@ def read_passes(path):
     inp = oiio.ImageInput.open(path)
     if not inp:
         return None
-    spec = inp.spec()
-    names = list(spec.channelnames)
-    print(f"RESULT channels {names}", flush=True)
-    data = inp.read_image(0, 0, 0, spec.nchannels, "float")
+    names, planes = [], []
+    sub = 0
+    while inp.seek_subimage(sub, 0):
+        spec = inp.spec()
+        data = np.asarray(inp.read_image(sub, 0, 0, spec.nchannels, "float"))
+        data = data.reshape(spec.height, spec.width, spec.nchannels)
+        for i, n in enumerate(spec.channelnames):
+            names.append(n)
+            planes.append(data[:, :, i])
+        sub += 1
     inp.close()
-    data = np.asarray(data).reshape(spec.height, spec.width, spec.nchannels)
+    print(f"RESULT channels {names}", flush=True)
 
     def chan(suffix):
-        for i, n in enumerate(names):
+        for n, plane in zip(names, planes):
             if n.endswith(suffix):
-                return data[:, :, i]
+                return plane
         return None
     def first(*suffixes):
         for suffix in suffixes:
