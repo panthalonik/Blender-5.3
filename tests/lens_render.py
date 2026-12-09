@@ -10,6 +10,7 @@ argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = argv[0] if argv else os.path.abspath("lens_out")
 opts = (argv[1] if len(argv) > 1 else "480;64").split(";")
 WIDTH, SAMPLES = int(opts[0]), int(opts[1])
+ONLY_PASSES = len(opts) > 2 and opts[2] == "passes"
 os.makedirs(OUT, exist_ok=True)
 results = {}
 
@@ -118,6 +119,7 @@ def read_passes(path):
         return None
     spec = inp.spec()
     names = list(spec.channelnames)
+    print(f"RESULT channels {names}", flush=True)
     data = inp.read_image(0, 0, 0, spec.nchannels, "float")
     inp.close()
     data = np.asarray(data).reshape(spec.height, spec.width, spec.nchannels)
@@ -127,9 +129,15 @@ def read_passes(path):
             if n.endswith(suffix):
                 return data[:, :, i]
         return None
-    return {"R": chan("Combined.R"), "G": chan("Combined.G"), "B": chan("Combined.B"),
-            "Z": chan("Depth.Z") if chan("Depth.Z") is not None else chan(".Z"),
-            "Mist": chan("Mist.Z") if chan("Mist.Z") is not None else chan("Mist.X")}
+    def first(*suffixes):
+        for suffix in suffixes:
+            c = chan(suffix)
+            if c is not None:
+                return c
+        return None
+    return {"R": first("Combined.R", "R"), "G": first("Combined.G", "G"), "B": first("Combined.B", "B"),
+            "Z": first("Depth.Z", "Depth.V", "Depth.X", "Depth"),
+            "Mist": first("Mist.Z", "Mist.V", "Mist.X", "Mist")}
 
 
 def render(sc, tag):
@@ -187,6 +195,11 @@ render(sc, "02_physical_no_dof")
 setup_camera(sc, use_dof=True, fstop=2.0, physical=True)
 sc.camera.data.cycles_lens.vignetting = 1.0
 render(sc, "03_physical_f2")
+
+if ONLY_PASSES:
+    with open(os.path.join(OUT, "lens_results.json"), "w") as f:
+        json.dump(results, f, indent=1)
+    sys.exit(0)
 
 # Every preset.
 paths = bpy.utils.preset_paths("cycles/lens")
