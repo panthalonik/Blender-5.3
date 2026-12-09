@@ -37,7 +37,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download "${{ inputs.release }}" --repo ${{ github.repository }} --pattern "*.zip" --dir C:\t
-          $zip = Get-ChildItem C:\t\*.zip | Select-Object -First 1
+          $zip = Get-ChildItem C:\t\*.zip | Where-Object Name -notlike "*-map.zip" | Select-Object -First 1
           7z x $zip.FullName -oC:\t\x -y | Out-Null
           $exe = Get-ChildItem C:\t\x -Recurse -Filter blender.exe | Select-Object -First 1
           "BLENDER=$($exe.FullName)" >> $env:GITHUB_ENV
