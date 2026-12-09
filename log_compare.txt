@@ -1,0 +1,8 @@
+00:00.032  color_management | Using config from OCIO: "C:\t\x\blender-5.3-pdisp-windows-x64-20261209-30\5.3\datafiles\colormanagement\config.ocio"
+RESULT cycles_gpu: rel diff vs reference max 4.04e-07 p99.9 2.39e-07; energy off 185725 on 184310 ref 184310
+RESULT cycles_cpu: rel diff vs reference max 4.10e-07 p99.9 2.41e-07; energy off 185725 on 184310 ref 184310
+RESULT eevee_gpu: rel diff vs reference max 4.26e-07 p99.9 2.33e-07; energy off 175594 on 174217 ref 174217
+RESULT sheet rows (off | on): cycles_gpu, cycles_cpu, eevee_gpu
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-09 04:08:01)
+
+Blender quit

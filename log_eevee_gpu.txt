@@ -1,0 +1,16 @@
+00:00.031  color_management | Using config from OCIO: "C:\t\x\blender-5.3-pdisp-windows-x64-20261209-30\5.3\datafiles\colormanagement\config.ocio"
+RESULT eevee_gpu effects off: [('User Effect', 'User Effect')]
+00:15.016  render           | Saved: 'C:\t\out\eevee_gpu_off.exr'
+RESULT eevee_gpu effects on: [('User Effect', 'User Effect'), ('Camera Bloom & Glare', 'Camera Bloom & Glare')] compositing True device GPU
+00:25.813  render           | Saved: 'C:\t\out\eevee_gpu_on.exr'
+RESULT eevee_gpu effects after off/on: [('User Effect', 'User Effect'), ('Camera Bloom & Glare', 'Camera Bloom & Glare')]
+RESULT eevee_gpu render off 14.6s on 10.8s
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-09 04:08:01)
+
+Blender quit
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_render.py:55: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  world.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_render.py:62: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  floor.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_render.py:70: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
