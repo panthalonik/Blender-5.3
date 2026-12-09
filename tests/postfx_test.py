@@ -70,7 +70,8 @@ def save_sheet(path, tiles, cols=2):
 def worker(out, w, h):
     import numpy as np
     import postfx_ref as R
-    import postfx_gpu as G
+    import importlib
+    G = importlib.import_module(os.environ.get("POSTFX_DRIVER", "postfx_gpu"))
     t = time.time()
     sh = G.Shaders()
     print(f"RESULT shaders compiled in {time.time() - t:.2f} s", flush=True)
@@ -129,6 +130,8 @@ else:
     except Exception as exc:
         print("Mesa install failed:", exc, flush=True)
     env = dict(os.environ, GALLIUM_DRIVER="llvmpipe")
+    if len(parts) > 2:
+        env["POSTFX_DRIVER"] = parts[2]
     r = subprocess.run([bpy.app.binary_path, "-b", "--factory-startup", "--gpu-backend", "opengl",
                         "-P", os.path.abspath(__file__), "--", "--worker", out, parts[0], parts[1]],
                        env=env, capture_output=True, text=True)
