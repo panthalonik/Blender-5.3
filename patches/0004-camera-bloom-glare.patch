@@ -486,7 +486,7 @@ index 00000000..92c6349c
 +}
 diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_perp.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_perp.glsl
 new file mode 100644
-index 00000000..945fc7be
+index 00000000..4aacaf43
 --- /dev/null
 +++ b/source/blender/compositor/shaders/compositor_camera_postfx_perp.glsl
 @@ -0,0 +1,48 @@
@@ -502,7 +502,7 @@ index 00000000..945fc7be
 +
 +/* Bilinear interpolation at a position in pixel space (pixel centers at integer coordinates),
 + * with zero or clamped values outside the image. Must match the CPU path and the reference. */
-+float4 pfx_fetch(sampler2D t, int2 p, bool zero_outside)
++float4 pfx_perp_fetch(sampler2D t, int2 p, bool zero_outside)
 +{
 +  if (zero_outside) {
 +    return texture_load(t, p, float4(0.0f));
@@ -510,15 +510,15 @@ index 00000000..945fc7be
 +  return texture_load(t, p);
 +}
 +
-+float4 pfx_bilinear(sampler2D t, float2 pos, bool zero_outside)
++float4 pfx_perp_bilinear(sampler2D t, float2 pos, bool zero_outside)
 +{
 +  float2 f = floor(pos);
 +  float2 w = pos - f;
 +  int2 p = int2(f);
-+  float4 a = pfx_fetch(t, p, zero_outside);
-+  float4 b = pfx_fetch(t, p + int2(1, 0), zero_outside);
-+  float4 c = pfx_fetch(t, p + int2(0, 1), zero_outside);
-+  float4 d = pfx_fetch(t, p + int2(1, 1), zero_outside);
++  float4 a = pfx_perp_fetch(t, p, zero_outside);
++  float4 b = pfx_perp_fetch(t, p + int2(1, 0), zero_outside);
++  float4 c = pfx_perp_fetch(t, p + int2(0, 1), zero_outside);
++  float4 d = pfx_perp_fetch(t, p + int2(1, 1), zero_outside);
 +  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
 +}
 +
@@ -533,7 +533,7 @@ index 00000000..945fc7be
 +  for (int j = -4; j <= 4; j++) {
 +    float t = float(j) * 0.5f;
 +    float wt = exp(-0.5f * t * t);
-+    acc += wt * pfx_bilinear(input_tx, float2(texel) + float(j) * spacing * dir, true);
++    acc += wt * pfx_perp_bilinear(input_tx, float2(texel) + float(j) * spacing * dir, true);
 +    norm += wt;
 +  }
 +  imageStore(output_img, texel, acc / norm);
@@ -571,7 +571,7 @@ index 00000000..c6ba6a37
 +}
 diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_streak.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_streak.glsl
 new file mode 100644
-index 00000000..5d0fb0f6
+index 00000000..42263a74
 --- /dev/null
 +++ b/source/blender/compositor/shaders/compositor_camera_postfx_streak.glsl
 @@ -0,0 +1,48 @@
@@ -587,7 +587,7 @@ index 00000000..5d0fb0f6
 +
 +/* Bilinear interpolation at a position in pixel space (pixel centers at integer coordinates),
 + * with zero or clamped values outside the image. Must match the CPU path and the reference. */
-+float4 pfx_fetch(sampler2D t, int2 p, bool zero_outside)
++float4 pfx_streak_fetch(sampler2D t, int2 p, bool zero_outside)
 +{
 +  if (zero_outside) {
 +    return texture_load(t, p, float4(0.0f));
@@ -595,15 +595,15 @@ index 00000000..5d0fb0f6
 +  return texture_load(t, p);
 +}
 +
-+float4 pfx_bilinear(sampler2D t, float2 pos, bool zero_outside)
++float4 pfx_streak_bilinear(sampler2D t, float2 pos, bool zero_outside)
 +{
 +  float2 f = floor(pos);
 +  float2 w = pos - f;
 +  int2 p = int2(f);
-+  float4 a = pfx_fetch(t, p, zero_outside);
-+  float4 b = pfx_fetch(t, p + int2(1, 0), zero_outside);
-+  float4 c = pfx_fetch(t, p + int2(0, 1), zero_outside);
-+  float4 d = pfx_fetch(t, p + int2(1, 1), zero_outside);
++  float4 a = pfx_streak_fetch(t, p, zero_outside);
++  float4 b = pfx_streak_fetch(t, p + int2(1, 0), zero_outside);
++  float4 c = pfx_streak_fetch(t, p + int2(0, 1), zero_outside);
++  float4 d = pfx_streak_fetch(t, p + int2(1, 1), zero_outside);
 +  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
 +}
 +
@@ -617,7 +617,7 @@ index 00000000..5d0fb0f6
 +  float3 norm = float3(0.0f);
 +  for (int j = 0; j <= 3; j++) {
 +    float3 wt = exp(-float(j) * step_len * inv_len);
-+    float4 v = pfx_bilinear(input_tx, float2(texel) + float(j) * step_len * dir, true);
++    float4 v = pfx_streak_bilinear(input_tx, float2(texel) + float(j) * step_len * dir, true);
 +    acc += v.xyz * wt;
 +    norm += wt;
 +  }
@@ -652,7 +652,7 @@ index 00000000..e4d914a8
 +}
 diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_upadd.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_upadd.glsl
 new file mode 100644
-index 00000000..fda03499
+index 00000000..182c5b5d
 --- /dev/null
 +++ b/source/blender/compositor/shaders/compositor_camera_postfx_upadd.glsl
 @@ -0,0 +1,45 @@
@@ -668,7 +668,7 @@ index 00000000..fda03499
 +
 +/* Bilinear interpolation at a position in pixel space (pixel centers at integer coordinates),
 + * with zero or clamped values outside the image. Must match the CPU path and the reference. */
-+float4 pfx_fetch(sampler2D t, int2 p, bool zero_outside)
++float4 pfx_upadd_fetch(sampler2D t, int2 p, bool zero_outside)
 +{
 +  if (zero_outside) {
 +    return texture_load(t, p, float4(0.0f));
@@ -676,15 +676,15 @@ index 00000000..fda03499
 +  return texture_load(t, p);
 +}
 +
-+float4 pfx_bilinear(sampler2D t, float2 pos, bool zero_outside)
++float4 pfx_upadd_bilinear(sampler2D t, float2 pos, bool zero_outside)
 +{
 +  float2 f = floor(pos);
 +  float2 w = pos - f;
 +  int2 p = int2(f);
-+  float4 a = pfx_fetch(t, p, zero_outside);
-+  float4 b = pfx_fetch(t, p + int2(1, 0), zero_outside);
-+  float4 c = pfx_fetch(t, p + int2(0, 1), zero_outside);
-+  float4 d = pfx_fetch(t, p + int2(1, 1), zero_outside);
++  float4 a = pfx_upadd_fetch(t, p, zero_outside);
++  float4 b = pfx_upadd_fetch(t, p + int2(1, 0), zero_outside);
++  float4 c = pfx_upadd_fetch(t, p + int2(0, 1), zero_outside);
++  float4 d = pfx_upadd_fetch(t, p + int2(1, 1), zero_outside);
 +  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
 +}
 +
@@ -695,7 +695,7 @@ index 00000000..fda03499
 +    return;
 +  }
 +  float2 pos = (float2(texel) + 0.5f) * 0.5f - 0.5f;
-+  float4 up = pfx_bilinear(coarse_tx, pos, false);
++  float4 up = pfx_upadd_bilinear(coarse_tx, pos, false);
 +  if (has_fine != 0) {
 +    up += weight * texture_load_unbound(fine_tx, texel);
 +  }

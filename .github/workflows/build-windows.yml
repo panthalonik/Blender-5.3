@@ -173,7 +173,8 @@ jobs:
             "-DCUDA12_TOOLKIT_ROOT_DIR=$cuda" "-DCUDA12_NVCC_EXECUTABLE=$cuda/bin/nvcc.exe" `
             "-DCUDA_TOOLKIT_ROOT_DIR=$cuda" "-DCUDA_NVCC_EXECUTABLE=$cuda/bin/nvcc.exe" `
             -DOPTIX_ROOT_DIR=C:/b/optix `
-            -DWITH_DLSS=ON -DDLSS_SDK_ROOT=C:/b/dlss
+            -DWITH_DLSS=ON -DDLSS_SDK_ROOT=C:/b/dlss `
+            "-DCMAKE_EXE_LINKER_FLAGS=/MAP"
           if ($LASTEXITCODE) { exit 1 }
           Select-String -Path C:/b/build/CMakeCache.txt -Pattern "^WITH_CYCLES_(DEVICE|CUDA)|^CYCLES_CUDA|^OPTIX_|^WITH_DLSS|^DLSS_"
           if (-not (Select-String -Path C:/b/build/CMakeCache.txt -Pattern "^DLSS_INCLUDE_DIR:PATH=C:/b/dlss")) { Write-Error "DLSS not found"; exit 1 }
@@ -209,6 +210,8 @@ jobs:
           if ($LASTEXITCODE) {
             Get-ChildItem $env:TEMP, C:\b\install -Filter *.crash.txt -ErrorAction SilentlyContinue | ForEach-Object {
               Write-Host "=== $($_.FullName)"; Get-Content $_.FullName
+              $map = Get-ChildItem C:\b\build -Recurse -Filter blender.map | Select-Object -First 1
+              if ($map) { python $env:GITHUB_WORKSPACE\ci\symbolize.py $_.FullName $map.FullName }
             }
             exit 1
           }
