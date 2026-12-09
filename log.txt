@@ -1,0 +1,15 @@
+D:\a\Blender-5.3\Blender-5.3\tests\lens_render.py:36: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  world.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\lens_render.py:50: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  floor.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\lens_render.py:62: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A']
+RESULT 00_pinhole {"time": 5.37, "center_lum": 1.3745460510253906, "corner_lum": 0.17795400321483612, "nan": 0}
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A']
+RESULT 01_thin_lens_f2 {"time": 5.55, "center_lum": 1.3871551752090454, "corner_lum": 0.17795400321483612, "nan": 0}
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A']
+RESULT 02_physical_no_dof {"time": 7.89, "center_lum": 1.5553804636001587, "corner_lum": 0.177952840924263, "nan": 0}
+RESULT channels ['ViewLayer.Combined.R', 'ViewLayer.Combined.G', 'ViewLayer.Combined.B', 'ViewLayer.Combined.A']
+RESULT 03_physical_f2 {"time": 6.89, "center_lum": 1.4179744720458984, "corner_lum": 0.046454593539237976, "nan": 0}
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-09 10:03:34)
