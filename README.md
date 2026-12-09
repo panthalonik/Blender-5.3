@@ -110,13 +110,6 @@ referencyjna kończy się pół teksela wcześniej).
   z kamery wygląda jak render. Render finalny liczy efekt na GPU (zmienna `BLENDER_POSTFX_CPU=1` wymusza CPU).
   Zmiana ustawień nie restartuje renderu Cycles w viewporcie (nowa opcja `NO_DEG_UPDATE` dla `bpy.props`).
   Piksele NaN / nieskończone (np. bardzo jasne świetliki w viewporcie half-float) nie rozlewają się po obrazie.
-- **Anizotropia w EEVEE (przybliżona).** Anisotropic, Rotation i Tangent w Principled BSDF i Glossy BSDF
-  (także ujemna Anisotropy w Glossy)
-  działają w EEVEE (viewport i render): normalna odblasku jest „wyginana” w poprzek włókna, jak w silnikach
-  gier, więc odblaski lamp i odbicia rozciągają się wzdłuż tangenta. Bez podłączonego tangenta używany jest
-  promienisty wokół osi Z, jak w Cycles. Przy Anisotropic = 0 obraz jest taki sam jak w zwykłym Blenderze.
-  To przybliżenie: kierunek i charakter odblasku zgadzają się z Cycles, kształt przy dużych lampach mniej.
-  Na obrzeżach obiektu wygięcie jest zmniejszane, żeby odbicia (ray tracing) nie trafiały w sam obiekt.
 - **Undo sculptu na multires:** cofnięcie tuż po pociągnięciu czeka na spakowanie danych (wcześniej mogło nic
   nie cofnąć). Zmienna środowiskowa `BLENDER_SCULPT_TIMING=1` (np. `tools/blender_sculpt_timing.bat` z gałęzi
   `investigate-holes`) wypisuje w konsoli czasy undo, normalnych i buforów GPU sculptu.
