@@ -1,0 +1,19 @@
+D:\a\Blender-5.3\Blender-5.3\tests\lens_render.py:35: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  world.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\lens_render.py:49: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  floor.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\lens_render.py:61: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+Traceback (most recent call last):
+  File "D:\a\Blender-5.3\Blender-5.3\tests\lens_render.py", line 173, in <module>
+    render(sc, "00_pinhole")
+    ~~~~~~^^^^^^^^^^^^^^^^^^
+  File "D:\a\Blender-5.3\Blender-5.3\tests\lens_render.py", line 144, in render
+    s.file_format = 'OPEN_EXR_MULTILAYER'
+    ^^^^^^^^^^^^^
+TypeError: bpy_struct: item.attr = val: enum "OPEN_EXR_MULTILAYER" not found in ('AVIF', 'JPEG', 'OPEN_EXR', 'PNG', 'WEBP', 'BMP', 'CINEON', 'DPX', 'IRIS', 'JPEG2000', 'HDR', 'TARGA', 'TARGA_RAW', 'TIFF')
+
+Error: script failed, file: 'tests/lens_render.py', exiting.
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-09 10:03:34)
+
+Blender quit
