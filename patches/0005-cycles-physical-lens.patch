@@ -1,0 +1,1798 @@
+diff --git a/intern/cycles/blender/addon/presets.py b/intern/cycles/blender/addon/presets.py
+index 2e840d0c..57c5b392 100644
+--- a/intern/cycles/blender/addon/presets.py
++++ b/intern/cycles/blender/addon/presets.py
+@@ -36,6 +36,34 @@ class AddPresetIntegrator(AddPresetBase, Operator):
+     preset_subdir = "cycles/integrator"
+ 
+ 
++class AddPresetLens(AddPresetBase, Operator):
++    '''Add a Physical Lens Preset'''
++    bl_idname = "render.cycles_lens_preset_add"
++    bl_label = "Add Lens Preset"
++    preset_menu = "CYCLES_PT_lens_presets"
++
++    preset_defines = [
++        "camera = bpy.context.camera",
++    ]
++
++    preset_values = [
++        "camera.lens",
++        "camera.dof.use_dof",
++        "camera.dof.aperture_fstop",
++        "camera.dof.aperture_blades",
++        "camera.dof.aperture_rotation",
++        "camera.dof.aperture_ratio",
++        "camera.cycles_lens.use_physical",
++        "camera.cycles_lens.design",
++        "camera.cycles_lens.cat_eye",
++        "camera.cycles_lens.bokeh_rim",
++        "camera.cycles_lens.vignetting",
++        "camera.cycles_lens.dispersion",
++    ]
++
++    preset_subdir = "cycles/lens"
++
++
+ class AddPresetSampling(AddPresetBase, Operator):
+     '''Add a Sampling Preset'''
+     bl_idname = "render.cycles_sampling_preset_add"
+@@ -115,6 +143,7 @@ class AddPresetPerformance(AddPresetBase, Operator):
+ classes = (
+     AddPresetIntegrator,
+     AddPresetSampling,
++    AddPresetLens,
+     AddPresetViewportSampling,
+     AddPresetPerformance,
+ )
+diff --git a/intern/cycles/blender/addon/properties.py b/intern/cycles/blender/addon/properties.py
+index 9f064be4..2904ff84 100644
+--- a/intern/cycles/blender/addon/properties.py
++++ b/intern/cycles/blender/addon/properties.py
+@@ -1221,6 +1221,77 @@ class CyclesCustomCameraSettings(bpy.types.PropertyGroup):
+         del bpy.types.Camera.cycles_custom
+ 
+ 
++class CyclesLensSettings(bpy.types.PropertyGroup):
++    """Physical lens (custom build): camera rays are traced through a real lens design."""
++    __slots__ = ()
++
++    use_physical: BoolProperty(
++        name="Physical Lens",
++        description="Trace camera rays through the elements of a real lens design: distortion, "
++        "natural vignetting, cat-eye bokeh and optional chromatic aberration. Uses the f-stop, "
++        "focus, blades and ratio of Depth of Field",
++        default=False,
++    )
++    design: EnumProperty(
++        name="Design",
++        description="Lens design, scaled to the focal length of the camera",
++        items=(
++            ('DOUBLE_GAUSS', "Standard (Double-Gauss)",
++             "Classic fast standard lens design, covers about 58° diagonally, from about 40 mm on full frame", 0),
++            ('WIDE', "Wide Angle",
++             "Wide angle design with some barrel distortion, covers about 95° diagonally", 1),
++            ('TELEPHOTO', "Telephoto",
++             "Telephoto design, flat and sharp, covers about 30° diagonally, from about 80 mm on full frame. "
++             "Widest aperture about f/5.6", 2),
++            ('FISHEYE', "Fisheye",
++             "Fisheye design, gives a round image at short focal lengths", 3),
++        ),
++        default='DOUBLE_GAUSS',
++    )
++    cat_eye: FloatProperty(
++        name="Cat Eye",
++        description="Bokeh near the frame edges is cut into cat-eye shapes, which gives a swirly "
++        "look at strong values (optical vignetting of the lens barrel)",
++        min=0.0, max=1.0,
++        default=0.0,
++        subtype='FACTOR',
++    )
++    bokeh_rim: FloatProperty(
++        name="Bokeh Rim",
++        description="Brightness across the bokeh disc: positive gives bright rims (soap bubble), "
++        "negative gives soft edges (apodization)",
++        min=-1.0, max=1.0,
++        default=0.0,
++        subtype='FACTOR',
++    )
++    vignetting: FloatProperty(
++        name="Vignetting",
++        description="Natural darkening towards the corners from the lens. At 0 the brightness is "
++        "even over the frame (the shape of the bokeh is kept)",
++        min=0.0, max=1.0,
++        default=1.0,
++        subtype='FACTOR',
++    )
++    dispersion: BoolProperty(
++        name="Chromatic Aberration",
++        description="Trace the color channels with the dispersion of the glass, which gives color "
++        "fringes and colored bokeh edges. Needs more samples",
++        default=False,
++    )
++
++    @classmethod
++    def register(cls):
++        bpy.types.Camera.cycles_lens = PointerProperty(
++            name="Cycles Physical Lens",
++            description="Physical lens settings",
++            type=cls,
++        )
++
++    @classmethod
++    def unregister(cls):
++        del bpy.types.Camera.cycles_lens
++
++
+ class CyclesMaterialSettings(bpy.types.PropertyGroup):
+     __slots__ = ()
+ 
+@@ -2321,6 +2392,7 @@ class CyclesView3DShadingSettings(bpy.types.PropertyGroup):
+ def register():
+     bpy.utils.register_class(CyclesRenderSettings)
+     bpy.utils.register_class(CyclesCustomCameraSettings)
++    bpy.utils.register_class(CyclesLensSettings)
+     bpy.utils.register_class(CyclesMaterialSettings)
+     bpy.utils.register_class(CyclesLightSettings)
+     bpy.utils.register_class(CyclesWorldSettings)
+@@ -2342,6 +2414,7 @@ def register():
+ def unregister():
+     bpy.utils.unregister_class(CyclesRenderSettings)
+     bpy.utils.unregister_class(CyclesCustomCameraSettings)
++    bpy.utils.unregister_class(CyclesLensSettings)
+     bpy.utils.unregister_class(CyclesMaterialSettings)
+     bpy.utils.unregister_class(CyclesLightSettings)
+     bpy.utils.unregister_class(CyclesWorldSettings)
+diff --git a/intern/cycles/blender/addon/ui.py b/intern/cycles/blender/addon/ui.py
+index 50c230d5..bc0f7933 100644
+--- a/intern/cycles/blender/addon/ui.py
++++ b/intern/cycles/blender/addon/ui.py
+@@ -54,6 +54,19 @@ class CYCLES_PT_integrator_presets(CyclesPresetPanel):
+     preset_add_operator = "render.cycles_integrator_preset_add"
+ 
+ 
++class CYCLES_PT_lens_presets(CyclesPresetPanel):
++    bl_label = "Lens Presets"
++    preset_subdir = "cycles/lens"
++    preset_add_operator = "render.cycles_lens_preset_add"
++
++    @staticmethod
++    def post_cb(context, _filepath):
++        # Make sure the camera gets synced again after the add-on properties changed.
++        cam = context.camera
++        if cam:
++            cam.lens = cam.lens
++
++
+ class CYCLES_PT_performance_presets(CyclesPresetPanel):
+     bl_label = "Performance Presets"
+     preset_subdir = "cycles/performance"
+@@ -1267,6 +1280,70 @@ class CYCLES_CAMERA_PT_dof_aperture(CyclesButtonsPanel, Panel):
+         col.prop(dof, "aperture_ratio")
+ 
+ 
++class CYCLES_CAMERA_PT_physical_lens(CyclesButtonsPanel, Panel):
++    bl_label = "Physical Lens"
++    bl_context = "data"
++    bl_options = {'DEFAULT_CLOSED'}
++
++    # Diagonal half field (tan) each design covers with light.
++    _coverage = {'DOUBLE_GAUSS': 0.55, 'WIDE': 1.1, 'TELEPHOTO': 0.27}
++
++    @classmethod
++    def poll(cls, context):
++        cam = context.camera
++        return cam and cam.type == 'PERSP' and CyclesButtonsPanel.poll(context)
++
++    def draw_header(self, context):
++        self.layout.prop(context.camera.cycles_lens, "use_physical", text="")
++
++    def draw_header_preset(self, context):
++        CYCLES_PT_lens_presets.draw_panel_header(self.layout)
++
++    @staticmethod
++    def _half_diagonal(context, cam):
++        render = context.scene.render
++        xres = render.resolution_x * render.pixel_aspect_x
++        yres = render.resolution_y * render.pixel_aspect_y
++        fit = cam.sensor_fit
++        if fit == 'AUTO':
++            fit = 'HORIZONTAL' if xres >= yres else 'VERTICAL'
++            width = height = cam.sensor_width
++        else:
++            width, height = cam.sensor_width, cam.sensor_height
++        if fit == 'HORIZONTAL':
++            half_x = width * 0.5
++            half_y = half_x * yres / max(xres, 1e-6)
++        else:
++            half_y = height * 0.5
++            half_x = half_y * xres / max(yres, 1e-6)
++        return (half_x * half_x + half_y * half_y) ** 0.5
++
++    def draw(self, context):
++        layout = self.layout
++        layout.use_property_split = True
++
++        cam = context.camera
++        lens = cam.cycles_lens
++        layout.active = lens.use_physical
++
++        col = layout.column()
++        col.prop(lens, "design")
++        col.prop(lens, "vignetting", slider=True)
++        col.prop(lens, "cat_eye", slider=True)
++        col.prop(lens, "bokeh_rim", slider=True)
++        col.prop(lens, "dispersion")
++
++        col = layout.column(align=True)
++        if not cam.dof.use_dof:
++            col.label(text="Depth of Field is off: lens stopped down, focused at infinity", icon='INFO')
++        else:
++            col.label(text="F-stop, focus, blades and ratio from Depth of Field", icon='INFO')
++        coverage = self._coverage.get(lens.design)
++        if coverage is not None and cam.lens > 0.0:
++            if self._half_diagonal(context, cam) / cam.lens > coverage:
++                col.label(text="Focal length too short for this design: dark corners", icon='ERROR')
++
++
+ class CYCLES_CAMERA_PT_lens_custom_parameters(CyclesButtonsPanel, Panel):
+     bl_label = "Parameters"
+     bl_parent_id = "DATA_PT_lens"
+@@ -2713,6 +2790,7 @@ def get_panels():
+ 
+ classes = (
+     CYCLES_PT_sampling_presets,
++    CYCLES_PT_lens_presets,
+     CYCLES_PT_viewport_sampling_presets,
+     CYCLES_PT_integrator_presets,
+     CYCLES_PT_performance_presets,
+@@ -2767,6 +2845,7 @@ classes = (
+     CYCLES_PT_post_processing,
+     CYCLES_CAMERA_PT_dof,
+     CYCLES_CAMERA_PT_dof_aperture,
++    CYCLES_CAMERA_PT_physical_lens,
+     CYCLES_CAMERA_PT_lens_custom_parameters,
+     CYCLES_PT_context_material,
+     CYCLES_OBJECT_PT_motion_blur,
+diff --git a/intern/cycles/blender/camera.cpp b/intern/cycles/blender/camera.cpp
+index 72f46d99..cbce5cb6 100644
+--- a/intern/cycles/blender/camera.cpp
++++ b/intern/cycles/blender/camera.cpp
+@@ -73,6 +73,15 @@ class BlenderCamera {
+ 
+   float aperture_ratio = 1.0f;
+ 
++  /* Physical lens (custom build). */
++  bool use_physical_lens = false;
++  int lens_design = 0;
++  float lens_fstop = 2.8f;
++  float lens_cat_eye = 0.0f;
++  float lens_bokeh_rim = 0.0f;
++  float lens_vignetting = 1.0f;
++  bool lens_dispersion = false;
++
+   PanoramaType panorama_type = PANORAMA_EQUIRECTANGULAR;
+   float fisheye_fov = M_PI_F;
+   float fisheye_lens = 10.5f;
+@@ -316,6 +325,27 @@ static void blender_camera_from_object(BlenderCamera *bcam,
+       bcam->aperture_ratio = 1.0f;
+     }
+ 
++    /* Physical lens: uses the f-stop, focus and blades of Depth of Field. Without Depth of Field
++     * the lens is stopped down and focused at infinity. */
++    if (bcam->type == CAMERA_PERSPECTIVE) {
++      blender::PointerRNA camera_rna_ptr = RNA_id_pointer_create(&b_camera.id);
++      blender::PointerRNA lens_ptr = RNA_pointer_get(&camera_rna_ptr, "cycles_lens");
++      if (lens_ptr.data && get_boolean(lens_ptr, "use_physical")) {
++        bcam->use_physical_lens = true;
++        bcam->lens_design = get_enum(lens_ptr, "design", 4, 0);
++        bcam->lens_cat_eye = get_float(lens_ptr, "cat_eye");
++        bcam->lens_bokeh_rim = get_float(lens_ptr, "bokeh_rim");
++        bcam->lens_vignetting = get_float(lens_ptr, "vignetting");
++        bcam->lens_dispersion = get_boolean(lens_ptr, "dispersion");
++        if (b_camera.dof.flag & blender::CAM_DOF_ENABLED) {
++          bcam->lens_fstop = max(b_camera.dof.aperture_fstop, 0.5f);
++        }
++        else {
++          bcam->lens_fstop = 64.0f;
++        }
++      }
++    }
++
+     if (is_viewport_stereo3d_active(b_render, b_v3d, b_rv3d)) {
+       /* Cycles equivalent of view3d_stereo3d_setup(). */
+       using eStereoViews = blender::eStereoViews;
+@@ -696,6 +726,16 @@ static void blender_camera_sync(Camera *cam,
+   /* anamorphic lens bokeh */
+   cam->set_aperture_ratio(bcam->aperture_ratio);
+ 
++  /* physical lens */
++  cam->set_use_physical_lens(bcam->use_physical_lens);
++  cam->set_lens_design(bcam->lens_design);
++  cam->set_lens_focal_length(bcam->lens);
++  cam->set_lens_fstop(bcam->lens_fstop);
++  cam->set_lens_cat_eye(bcam->lens_cat_eye);
++  cam->set_lens_bokeh_rim(bcam->lens_bokeh_rim);
++  cam->set_lens_vignetting(bcam->lens_vignetting);
++  cam->set_lens_dispersion(bcam->lens_dispersion);
++
+   /* perspective */
+   cam->set_fov(2.0f * atanf((0.5f * sensor_size) / bcam->lens / aspectratio));
+   cam->set_focaldistance(bcam->focaldistance);
+diff --git a/intern/cycles/kernel/CMakeLists.txt b/intern/cycles/kernel/CMakeLists.txt
+index 66b05bc1..d5e9d725 100644
+--- a/intern/cycles/kernel/CMakeLists.txt
++++ b/intern/cycles/kernel/CMakeLists.txt
+@@ -168,6 +168,7 @@ set(SRC_KERNEL_BVH_HEADERS
+ 
+ set(SRC_KERNEL_CAMERA_HEADERS
+   camera/camera.h
++  camera/lens.h
+   camera/projection.h
+ )
+ 
+diff --git a/intern/cycles/kernel/camera/camera.h b/intern/cycles/kernel/camera/camera.h
+index dd9ece69..436115f8 100644
+--- a/intern/cycles/kernel/camera/camera.h
++++ b/intern/cycles/kernel/camera/camera.h
+@@ -6,6 +6,7 @@
+ 
+ #include "kernel/globals.h"
+ 
++#include "kernel/camera/lens.h"
+ #include "kernel/camera/projection.h"
+ #include "kernel/sample/mapping.h"
+ #include "kernel/util/differential.h"
+@@ -68,6 +69,52 @@ ccl_device Spectrum camera_sample_perspective(KernelGlobals kg,
+     }
+   }
+ 
++  /* Physical lens: trace from the film through the lens elements. */
++  if (kernel_data.cam.lens_table_offset >= 0 && kernel_data.cam.interocular_offset == 0.0f &&
++      Pcamera.z > 0.0f)
++  {
++    float3 Plens, Dlens;
++    const Spectrum weight = lens_sample(kg,
++                                        kernel_data.cam.lens_table_offset,
++                                        make_float2(Pcamera.x / Pcamera.z, Pcamera.y / Pcamera.z),
++                                        rand_lens,
++                                        &Plens,
++                                        &Dlens);
++    if (is_zero(weight) || !(Dlens.z > 0.0f)) {
++      return zero_spectrum();
++    }
++
++    Transform cameratoworld = kernel_data.cam.cameratoworld;
++    if (kernel_data.cam.num_motion_steps) {
++      transform_motion_array_interpolate(&cameratoworld,
++                                         kernel_data_array(camera_motion),
++                                         kernel_data.cam.num_motion_steps,
++                                         ray->time);
++    }
++    ray->P = transform_point(&cameratoworld, Plens);
++    ray->D = normalize(transform_direction(&cameratoworld, Dlens));
++
++#ifdef __RAY_DIFFERENTIALS__
++    /* Differentials of the pinhole camera. */
++    const float3 Dcenter = transform_direction(&cameratoworld, Pcamera);
++    const float3 Dcenter_normalized = normalize(Dcenter);
++    ray->dP = differential_zero_compact();
++    differential3 dD;
++    dD.dx = normalize(Dcenter + make_float3(kernel_data.cam.dx)) - Dcenter_normalized;
++    dD.dy = normalize(Dcenter + make_float3(kernel_data.cam.dy)) - Dcenter_normalized;
++    ray->dD = differential_make_compact(dD) * kernel_data.cam.differential_scale;
++#endif
++
++    /* Clipping distances are measured along the camera axis from the front of the lens. */
++    const float z_inv = 1.0f / Dlens.z;
++    const float nearclip = kernel_data.cam.nearclip * z_inv;
++    ray->P += nearclip * ray->D;
++    ray->dP += nearclip * ray->dD;
++    ray->tmin = 0.0f;
++    ray->tmax = kernel_data.cam.cliplength * z_inv;
++    return weight;
++  }
++
+   float3 P = zero_float3();
+   float3 D = Pcamera;
+ 
+diff --git a/intern/cycles/kernel/camera/lens.h b/intern/cycles/kernel/camera/lens.h
+new file mode 100644
+index 00000000..c43e121b
+--- /dev/null
++++ b/intern/cycles/kernel/camera/lens.h
+@@ -0,0 +1,254 @@
++/* SPDX-FileCopyrightText: 2026 Blender Foundation
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++/* Physical lens camera (custom build), see scene/lens.h. Camera rays start on the film, are traced
++ * through the lens elements towards the scene, and get a weight for vignetting, bokeh rim and
++ * (with dispersion) the color channel that was traced. */
++
++#pragma once
++
++#ifndef LENS_FETCH
++#  include "kernel/globals.h"
++#  include "util/hash.h"
++#  define LENS_FETCH(i) kernel_data_fetch(lookup_table, (i))
++#endif
++
++CCL_NAMESPACE_BEGIN
++
++/* Same constants as LENS_TABLE_* in scene/lens.h (kept here so the kernel does not include scene
++ * headers). */
++#define LENS_HEADER_SIZE 20
++#define LENS_SURFACE_SIZE 6
++#define LENS_BIN_SIZE 6
++/* Rays blocked inside the lens are retried with new random numbers, so every camera sample
++ * reaches the scene (data passes like Depth and Mist are not darkened by blocked samples). */
++#define LENS_MAX_ATTEMPTS 16
++
++#ifndef LENS_RETRY_RAND
++ccl_device_inline float2 lens_retry_rand(const float2 u0, const int attempt)
++{
++  const uint seed = hash_uint3(__float_as_uint(u0.x), __float_as_uint(u0.y), uint(attempt));
++  return make_float2(hash_uint2_to_float(seed, 0x9e3779b9u),
++                     hash_uint2_to_float(seed, 0x85ebca6bu));
++}
++#  define LENS_RETRY_RAND(u0, attempt) lens_retry_rand(u0, attempt)
++#endif
++
++ccl_device_inline float lens_ior(const float nd, const float abbe, const float lambda)
++{
++  if (nd <= 0.0f) {
++    return 1.0f;
++  }
++  if (abbe <= 0.0f || lambda <= 0.0f) {
++    return nd;
++  }
++  /* 1/0.4861^2 - 1/0.6563^2 and 1/0.5876^2 (micrometers). */
++  const float b = (nd - 1.0f) / (abbe * 1.9103f);
++  const float a = nd - b * 2.8963f;
++  return a + b / (lambda * lambda);
++}
++
++ccl_device_inline bool lens_inside_stop(KernelGlobals kg,
++                                        const int base,
++                                        float x,
++                                        const float y,
++                                        ccl_private float *r_rho)
++{
++  (void)kg;
++  x /= LENS_FETCH(base + 9);
++  const float rho2 = x * x + y * y;
++  const float r = LENS_FETCH(base + 6);
++  *r_rho = (r > 0.0f) ? sqrtf(rho2) / r : 0.0f;
++  const float blades = LENS_FETCH(base + 7);
++  if (blades < 3.0f) {
++    return rho2 <= r * r;
++  }
++  const float sector = M_2PI_F / blades;
++  float theta = atan2f(y, x) - LENS_FETCH(base + 8);
++  theta -= sector * floorf(theta / sector);
++  const float a = theta - sector * 0.5f;
++  const float edge = r * cosf(M_PI_F / blades) / cosf(a);
++  return rho2 <= edge * edge;
++}
++
++/* Trace from the film towards the scene. o, d in lens space (mm, z = position on the axis,
++ * increasing towards the film). */
++ccl_device_inline bool lens_trace_to_scene(KernelGlobals kg,
++                                           const int base,
++                                           ccl_private float3 *o,
++                                           ccl_private float3 *d,
++                                           const float lambda,
++                                           ccl_private float *r_stop_rho)
++{
++  const int n = int(LENS_FETCH(base + 0));
++  const int surfaces = base + LENS_HEADER_SIZE;
++  float3 P = *o;
++  float3 D = *d;
++  *r_stop_rho = 0.0f;
++  for (int i = n - 1; i >= 0; i--) {
++    const int row = surfaces + i * LENS_SURFACE_SIZE;
++    const float s = LENS_FETCH(row + 0);
++    const float radius = LENS_FETCH(row + 1);
++    const float aperture = LENS_FETCH(row + 4);
++    const bool is_stop = LENS_FETCH(row + 5) != 0.0f;
++    float t;
++    float3 N;
++    if (radius == 0.0f || is_stop) {
++      if (D.z == 0.0f) {
++        return false;
++      }
++      t = (s - P.z) / D.z;
++      N = make_float3(0.0f, 0.0f, -1.0f);
++    }
++    else {
++      const float3 center = make_float3(0.0f, 0.0f, s + radius);
++      const float3 oc = P - center;
++      const float b = dot(oc, D);
++      const float c = dot(oc, oc) - radius * radius;
++      const float disc = b * b - c;
++      if (disc < 0.0f) {
++        return false;
++      }
++      const float sq = sqrtf(disc);
++      /* Travelling towards the scene (D.z < 0): far root for a center towards the film. */
++      t = (radius > 0.0f) ? (-b + sq) : (-b - sq);
++      N = normalize((P + D * t) - center);
++    }
++    if (t <= 0.0f) {
++      return false;
++    }
++    const float3 hit = P + D * t;
++    if (hit.x * hit.x + hit.y * hit.y > aperture * aperture) {
++      return false;
++    }
++    if (is_stop) {
++      if (!lens_inside_stop(kg, base, hit.x, hit.y, r_stop_rho)) {
++        return false;
++      }
++      P = hit;
++      continue;
++    }
++    const float n_after = lens_ior(LENS_FETCH(row + 2), LENS_FETCH(row + 3), lambda);
++    float n_before = 1.0f;
++    if (i > 0) {
++      const int prev = row - LENS_SURFACE_SIZE;
++      n_before = lens_ior(LENS_FETCH(prev + 2), LENS_FETCH(prev + 3), lambda);
++    }
++    const float eta = n_after / n_before;
++    if (dot(N, D) > 0.0f) {
++      N = -N;
++    }
++    const float cosi = -dot(N, D);
++    const float k2 = 1.0f - eta * eta * (1.0f - cosi * cosi);
++    if (k2 < 0.0f) {
++      return false;
++    }
++    D = normalize(D * eta + N * (eta * cosi - sqrtf(k2)));
++    P = hit;
++  }
++  const float cateye_radius = LENS_FETCH(base + 11);
++  if (cateye_radius > 0.0f) {
++    if (D.z >= 0.0f) {
++      return false;
++    }
++    const float t = (LENS_FETCH(base + 10) - P.z) / D.z;
++    const float3 p = P + D * t;
++    if (p.x * p.x + p.y * p.y > cateye_radius * cateye_radius) {
++      return false;
++    }
++  }
++  *o = P;
++  *d = D;
++  return true;
++}
++
++/* Sample a camera ray. film_tan: (x, y) / z of the pinhole camera direction of the raster
++ * position. Returns the weight (zero when blocked); P and D in camera space (meters, +z forward,
++ * origin at the front vertex). */
++ccl_device_inline Spectrum lens_sample(KernelGlobals kg,
++                                       const int base,
++                                       const float2 film_tan,
++                                       float2 rand_lens,
++                                       ccl_private float3 *r_P,
++                                       ccl_private float3 *r_D)
++{
++  const float focal = LENS_FETCH(base + 3) * LENS_FETCH(base + 17);
++  /* The real image on the film is inverted. */
++  const float fx = -film_tan.x * focal;
++  const float fy = -film_tan.y * focal;
++  const float r = sqrtf(fx * fx + fy * fy);
++
++  const int num_bins = int(LENS_FETCH(base + 1));
++  const float film_radius = LENS_FETCH(base + 4);
++  const int bin = min(int(r / film_radius * float(num_bins)), num_bins - 1);
++  const int n = int(LENS_FETCH(base + 0));
++  const int row = base + LENS_HEADER_SIZE + n * LENS_SURFACE_SIZE + bin * LENS_BIN_SIZE;
++  const float area = LENS_FETCH(row + 4);
++  const float frac = LENS_FETCH(row + 5);
++  if (!(area > 0.0f) || !(frac > 0.0f)) {
++    return zero_spectrum();
++  }
++
++  /* Color channel for dispersion, from the first lens random number. */
++  int channel = -1;
++  float lambda = 0.0f;
++  if (LENS_FETCH(base + 14) != 0.0f) {
++    const float u = rand_lens.x * 3.0f;
++    channel = min(int(u), 2);
++    rand_lens.x = u - float(channel);
++    lambda = (channel == 0) ? 0.62f : (channel == 1) ? 0.54f : 0.46f;
++  }
++
++  float cphi = 1.0f, sphi = 0.0f;
++  if (r > 0.0f) {
++    cphi = fx / r;
++    sphi = fy / r;
++  }
++  const float film_s = LENS_FETCH(base + 2);
++  const float rear_s = LENS_FETCH(base + 16);
++
++  float3 o, d;
++  float rho = 0.0f, cos_theta = 1.0f;
++  bool passed = false;
++  for (int attempt = 0; attempt < LENS_MAX_ATTEMPTS && !passed; attempt++) {
++    const float2 u = (attempt == 0) ? rand_lens : LENS_RETRY_RAND(rand_lens, attempt);
++    /* Point in the exit pupil bounds, rotated to the film point's direction. */
++    const float bx = LENS_FETCH(row + 0) + u.x * (LENS_FETCH(row + 2) - LENS_FETCH(row + 0));
++    const float by = LENS_FETCH(row + 1) + u.y * (LENS_FETCH(row + 3) - LENS_FETCH(row + 1));
++    const float lx = cphi * bx - sphi * by;
++    const float ly = sphi * bx + cphi * by;
++    o = make_float3(fx, fy, film_s);
++    d = normalize(make_float3(lx, ly, rear_s) - o);
++    cos_theta = -d.z;
++    passed = lens_trace_to_scene(kg, base, &o, &d, lambda, &rho);
++  }
++  if (!passed) {
++    return zero_spectrum();
++  }
++
++  /* Weight: mix of even brightness and physical illumination (passing part of the exit pupil and
++   * cos^4, relative to the center). Retrying blocked rays already gives even brightness. */
++  const float v = LENS_FETCH(base + 12);
++  const float cos2 = cos_theta * cos_theta;
++  const float w_phys = area * frac * cos2 * cos2 / LENS_FETCH(base + 15);
++  float w = (1.0f - v) + v * w_phys;
++  const float rim = LENS_FETCH(base + 13);
++  if (rim != 0.0f) {
++    w *= max(1.0f + rim * (2.0f * min(rho * rho, 1.0f) - 1.0f), 0.0f);
++  }
++
++  /* To camera space: z forward = -s, millimeters to meters. */
++  *r_P = make_float3(o.x, o.y, -o.z) * 1e-3f;
++  *r_D = make_float3(d.x, d.y, -d.z);
++
++  if (channel < 0) {
++    return make_spectrum(w);
++  }
++  /* Spectrum is RGB: only the traced channel, three times as strong. */
++  return make_float3((channel == 0) ? 3.0f * w : 0.0f,
++                     (channel == 1) ? 3.0f * w : 0.0f,
++                     (channel == 2) ? 3.0f * w : 0.0f);
++}
++
++CCL_NAMESPACE_END
+diff --git a/intern/cycles/kernel/integrator/init_from_camera.h b/intern/cycles/kernel/integrator/init_from_camera.h
+index 948a83a7..a0d4e661 100644
+--- a/intern/cycles/kernel/integrator/init_from_camera.h
++++ b/intern/cycles/kernel/integrator/init_from_camera.h
+@@ -30,7 +30,8 @@ ccl_device_inline Spectrum integrate_camera_sample(KernelGlobals kg,
+ 
+   /* Motion blur (time) and depth of field (lens) sampling. (time, lens_x, lens_y) */
+   const bool use_motionblur = kernel_data.cam.shuttertime != -1.0f;
+-  const bool use_dof = kernel_data.cam.aperturesize > 0.0f;
++  const bool use_dof = kernel_data.cam.aperturesize > 0.0f ||
++                       kernel_data.cam.lens_table_offset >= 0;
+   const bool use_custom_cam = kernel_data.cam.type == CAMERA_CUSTOM;
+   const float3 rand_time_lens = (use_motionblur || use_dof || use_custom_cam) ?
+                                     path_rng_3D(kg, rng_pixel, sample, PRNG_LENS_TIME) :
+diff --git a/intern/cycles/kernel/types.h b/intern/cycles/kernel/types.h
+index 03ebc060..3fefacea 100644
+--- a/intern/cycles/kernel/types.h
++++ b/intern/cycles/kernel/types.h
+@@ -1220,7 +1220,8 @@ struct KernelCamera {
+   float shuttertime;
+   int num_motion_steps, have_perspective_motion;
+ 
+-  int pad1;
++  /* Physical lens (custom build): lookup table offset, -1 when off. */
++  int lens_table_offset;
+   int pad2;
+   int pad3;
+ 
+diff --git a/intern/cycles/scene/CMakeLists.txt b/intern/cycles/scene/CMakeLists.txt
+index cd9f9726..db869e5c 100644
+--- a/intern/cycles/scene/CMakeLists.txt
++++ b/intern/cycles/scene/CMakeLists.txt
+@@ -31,6 +31,7 @@ set(SRC
+   image_sky.cpp
+   image_vdb.cpp
+   integrator.cpp
++  lens.cpp
+   scene_attributes.cpp
+   light.cpp
+   light_tree.cpp
+@@ -75,6 +76,7 @@ set(SRC_HEADERS
+   image_sky.h
+   image_vdb.h
+   integrator.h
++  lens.h
+   light.h
+   light_tree.h
+   light_tree_debug.h
+diff --git a/intern/cycles/scene/camera.cpp b/intern/cycles/scene/camera.cpp
+index 4b28d92d..2fec1e6c 100644
+--- a/intern/cycles/scene/camera.cpp
++++ b/intern/cycles/scene/camera.cpp
+@@ -5,6 +5,7 @@
+ #include <algorithm>
+ 
+ #include "scene/camera.h"
++#include "scene/lens.h"
+ #include "scene/mesh.h"
+ #include "scene/object.h"
+ #include "scene/osl.h"
+@@ -77,6 +78,15 @@ NODE_DEFINE(Camera)
+ 
+   SOCKET_FLOAT(aperture_ratio, "Aperture Ratio", 1.0f);
+ 
++  SOCKET_BOOLEAN(use_physical_lens, "Use Physical Lens", false);
++  SOCKET_INT(lens_design, "Lens Design", 0);
++  SOCKET_FLOAT(lens_focal_length, "Lens Focal Length", 50.0f);
++  SOCKET_FLOAT(lens_fstop, "Lens F-Stop", 2.8f);
++  SOCKET_FLOAT(lens_cat_eye, "Lens Cat Eye", 0.0f);
++  SOCKET_FLOAT(lens_bokeh_rim, "Lens Bokeh Rim", 0.0f);
++  SOCKET_FLOAT(lens_vignetting, "Lens Vignetting", 1.0f);
++  SOCKET_BOOLEAN(lens_dispersion, "Lens Dispersion", false);
++
+   static NodeEnum type_enum;
+   type_enum.insert("perspective", CAMERA_PERSPECTIVE);
+   type_enum.insert("orthograph", CAMERA_ORTHOGRAPHIC);
+@@ -177,6 +187,7 @@ NODE_DEFINE(Camera)
+ Camera::Camera() : Node(get_node_type())
+ {
+   shutter_table_offset = TABLE_OFFSET_INVALID;
++  lens_table_offset = TABLE_OFFSET_INVALID;
+ 
+   use_perspective_motion = false;
+ 
+@@ -466,6 +477,9 @@ void Camera::update(Scene *scene)
+   /* anamorphic lens bokeh */
+   kcam->inv_aperture_ratio = 1.0f / aperture_ratio;
+ 
++  /* physical lens, the table is built in device_update */
++  kcam->lens_table_offset = -1;
++
+   /* panorama */
+   kcam->panorama_type = panorama_type;
+   kcam->fisheye_fov = fisheye_fov;
+@@ -584,6 +598,69 @@ void Camera::device_update(Device * /*device*/, DeviceScene *dscene, Scene *scen
+     kernel_camera.shutter_table_offset = (int)shutter_table_offset;
+   }
+ 
++  /* Physical lens table, rebuilt only when the lens changes. */
++  kernel_camera.lens_table_offset = -1;
++  if (use_physical_lens && camera_type == CAMERA_PERSPECTIVE) {
++    /* Film radius covering the whole render or viewport, in mm at the lens focal length. */
++    float max_tan = 0.0f;
++    const float corners[4][2] = {{0.0f, 0.0f},
++                                 {float(full_width), 0.0f},
++                                 {0.0f, float(full_height)},
++                                 {float(full_width), float(full_height)}};
++    for (int i = 0; i < 4; i++) {
++      const float3 P = transform_perspective(&full_rastertocamera,
++                                             make_float3(corners[i][0], corners[i][1], 0.0f));
++      if (P.z > 0.0f) {
++        max_tan = max(max_tan, sqrtf(P.x * P.x + P.y * P.y) / P.z);
++      }
++    }
++    LensParams params;
++    params.design = lens_design;
++    params.focal_length = max(lens_focal_length, 1.0f);
++    params.fstop = max(lens_fstop, 0.5f);
++    params.focus_distance = focaldistance;
++    params.film_radius = max(max_tan, 0.01f) * params.focal_length * 1.05f;
++    params.blades = int(blades);
++    params.blades_rotation = bladesrotation;
++    params.aperture_ratio = aperture_ratio;
++    params.cat_eye = lens_cat_eye;
++    params.bokeh_rim = lens_bokeh_rim;
++    params.vignetting = lens_vignetting;
++    params.dispersion = lens_dispersion;
++    /* Film radius rounded up in 2% steps, so small viewport changes reuse the table. */
++    params.film_radius = powf(1.02f, ceilf(logf(params.film_radius) / logf(1.02f)));
++
++    const vector<float> key = {float(params.design),
++                               params.focal_length,
++                               params.fstop,
++                               params.focus_distance,
++                               params.film_radius,
++                               float(params.blades),
++                               params.blades_rotation,
++                               params.aperture_ratio,
++                               params.cat_eye,
++                               params.bokeh_rim,
++                               params.vignetting,
++                               params.dispersion ? 1.0f : 0.0f};
++    if (key != lens_table_key || lens_table_offset == TABLE_OFFSET_INVALID) {
++      scene->lookup_tables->remove_table(&lens_table_offset);
++      lens_table_key = key;
++      if (!lens_build_table(params, lens_table)) {
++        lens_table.clear();
++      }
++      if (!lens_table.empty()) {
++        lens_table_offset = scene->lookup_tables->add_table(dscene, lens_table);
++      }
++    }
++    if (lens_table_offset != TABLE_OFFSET_INVALID) {
++      kernel_camera.lens_table_offset = int(lens_table_offset);
++    }
++  }
++  else {
++    scene->lookup_tables->remove_table(&lens_table_offset);
++    lens_table_key.clear();
++  }
++
+   dscene->data.cam = kernel_camera;
+ 
+   const size_t num_motion_steps = kernel_camera_motion.size();
+@@ -648,6 +725,8 @@ void Camera::device_update_volume(Device * /*device*/, DeviceScene *dscene, Scen
+ void Camera::device_free(Device * /*device*/, DeviceScene *dscene, Scene *scene)
+ {
+   scene->lookup_tables->remove_table(&shutter_table_offset);
++  scene->lookup_tables->remove_table(&lens_table_offset);
++  lens_table_key.clear();
+   dscene->camera_motion.free();
+ }
+ 
+diff --git a/intern/cycles/scene/camera.h b/intern/cycles/scene/camera.h
+index 48660ee4..e4cda043 100644
+--- a/intern/cycles/scene/camera.h
++++ b/intern/cycles/scene/camera.h
+@@ -113,6 +113,19 @@ class Camera : public Node {
+   /* anamorphic lens bokeh */
+   NODE_SOCKET_API(float, aperture_ratio)
+ 
++  /* physical lens (custom build) */
++  NODE_SOCKET_API(bool, use_physical_lens)
++  NODE_SOCKET_API(int, lens_design)
++  NODE_SOCKET_API(float, lens_focal_length)
++  NODE_SOCKET_API(float, lens_fstop)
++  NODE_SOCKET_API(float, lens_cat_eye)
++  NODE_SOCKET_API(float, lens_bokeh_rim)
++  NODE_SOCKET_API(float, lens_vignetting)
++  NODE_SOCKET_API(bool, lens_dispersion)
++  size_t lens_table_offset;
++  vector<float> lens_table;
++  vector<float> lens_table_key;
++
+   /* sensor */
+   NODE_SOCKET_API(float, sensorwidth)
+   NODE_SOCKET_API(float, sensorheight)
+diff --git a/intern/cycles/scene/lens.cpp b/intern/cycles/scene/lens.cpp
+new file mode 100644
+index 00000000..1b024c17
+--- /dev/null
++++ b/intern/cycles/scene/lens.cpp
+@@ -0,0 +1,638 @@
++/* SPDX-FileCopyrightText: 2026 Blender Foundation
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++#include "scene/lens.h"
++
++#include <algorithm>
++#include <cmath>
++
++#include "util/tbb.h"
++
++CCL_NAMESPACE_BEGIN
++
++namespace {
++
++/* One surface of a prescription, from the object side: radius of curvature (0 = flat / stop),
++ * thickness to the next surface, ior and Abbe number of the medium after the surface (ior 0 for
++ * the stop, which is in air), clear aperture diameter. All lengths in mm. */
++struct Prescription {
++  double radius, thickness, ior, abbe, aperture;
++};
++
++/* D-GAUSS F/2 22deg HFOV, US patent 2,673,491 (Tronnier), Modern Lens Design p.312, 50 mm.
++ * Abbe numbers are typical values of glasses with these indices (the source lists indices only). */
++const Prescription DOUBLE_GAUSS[] = {
++    {29.475, 3.76, 1.67, 47.2, 25.2},
++    {84.83, 0.12, 1.0, 0.0, 25.2},
++    {19.275, 4.025, 1.67, 47.2, 23.0},
++    {40.77, 3.275, 1.699, 30.1, 23.0},
++    {12.75, 5.705, 1.0, 0.0, 18.0},
++    {0.0, 4.5, 0.0, 0.0, 17.1},
++    {-14.495, 1.18, 1.603, 38.0, 17.0},
++    {40.77, 6.065, 1.658, 50.9, 20.0},
++    {-20.385, 0.19, 1.0, 0.0, 20.0},
++    {437.065, 3.22, 1.717, 47.9, 20.0},
++    {-39.73, 0.0, 1.0, 0.0, 20.0},
++};
++
++/* Wide-angle (38 degree) lens, Nakamura, Modern Lens Design p.360, 22 mm. */
++const Prescription WIDE[] = {
++    {35.98738, 1.21638, 1.54, 59.5, 23.716},
++    {11.69718, 9.9957, 1.0, 0.0, 17.996},
++    {13.08714, 5.12622, 1.772, 49.6, 12.364},
++    {-22.63294, 1.76924, 1.617, 36.6, 9.812},
++    {71.05802, 0.8184, 1.0, 0.0, 9.152},
++    {0.0, 2.27766, 0.0, 0.0, 8.756},
++    {-9.58584, 2.43254, 1.617, 36.6, 8.184},
++    {-11.28864, 0.11506, 1.0, 0.0, 9.152},
++    {-166.7765, 3.09606, 1.713, 53.9, 10.648},
++    {-7.5911, 1.32682, 1.805, 25.4, 11.44},
++    {-16.7662, 3.98068, 1.0, 0.0, 12.276},
++    {-7.70286, 1.21638, 1.617, 36.6, 13.42},
++    {-11.97328, 0.0, 1.0, 0.0, 17.996},
++};
++
++/* Sigler super achromat telephoto, EFL 254 mm, F/5.6, Modern Lens Design p.175, 250 mm. */
++const Prescription TELEPHOTO[] = {
++    {54.6275, 12.52, 1.529, 77.0, 47.5},
++    {-86.365, 3.755, 1.599, 39.0, 44.5},
++    {271.7625, 2.8175, 1.0, 0.0, 41.5},
++    {0.0, 67.4125, 0.0, 0.0, 40.5},
++    {-32.13, 3.755, 1.613, 44.3, 31.5},
++    {49.5325, 12.52, 1.603, 38.0, 33.5},
++    {-50.945, 0.0, 1.0, 0.0, 37.0},
++};
++
++/* Muller 16 mm f/4 155.9 degree fisheye, Modern Lens Design p.164, 10 mm. */
++const Prescription FISHEYE[] = {
++    {30.2249, 0.8335, 1.62, 60.3, 30.34},
++    {11.3931, 7.4136, 1.0, 0.0, 20.68},
++    {75.2019, 1.0654, 1.639, 55.4, 17.8},
++    {8.3349, 11.1549, 1.0, 0.0, 13.42},
++    {9.5882, 2.0054, 1.654, 39.7, 9.02},
++    {43.8677, 5.3895, 1.0, 0.0, 8.14},
++    {0.0, 1.4163, 0.0, 0.0, 6.08},
++    {29.4541, 2.1934, 1.517, 64.2, 5.96},
++    {-5.2265, 0.9714, 1.805, 25.4, 5.84},
++    {-14.2884, 0.0627, 1.0, 0.0, 5.96},
++    {-22.3726, 0.94, 1.673, 32.2, 5.96},
++    {-15.0404, 0.0, 1.0, 0.0, 6.52},
++};
++
++struct Surface {
++  double s;        /* Vertex position on the axis (0 = front vertex, + towards the film). */
++  double radius;   /* Radius of curvature, + = center towards the film. */
++  double ior;      /* Medium after the surface (towards the film), 1 for air. */
++  double abbe;     /* Of that medium, 0 for air. */
++  double aperture; /* Clear aperture radius. */
++  bool stop;
++};
++
++struct Lens {
++  vector<Surface> surfaces;
++  int stop_index = -1;
++  double stop_radius = 0.0;
++  int blades = 0;
++  double blades_rotation = 0.0;
++  double inv_ratio = 1.0;
++  double cateye_s = 0.0;
++  double cateye_radius = 0.0;
++};
++
++struct V3 {
++  double x, y, z;
++};
++V3 operator+(V3 a, V3 b)
++{
++  return {a.x + b.x, a.y + b.y, a.z + b.z};
++}
++V3 operator-(V3 a, V3 b)
++{
++  return {a.x - b.x, a.y - b.y, a.z - b.z};
++}
++V3 operator*(V3 a, double k)
++{
++  return {a.x * k, a.y * k, a.z * k};
++}
++double dot(V3 a, V3 b)
++{
++  return a.x * b.x + a.y * b.y + a.z * b.z;
++}
++V3 normalized(V3 a)
++{
++  const double l = std::sqrt(dot(a, a));
++  return l > 0.0 ? a * (1.0 / l) : a;
++}
++
++/* Index of refraction at a wavelength (micrometers) from nd and the Abbe number (Cauchy). */
++double ior_at(const double nd, const double abbe, const double lambda)
++{
++  if (nd <= 0.0) {
++    return 1.0;
++  }
++  if (abbe <= 0.0 || lambda <= 0.0) {
++    return nd;
++  }
++  const double b = (nd - 1.0) / (abbe * (1.0 / (0.4861 * 0.4861) - 1.0 / (0.6563 * 0.6563)));
++  const double a = nd - b / (0.5876 * 0.5876);
++  return a + b / (lambda * lambda);
++}
++
++bool inside_stop(const Lens &lens, double x, double y, double *r_rho)
++{
++  x /= lens.inv_ratio;
++  const double rho2 = x * x + y * y;
++  const double r = lens.stop_radius;
++  if (r_rho) {
++    *r_rho = (r > 0.0) ? std::sqrt(rho2) / r : 0.0;
++  }
++  if (lens.blades < 3) {
++    return rho2 <= r * r;
++  }
++  const double sector = 2.0 * M_PI / lens.blades;
++  double theta = std::atan2(y, x) - lens.blades_rotation;
++  theta -= sector * std::floor(theta / sector);
++  const double a = theta - sector * 0.5;
++  const double edge = r * std::cos(M_PI / lens.blades) / std::cos(a);
++  return rho2 <= edge * edge;
++}
++
++/* Trace a ray through all surfaces. to_scene: from the film towards the scene (decreasing s),
++ * otherwise from the scene towards the film. Returns false when the ray is blocked. */
++bool trace(const Lens &lens,
++           V3 o,
++           V3 d,
++           const bool to_scene,
++           const double lambda,
++           V3 *r_o,
++           V3 *r_d,
++           double *r_stop_rho = nullptr)
++{
++  const int n = int(lens.surfaces.size());
++  for (int k = 0; k < n; k++) {
++    const int i = to_scene ? n - 1 - k : k;
++    const Surface &surf = lens.surfaces[i];
++    double t;
++    V3 normal;
++    if (surf.radius == 0.0 || surf.stop) {
++      if (d.z == 0.0) {
++        return false;
++      }
++      t = (surf.s - o.z) / d.z;
++      normal = {0.0, 0.0, -1.0};
++    }
++    else {
++      const V3 center = {0.0, 0.0, surf.s + surf.radius};
++      const V3 oc = o - center;
++      const double b = dot(oc, d);
++      const double c = dot(oc, oc) - surf.radius * surf.radius;
++      const double disc = b * b - c;
++      if (disc < 0.0) {
++        return false;
++      }
++      const double sq = std::sqrt(disc);
++      const bool use_near = (d.z > 0.0) == (surf.radius > 0.0);
++      t = use_near ? (-b - sq) : (-b + sq);
++      normal = normalized((o + d * t) - center);
++    }
++    if (t <= 0.0) {
++      return false;
++    }
++    const V3 p = o + d * t;
++    const double r2 = p.x * p.x + p.y * p.y;
++    if (r2 > surf.aperture * surf.aperture) {
++      return false;
++    }
++    if (surf.stop) {
++      if (!inside_stop(lens, p.x, p.y, r_stop_rho)) {
++        return false;
++      }
++      o = p;
++      continue;
++    }
++    /* Media on both sides: before = towards the scene. */
++    const double n_after = ior_at(surf.ior, surf.abbe, lambda);
++    double n_before = 1.0;
++    if (i > 0) {
++      n_before = ior_at(lens.surfaces[i - 1].ior, lens.surfaces[i - 1].abbe, lambda);
++    }
++    const double eta = to_scene ? n_after / n_before : n_before / n_after;
++    if (dot(normal, d) > 0.0) {
++      normal = normal * -1.0;
++    }
++    const double cosi = -dot(normal, d);
++    const double k2 = 1.0 - eta * eta * (1.0 - cosi * cosi);
++    if (k2 < 0.0) {
++      return false; /* Total internal reflection. */
++    }
++    d = normalized(d * eta + normal * (eta * cosi - std::sqrt(k2)));
++    o = p;
++  }
++  if (to_scene && lens.cateye_radius > 0.0) {
++    /* Front baffle (lens hood / barrel), for a stronger cat-eye towards the edges. */
++    if (d.z >= 0.0) {
++      return false;
++    }
++    const double t = (lens.cateye_s - o.z) / d.z;
++    const V3 p = o + d * t;
++    if (p.x * p.x + p.y * p.y > lens.cateye_radius * lens.cateye_radius) {
++      return false;
++    }
++  }
++  *r_o = o;
++  *r_d = d;
++  return true;
++}
++
++Lens make_lens(const Prescription *rows, const int num, const double scale)
++{
++  Lens lens;
++  double s = 0.0;
++  for (int i = 0; i < num; i++) {
++    const Prescription &row = rows[i];
++    Surface surf;
++    surf.s = s;
++    surf.radius = row.radius * scale;
++    surf.stop = row.radius == 0.0 && row.ior == 0.0;
++    surf.ior = surf.stop ? 1.0 : row.ior;
++    surf.abbe = row.abbe;
++    surf.aperture = row.aperture * 0.5 * scale;
++    if (surf.stop) {
++      lens.stop_index = i;
++      lens.stop_radius = surf.aperture;
++    }
++    lens.surfaces.push_back(surf);
++    s += row.thickness * scale;
++  }
++  return lens;
++}
++
++/* Paraxial ray parallel to the axis from the scene: effective focal length and the ray height at
++ * the stop relative to the entrance height (pupil magnification). */
++bool paraxial(const Lens &lens, double *r_efl, double *r_stop_ratio)
++{
++  const double h = lens.surfaces.front().aperture * 0.02;
++  Lens probe = lens;
++  probe.stop_radius = 1e9;
++  probe.cateye_radius = 0.0;
++  V3 o, d;
++  if (!trace(probe, {0.0, h, -1.0}, {0.0, 0.0, 1.0}, false, 0.0, &o, &d)) {
++    return false;
++  }
++  if (d.y >= 0.0) {
++    return false;
++  }
++  /* Where the outgoing ray crosses the axis (back focal point) and where it has height h
++   * (second principal plane). */
++  const double t_focus = -o.y / d.y;
++  const double s_focus = o.z + d.z * t_focus;
++  const double t_principal = (h - o.y) / d.y;
++  const double s_principal = o.z + d.z * t_principal;
++  *r_efl = s_focus - s_principal;
++
++  /* Height at the stop: trace again, only up to the stop. */
++  Lens front;
++  front.surfaces.assign(lens.surfaces.begin(), lens.surfaces.begin() + lens.stop_index + 1);
++  front.stop_index = lens.stop_index;
++  front.stop_radius = 1e9;
++  if (!trace(front, {0.0, h, -1.0}, {0.0, 0.0, 1.0}, false, 0.0, &o, &d)) {
++    return false;
++  }
++  *r_stop_ratio = std::abs(o.y) / h;
++  return *r_efl > 0.0;
++}
++
++/* Film position (s) that focuses an axis point at `distance` mm in front of the front vertex
++ * (0 = infinity). */
++bool focus_film_s(const Lens &lens, const double distance, double *r_film_s)
++{
++  Lens probe = lens;
++  probe.stop_radius = 1e9;
++  probe.cateye_radius = 0.0;
++  for (double frac = 0.05; frac > 0.001; frac *= 0.5) {
++    const double h = lens.stop_radius * frac;
++    V3 o0, d0;
++    if (distance <= 0.0) {
++      o0 = {0.0, h, -1.0};
++      d0 = {0.0, 0.0, 1.0};
++    }
++    else {
++      o0 = {0.0, 0.0, -distance};
++      d0 = normalized(V3{0.0, h, 0.0} - o0);
++    }
++    V3 o, d;
++    if (trace(probe, o0, d0, false, 0.0, &o, &d) && d.y < 0.0 && o.y > 0.0) {
++      *r_film_s = o.z + d.z * (-o.y / d.y);
++      return *r_film_s > lens.surfaces.back().s;
++    }
++  }
++  return false;
++}
++
++/* Image height on the film of a point at `distance` mm (0 = infinity) and a small angle, relative
++ * to a pinhole camera with the same focal length. Keeps the framing when focusing (no focus
++ * breathing). */
++double film_scale(const Lens &lens, const double distance, const double film_s, const double focal)
++{
++  const double D = (distance > 0.0) ? distance : 1e7;
++  const double tan_angle = 0.01;
++  const V3 object = {0.0, D * tan_angle, -D};
++  const double front = lens.surfaces.front().aperture;
++  double sum = 0.0;
++  int count = 0;
++  for (int gy = -4; gy <= 4; gy++) {
++    for (int gx = -4; gx <= 4; gx++) {
++      const V3 target = {front * gx / 5.0, front * gy / 5.0, 0.0};
++      V3 o, d;
++      if (!trace(lens, object, normalized(target - object), false, 0.0, &o, &d) || d.z <= 0.0) {
++        continue;
++      }
++      sum += o.y + d.y * (film_s - o.z) / d.z;
++      count++;
++    }
++  }
++  if (count == 0) {
++    return 1.0;
++  }
++  const double scale = -(sum / count) / (focal * tan_angle);
++  return (scale > 0.25 && scale < 4.0) ? scale : 1.0;
++}
++
++}  // namespace
++
++bool lens_build_table(const LensParams &params, vector<float> &table)
++{
++  const Prescription *rows = DOUBLE_GAUSS;
++  int num = sizeof(DOUBLE_GAUSS) / sizeof(Prescription);
++  switch (params.design) {
++    case LENS_DESIGN_WIDE:
++      rows = WIDE;
++      num = sizeof(WIDE) / sizeof(Prescription);
++      break;
++    case LENS_DESIGN_TELEPHOTO:
++      rows = TELEPHOTO;
++      num = sizeof(TELEPHOTO) / sizeof(Prescription);
++      break;
++    case LENS_DESIGN_FISHEYE:
++      rows = FISHEYE;
++      num = sizeof(FISHEYE) / sizeof(Prescription);
++      break;
++    default:
++      break;
++  }
++
++  /* Scale the design to the focal length. */
++  Lens lens = make_lens(rows, num, 1.0);
++  double efl, stop_ratio;
++  if (!paraxial(lens, &efl, &stop_ratio)) {
++    return false;
++  }
++  const double scale = std::max(double(params.focal_length), 1.0) / efl;
++  lens = make_lens(rows, num, scale);
++  if (!paraxial(lens, &efl, &stop_ratio)) {
++    return false;
++  }
++
++  /* Stop radius for the f-number (entrance pupil = f / N), limited to the widest opening. */
++  const double fstop = std::max(double(params.fstop), 0.5);
++  const double max_stop = lens.stop_radius;
++  lens.stop_radius = std::min(max_stop, (efl / (2.0 * fstop)) * stop_ratio);
++  lens.blades = params.blades;
++  lens.blades_rotation = params.blades_rotation;
++  lens.inv_ratio = (params.aperture_ratio > 0.0f) ? 1.0 / params.aperture_ratio : 1.0;
++  double film_s;
++  if (!focus_film_s(lens, double(params.focus_distance) * 1000.0, &film_s)) {
++    return false;
++  }
++
++  /* Framing correction for the focus distance. */
++  const double scale_film = film_scale(
++      lens, double(params.focus_distance) * 1000.0, film_s, double(params.focal_length));
++
++  /* Cat-eye: a baffle in front of the lens. Its radius is chosen so the frame corner keeps
++   * 1 - 0.8 * cat_eye of its light while the center stays unclipped. */
++  if (params.cat_eye > 0.0f) {
++    const double strength = std::clamp(double(params.cat_eye), 0.0, 1.0);
++    lens.cateye_s = -0.6 * efl;
++    auto pass_count = [&](const double film_r, const double baffle) {
++      Lens probe = lens;
++      probe.cateye_radius = baffle;
++      const Surface &rear = probe.surfaces.back();
++      const double extent = rear.aperture * 1.5;
++      const int grid = 48;
++      int count = 0;
++      for (int gy = 0; gy < grid; gy++) {
++        for (int gx = 0; gx < grid; gx++) {
++          const double lx = -extent + (gx + 0.5) * 2.0 * extent / grid;
++          const double ly = -extent + (gy + 0.5) * 2.0 * extent / grid;
++          const V3 film = {film_r, 0.0, film_s};
++          const V3 d = normalized(V3{lx, ly, rear.s} - film);
++          V3 o2, d2;
++          count += trace(probe, film, d, true, 0.0, &o2, &d2) ? 1 : 0;
++        }
++      }
++      return count;
++    };
++    /* Edge of the image: the frame corner, or the image circle for a fisheye. */
++    double edge = std::max(double(params.film_radius), 1.0) * scale_film;
++    while (edge > 0.5 && pass_count(edge, 0.0) == 0) {
++      edge *= 0.9;
++    }
++    const double big = lens.surfaces.front().aperture * 8.0;
++    const int axis_full = pass_count(0.0, 0.0);
++    const int edge_full = pass_count(edge, 0.0);
++    if (axis_full < 16 || edge_full < 16) {
++      /* Pupil too small for the estimate (high f-number), where cat-eye is weak anyway. */
++      lens.cateye_radius = 0.0;
++    }
++    else {
++    /* Smallest baffle that keeps the center unclipped. */
++    double lo = 0.0, hi = big;
++    for (int i = 0; i < 24; i++) {
++      const double mid = 0.5 * (lo + hi);
++      (pass_count(0.0, mid) >= axis_full ? hi : lo) = mid;
++    }
++    const double axis_radius = hi;
++    /* Baffle that leaves the requested part of the light at the edge. */
++    const double target = (1.0 - 0.8 * strength) * edge_full;
++    lo = 0.0;
++    hi = big;
++    for (int i = 0; i < 24; i++) {
++      const double mid = 0.5 * (lo + hi);
++      (pass_count(edge, mid) >= target ? hi : lo) = mid;
++    }
++    lens.cateye_radius = std::max(axis_radius, hi);
++    }
++  }
++
++  /* Exit pupil bounds per film radius: sample the rear vertex plane, keep the box of the rays
++   * that pass. Bounds are for film points on the +x axis, the kernel rotates them. */
++  const int num_bins = 64;
++  const double film_radius = std::max(double(params.film_radius), 1.0) * scale_film;
++  const Surface &rear = lens.surfaces.back();
++  const double rear_extent = rear.aperture * 1.5;
++
++  struct Bin {
++    double x0, y0, x1, y1, area, frac, cos4;
++  };
++  /* Box of the passing rays on the rear plane for one film point. The grid search runs with the
++   * stop opened to at least f/4 first, then again inside that box with the real stop, so small
++   * pupils (high f-numbers) are found without a very fine grid over the whole rear element. */
++  Lens open_lens = lens;
++  open_lens.stop_radius = std::max(lens.stop_radius,
++                                   std::min(max_stop, (efl / (2.0 * 4.0)) * stop_ratio));
++  auto grid_box = [&](const Lens &probe,
++                      const double film_r,
++                      const double x0,
++                      const double y0,
++                      const double x1,
++                      const double y1,
++                      const int grid,
++                      double box[4]) {
++    const V3 film = {film_r, 0.0, film_s};
++    const double cx = (x1 - x0) / grid, cy = (y1 - y0) / grid;
++    box[0] = box[1] = 1e30;
++    box[2] = box[3] = -1e30;
++    int hits = 0;
++    for (int gy = 0; gy < grid; gy++) {
++      for (int gx = 0; gx < grid; gx++) {
++        const double lx = x0 + (gx + 0.5) * cx;
++        const double ly = y0 + (gy + 0.5) * cy;
++        const V3 d = normalized(V3{lx, ly, rear.s} - film);
++        V3 o2, d2;
++        if (trace(probe, film, d, true, 0.0, &o2, &d2)) {
++          hits++;
++          box[0] = std::min(box[0], lx - cx);
++          box[1] = std::min(box[1], ly - cy);
++          box[2] = std::max(box[2], lx + cx);
++          box[3] = std::max(box[3], ly + cy);
++        }
++      }
++    }
++    return hits;
++  };
++  auto pupil_box = [&](const double film_r, Bin &bin) {
++    double box[4];
++    if (grid_box(open_lens, film_r, -rear_extent, -rear_extent, rear_extent, rear_extent, 48, box) ==
++        0)
++    {
++      return false;
++    }
++    if (open_lens.stop_radius > lens.stop_radius) {
++      double outer[4] = {box[0], box[1], box[2], box[3]};
++      int grid = 48;
++      bool found = false;
++      for (int iteration = 0; iteration < 4; iteration++) {
++        const int hits = grid_box(lens, film_r, outer[0], outer[1], outer[2], outer[3], grid, box);
++        if (hits >= 64 || (hits > 0 && iteration == 3)) {
++          found = true;
++          break;
++        }
++        if (hits > 0) {
++          const double cx = (outer[2] - outer[0]) / grid, cy = (outer[3] - outer[1]) / grid;
++          outer[0] = box[0] - cx;
++          outer[1] = box[1] - cy;
++          outer[2] = box[2] + cx;
++          outer[3] = box[3] + cy;
++        }
++        else {
++          grid *= 2;
++        }
++      }
++      if (!found) {
++        return false;
++      }
++    }
++    bin.x0 = std::min(bin.x0, box[0]);
++    bin.y0 = std::min(bin.y0, box[1]);
++    bin.x1 = std::max(bin.x1, box[2]);
++    bin.y1 = std::max(bin.y1, box[3]);
++    return true;
++  };
++
++  vector<Bin> bins(num_bins);
++  parallel_for(0, num_bins, [&](const int b) {
++    Bin bin = {1e30, 1e30, -1e30, -1e30, 0.0, 0.0, 0.0};
++    bool any = false;
++    for (int k = 0; k < 3; k++) {
++      any |= pupil_box(film_radius * (b + 0.5 * k) / num_bins, bin);
++    }
++    if (!any) {
++      bins[b] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
++      return;
++    }
++    bin.area = (bin.x1 - bin.x0) * (bin.y1 - bin.y0);
++    /* Fraction of the box that passes, and mean cos^4, at the bin center. */
++    const double r = film_radius * (b + 0.5) / num_bins;
++    const V3 film = {r, 0.0, film_s};
++    const int sub = 32;
++    int pass = 0;
++    double cos4 = 0.0;
++    for (int gy = 0; gy < sub; gy++) {
++      for (int gx = 0; gx < sub; gx++) {
++        const double lx = bin.x0 + (gx + 0.5) / sub * (bin.x1 - bin.x0);
++        const double ly = bin.y0 + (gy + 0.5) / sub * (bin.y1 - bin.y0);
++        const V3 d = normalized(V3{lx, ly, rear.s} - film);
++        V3 o2, d2;
++        if (trace(lens, film, d, true, 0.0, &o2, &d2)) {
++          pass++;
++          cos4 += d.z * d.z * d.z * d.z;
++        }
++      }
++    }
++    bin.frac = double(pass) / (sub * sub);
++    bin.cos4 = pass ? cos4 / pass : 0.0;
++    bins[b] = bin;
++  });
++  const double e0 = bins[0].area * bins[0].frac * bins[0].cos4;
++  if (!(e0 > 0.0)) {
++    return false;
++  }
++
++  const int n = int(lens.surfaces.size());
++  table.assign(LENS_TABLE_HEADER_SIZE + n * LENS_TABLE_SURFACE_SIZE + num_bins * LENS_TABLE_BIN_SIZE,
++               0.0f);
++  table[LENS_TABLE_NUM_SURFACES] = float(n);
++  table[LENS_TABLE_NUM_BINS] = float(num_bins);
++  table[LENS_TABLE_FILM_S] = float(film_s);
++  table[LENS_TABLE_FOCAL] = params.focal_length;
++  table[LENS_TABLE_FILM_RADIUS] = float(film_radius);
++  table[LENS_TABLE_STOP_INDEX] = float(lens.stop_index);
++  table[LENS_TABLE_STOP_RADIUS] = float(lens.stop_radius);
++  table[LENS_TABLE_BLADES] = float(lens.blades);
++  table[LENS_TABLE_BLADES_ROTATION] = float(lens.blades_rotation);
++  table[LENS_TABLE_INV_RATIO] = float(lens.inv_ratio);
++  table[LENS_TABLE_CATEYE_S] = float(lens.cateye_s);
++  table[LENS_TABLE_CATEYE_RADIUS] = float(lens.cateye_radius);
++  table[LENS_TABLE_VIGNETTING] = std::clamp(params.vignetting, 0.0f, 1.0f);
++  table[LENS_TABLE_BOKEH_RIM] = std::clamp(params.bokeh_rim, -1.0f, 1.0f);
++  table[LENS_TABLE_DISPERSION] = params.dispersion ? 1.0f : 0.0f;
++  table[LENS_TABLE_E0] = float(e0);
++  table[LENS_TABLE_REAR_S] = float(rear.s);
++  table[LENS_TABLE_FILM_SCALE] = float(scale_film);
++  for (int i = 0; i < n; i++) {
++    const Surface &surf = lens.surfaces[i];
++    float *row = &table[LENS_TABLE_HEADER_SIZE + i * LENS_TABLE_SURFACE_SIZE];
++    row[0] = float(surf.s);
++    row[1] = float(surf.radius);
++    row[2] = float(surf.ior);
++    row[3] = float(surf.abbe);
++    row[4] = float(surf.aperture);
++    row[5] = surf.stop ? 1.0f : 0.0f;
++  }
++  for (int b = 0; b < num_bins; b++) {
++    const Bin &bin = bins[b];
++    float *row = &table[LENS_TABLE_HEADER_SIZE + n * LENS_TABLE_SURFACE_SIZE +
++                        b * LENS_TABLE_BIN_SIZE];
++    row[0] = float(bin.x0);
++    row[1] = float(bin.y0);
++    row[2] = float(bin.x1);
++    row[3] = float(bin.y1);
++    row[4] = float(bin.area);
++    row[5] = float(bin.frac);
++  }
++  return true;
++}
++
++CCL_NAMESPACE_END
+diff --git a/intern/cycles/scene/lens.h b/intern/cycles/scene/lens.h
+new file mode 100644
+index 00000000..e49888be
+--- /dev/null
++++ b/intern/cycles/scene/lens.h
+@@ -0,0 +1,83 @@
++/* SPDX-FileCopyrightText: 2026 Blender Foundation
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++/* Physical lens camera (custom build): camera rays are traced through the elements of a real lens
++ * design (spherical surfaces, glass, aperture stop), which gives distortion, natural and optical
++ * vignetting (cat-eye bokeh) and, optionally, chromatic aberration. The film is scaled so the
++ * in-focus plane has the framing of the pinhole camera (no focus breathing).
++ *
++ * The designs are classic published prescriptions (patents, "Modern Lens Design" by W. Smith), the
++ * same data as in pbrt's realistic camera. The host computes, per film radius, the bounds of the
++ * rays that pass the lens (exit pupil), so the kernel only samples useful directions. */
++
++#pragma once
++
++#include "util/types.h"
++#include "util/vector.h"
++
++CCL_NAMESPACE_BEGIN
++
++enum LensDesign {
++  LENS_DESIGN_DOUBLE_GAUSS = 0,
++  LENS_DESIGN_WIDE = 1,
++  LENS_DESIGN_TELEPHOTO = 2,
++  LENS_DESIGN_FISHEYE = 3,
++  LENS_DESIGN_NUM,
++};
++
++/* Layout of the lens lookup table (floats). */
++enum {
++  LENS_TABLE_NUM_SURFACES = 0,
++  LENS_TABLE_NUM_BINS = 1,
++  LENS_TABLE_FILM_S = 2,
++  LENS_TABLE_FOCAL = 3,
++  LENS_TABLE_FILM_RADIUS = 4,
++  LENS_TABLE_STOP_INDEX = 5,
++  LENS_TABLE_STOP_RADIUS = 6,
++  LENS_TABLE_BLADES = 7,
++  LENS_TABLE_BLADES_ROTATION = 8,
++  LENS_TABLE_INV_RATIO = 9,
++  LENS_TABLE_CATEYE_S = 10,
++  LENS_TABLE_CATEYE_RADIUS = 11,
++  LENS_TABLE_VIGNETTING = 12,
++  LENS_TABLE_BOKEH_RIM = 13,
++  LENS_TABLE_DISPERSION = 14,
++  LENS_TABLE_E0 = 15,
++  LENS_TABLE_REAR_S = 16,
++  /* Film scale that keeps the framing of the in-focus plane equal to the pinhole camera. */
++  LENS_TABLE_FILM_SCALE = 17,
++  LENS_TABLE_HEADER_SIZE = 20,
++  /* Per surface: vertex position, radius of curvature, ior and Abbe number of the medium after
++   * the surface (towards the film), aperture radius, is stop. */
++  LENS_TABLE_SURFACE_SIZE = 6,
++  /* Per film radius bin: bounds min x/y, max x/y (on the rear vertex plane), area, pass fraction. */
++  LENS_TABLE_BIN_SIZE = 6,
++};
++
++struct LensParams {
++  int design = LENS_DESIGN_DOUBLE_GAUSS;
++  /* Focal length to scale the design to, mm. */
++  float focal_length = 50.0f;
++  float fstop = 2.0f;
++  /* Focus distance in meters, 0 = infinity. */
++  float focus_distance = 0.0f;
++  /* Largest distance of a film point from the optical axis, mm. */
++  float film_radius = 21.7f;
++  int blades = 0;
++  float blades_rotation = 0.0f;
++  float aperture_ratio = 1.0f;
++  /* 0..1 extra front baffle: stronger cat-eye bokeh towards the frame edges (swirl). */
++  float cat_eye = 0.0f;
++  /* -1..1 bokeh disc brightness from center to rim (soap bubble > 0, soft < 0). */
++  float bokeh_rim = 0.0f;
++  /* 0 = even brightness, 1 = physical vignetting. */
++  float vignetting = 1.0f;
++  bool dispersion = false;
++};
++
++/* Build the lookup table. Returns false if no light passes the lens (the camera then falls back
++ * to the thin lens). */
++bool lens_build_table(const LensParams &params, vector<float> &table);
++
++CCL_NAMESPACE_END
+diff --git a/scripts/presets/cycles/lens/Anamorphic_50mm_f2.8_2x.py b/scripts/presets/cycles/lens/Anamorphic_50mm_f2.8_2x.py
+new file mode 100644
+index 00000000..8e7c44f0
+--- /dev/null
++++ b/scripts/presets/cycles/lens/Anamorphic_50mm_f2.8_2x.py
+@@ -0,0 +1,15 @@
++import bpy
++camera = bpy.context.camera
++
++camera.lens = 50.0
++camera.dof.use_dof = True
++camera.dof.aperture_fstop = 2.8
++camera.dof.aperture_blades = 0
++camera.dof.aperture_rotation = 0.0
++camera.dof.aperture_ratio = 2.0
++camera.cycles_lens.use_physical = True
++camera.cycles_lens.design = 'DOUBLE_GAUSS'
++camera.cycles_lens.cat_eye = 0.4
++camera.cycles_lens.bokeh_rim = 0.2
++camera.cycles_lens.vignetting = 0.7
++camera.cycles_lens.dispersion = True
+diff --git a/scripts/presets/cycles/lens/Fisheye_10mm_f4.py b/scripts/presets/cycles/lens/Fisheye_10mm_f4.py
+new file mode 100644
+index 00000000..bab11c8a
+--- /dev/null
++++ b/scripts/presets/cycles/lens/Fisheye_10mm_f4.py
+@@ -0,0 +1,15 @@
++import bpy
++camera = bpy.context.camera
++
++camera.lens = 10.0
++camera.dof.use_dof = True
++camera.dof.aperture_fstop = 4.0
++camera.dof.aperture_blades = 0
++camera.dof.aperture_rotation = 0.0
++camera.dof.aperture_ratio = 1.0
++camera.cycles_lens.use_physical = True
++camera.cycles_lens.design = 'FISHEYE'
++camera.cycles_lens.cat_eye = 0.0
++camera.cycles_lens.bokeh_rim = 0.0
++camera.cycles_lens.vignetting = 0.7
++camera.cycles_lens.dispersion = False
+diff --git a/scripts/presets/cycles/lens/Portrait_85mm_f2.py b/scripts/presets/cycles/lens/Portrait_85mm_f2.py
+new file mode 100644
+index 00000000..c7659833
+--- /dev/null
++++ b/scripts/presets/cycles/lens/Portrait_85mm_f2.py
+@@ -0,0 +1,15 @@
++import bpy
++camera = bpy.context.camera
++
++camera.lens = 85.0
++camera.dof.use_dof = True
++camera.dof.aperture_fstop = 2.0
++camera.dof.aperture_blades = 9
++camera.dof.aperture_rotation = 0.0
++camera.dof.aperture_ratio = 1.0
++camera.cycles_lens.use_physical = True
++camera.cycles_lens.design = 'DOUBLE_GAUSS'
++camera.cycles_lens.cat_eye = 0.3
++camera.cycles_lens.bokeh_rim = 0.1
++camera.cycles_lens.vignetting = 0.7
++camera.cycles_lens.dispersion = False
+diff --git a/scripts/presets/cycles/lens/Smooth_Bokeh_85mm_f2_Apodization.py b/scripts/presets/cycles/lens/Smooth_Bokeh_85mm_f2_Apodization.py
+new file mode 100644
+index 00000000..defd50dc
+--- /dev/null
++++ b/scripts/presets/cycles/lens/Smooth_Bokeh_85mm_f2_Apodization.py
+@@ -0,0 +1,15 @@
++import bpy
++camera = bpy.context.camera
++
++camera.lens = 85.0
++camera.dof.use_dof = True
++camera.dof.aperture_fstop = 2.0
++camera.dof.aperture_blades = 0
++camera.dof.aperture_rotation = 0.0
++camera.dof.aperture_ratio = 1.0
++camera.cycles_lens.use_physical = True
++camera.cycles_lens.design = 'DOUBLE_GAUSS'
++camera.cycles_lens.cat_eye = 0.1
++camera.cycles_lens.bokeh_rim = -0.8
++camera.cycles_lens.vignetting = 0.7
++camera.cycles_lens.dispersion = False
+diff --git a/scripts/presets/cycles/lens/Soap_Bubble_100mm_f2.8.py b/scripts/presets/cycles/lens/Soap_Bubble_100mm_f2.8.py
+new file mode 100644
+index 00000000..47fdefd4
+--- /dev/null
++++ b/scripts/presets/cycles/lens/Soap_Bubble_100mm_f2.8.py
+@@ -0,0 +1,15 @@
++import bpy
++camera = bpy.context.camera
++
++camera.lens = 100.0
++camera.dof.use_dof = True
++camera.dof.aperture_fstop = 2.8
++camera.dof.aperture_blades = 0
++camera.dof.aperture_rotation = 0.0
++camera.dof.aperture_ratio = 1.0
++camera.cycles_lens.use_physical = True
++camera.cycles_lens.design = 'DOUBLE_GAUSS'
++camera.cycles_lens.cat_eye = 0.4
++camera.cycles_lens.bokeh_rim = 0.9
++camera.cycles_lens.vignetting = 1.0
++camera.cycles_lens.dispersion = False
+diff --git a/scripts/presets/cycles/lens/Standard_50mm_f2.py b/scripts/presets/cycles/lens/Standard_50mm_f2.py
+new file mode 100644
+index 00000000..59db091b
+--- /dev/null
++++ b/scripts/presets/cycles/lens/Standard_50mm_f2.py
+@@ -0,0 +1,15 @@
++import bpy
++camera = bpy.context.camera
++
++camera.lens = 50.0
++camera.dof.use_dof = True
++camera.dof.aperture_fstop = 2.0
++camera.dof.aperture_blades = 0
++camera.dof.aperture_rotation = 0.0
++camera.dof.aperture_ratio = 1.0
++camera.cycles_lens.use_physical = True
++camera.cycles_lens.design = 'DOUBLE_GAUSS'
++camera.cycles_lens.cat_eye = 0.2
++camera.cycles_lens.bokeh_rim = 0.0
++camera.cycles_lens.vignetting = 0.7
++camera.cycles_lens.dispersion = False
+diff --git a/scripts/presets/cycles/lens/Street_35mm_f2.8.py b/scripts/presets/cycles/lens/Street_35mm_f2.8.py
+new file mode 100644
+index 00000000..c9979cfa
+--- /dev/null
++++ b/scripts/presets/cycles/lens/Street_35mm_f2.8.py
+@@ -0,0 +1,15 @@
++import bpy
++camera = bpy.context.camera
++
++camera.lens = 35.0
++camera.dof.use_dof = True
++camera.dof.aperture_fstop = 2.8
++camera.dof.aperture_blades = 7
++camera.dof.aperture_rotation = 0.0
++camera.dof.aperture_ratio = 1.0
++camera.cycles_lens.use_physical = True
++camera.cycles_lens.design = 'WIDE'
++camera.cycles_lens.cat_eye = 0.2
++camera.cycles_lens.bokeh_rim = 0.0
++camera.cycles_lens.vignetting = 0.7
++camera.cycles_lens.dispersion = False
+diff --git a/scripts/presets/cycles/lens/Swirly_58mm_f2_Helios_Style.py b/scripts/presets/cycles/lens/Swirly_58mm_f2_Helios_Style.py
+new file mode 100644
+index 00000000..e45f3f3f
+--- /dev/null
++++ b/scripts/presets/cycles/lens/Swirly_58mm_f2_Helios_Style.py
+@@ -0,0 +1,15 @@
++import bpy
++camera = bpy.context.camera
++
++camera.lens = 58.0
++camera.dof.use_dof = True
++camera.dof.aperture_fstop = 2.0
++camera.dof.aperture_blades = 0
++camera.dof.aperture_rotation = 0.0
++camera.dof.aperture_ratio = 1.0
++camera.cycles_lens.use_physical = True
++camera.cycles_lens.design = 'DOUBLE_GAUSS'
++camera.cycles_lens.cat_eye = 1.0
++camera.cycles_lens.bokeh_rim = 0.3
++camera.cycles_lens.vignetting = 1.0
++camera.cycles_lens.dispersion = False
+diff --git a/scripts/presets/cycles/lens/Telephoto_200mm_f5.6.py b/scripts/presets/cycles/lens/Telephoto_200mm_f5.6.py
+new file mode 100644
+index 00000000..86f747ab
+--- /dev/null
++++ b/scripts/presets/cycles/lens/Telephoto_200mm_f5.6.py
+@@ -0,0 +1,15 @@
++import bpy
++camera = bpy.context.camera
++
++camera.lens = 200.0
++camera.dof.use_dof = True
++camera.dof.aperture_fstop = 5.6
++camera.dof.aperture_blades = 9
++camera.dof.aperture_rotation = 0.0
++camera.dof.aperture_ratio = 1.0
++camera.cycles_lens.use_physical = True
++camera.cycles_lens.design = 'TELEPHOTO'
++camera.cycles_lens.cat_eye = 0.2
++camera.cycles_lens.bokeh_rim = 0.0
++camera.cycles_lens.vignetting = 0.7
++camera.cycles_lens.dispersion = False
+diff --git a/scripts/presets/cycles/lens/Wide_24mm_f2.8.py b/scripts/presets/cycles/lens/Wide_24mm_f2.8.py
+new file mode 100644
+index 00000000..f45af578
+--- /dev/null
++++ b/scripts/presets/cycles/lens/Wide_24mm_f2.8.py
+@@ -0,0 +1,15 @@
++import bpy
++camera = bpy.context.camera
++
++camera.lens = 24.0
++camera.dof.use_dof = True
++camera.dof.aperture_fstop = 2.8
++camera.dof.aperture_blades = 7
++camera.dof.aperture_rotation = 0.0
++camera.dof.aperture_ratio = 1.0
++camera.cycles_lens.use_physical = True
++camera.cycles_lens.design = 'WIDE'
++camera.cycles_lens.cat_eye = 0.1
++camera.cycles_lens.bokeh_rim = 0.0
++camera.cycles_lens.vignetting = 0.7
++camera.cycles_lens.dispersion = False

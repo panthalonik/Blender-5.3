@@ -109,6 +109,14 @@ referencyjna kończy się pół teksela wcześniej).
   włączane automatycznie). Bez progu jasności (Cutoff 0) kilka procent Bloom Power daje naturalną poświatę;
   glare włączasz przez Glare Power. Rozmiary są względem kadru kamery. Zmiana suwaków tylko przerysowuje
   (nowa opcja `NO_DEG_UPDATE` dla `bpy.props`), więc nie restartuje renderu Cycles w viewporcie.
+- **Fizyczny obiektyw w Cycles.** Camera Properties → panel **Physical Lens** (zaznacz w nagłówku,
+  presety w menu obok). Promienie kamery przechodzą przez soczewki prawdziwych konstrukcji z patentów
+  (Double-Gauss, szeroki kąt, teleobiektyw, fisheye) przeskalowanych do ogniskowej kamery: dystorsja,
+  naturalna winieta, kocie oko bokeh na brzegach kadru, opcjonalnie aberracja chromatyczna. Przesłona,
+  ostrość, listki i ratio (anamorfik) brane są z Depth of Field; bez DoF obiektyw jest przymknięty
+  i ostry od nieskończoności. Dodatkowo: Cat Eye (wirujący bokeh w stylu Heliosa), Bokeh Rim (+ bańki
+  mydlane, − miękkie brzegi) i Vignetting (0 = równa jasność). Kadr ostrej płaszczyzny zgadza się ze
+  zwykłą kamerą, a Depth i Mist liczą się normalnie. Tylko Cycles, perspektywa, bez stereo.
 - **Undo sculptu na multires:** cofnięcie tuż po pociągnięciu czeka na spakowanie danych (wcześniej mogło nic
   nie cofnąć). Zmienna środowiskowa `BLENDER_SCULPT_TIMING=1` (np. `tools/blender_sculpt_timing.bat` z gałęzi
   `investigate-holes`) wypisuje w konsoli czasy undo, normalnych i buforów GPU sculptu.
