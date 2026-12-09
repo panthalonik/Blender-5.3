@@ -1,0 +1,18 @@
+diff --git a/intern/cycles/scene/geometry.cpp b/intern/cycles/scene/geometry.cpp
+index e9a27304..d305b453 100644
+--- a/intern/cycles/scene/geometry.cpp
++++ b/intern/cycles/scene/geometry.cpp
+@@ -1597,6 +1597,13 @@ void GeometryManager::device_update_heightfield_st(DeviceScene *dscene,
+   dscene->heightfield_tri_dir.copy_to_device();
+   dscene->heightfield_tri_corr.copy_to_device();
+   dscene->heightfield_patches.copy_to_device();
++  /* Uploaded and complete: device_free() after true displacement (of other meshes) must keep
++   * them, this function is not run again before the BVH build. They are freed and rebuilt here
++   * on every update. */
++  dscene->heightfield_tri_st.clear_modified();
++  dscene->heightfield_tri_dir.clear_modified();
++  dscene->heightfield_tri_corr.clear_modified();
++  dscene->heightfield_patches.clear_modified();
+ }
+ 
+ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Progress &progress)
