@@ -1,0 +1,13 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_displace_other.py:38: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+STAGE plain_other
+00:01.719  render           | Saved: 'C:\t\out\plain_other.png'
+D:\a\Blender-5.3\Blender-5.3\tests\hf_displace_other.py:127: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+STAGE displaced_other
+Error   : EXCEPTION_ACCESS_VIOLATION
+Address : 0x00007FF636EC0F7A
+Module  : blender.exe
+Thread  : 00001b4c
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-09 15:17:25)
+Writing: C:\Users\RUNNER~1\AppData\Local\Temp\blender.crash.txt
