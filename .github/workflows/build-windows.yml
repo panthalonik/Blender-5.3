@@ -206,7 +206,12 @@ jobs:
         run: |
           .\blender.exe --version
           .\blender.exe -b --factory-startup -E CYCLES --python-expr "import bpy; s = bpy.context.scene; s.cycles.samples = 16; s.render.resolution_percentage = 25" -o C:/b/smoke_#### -F PNG -f 1 -- --cycles-device CPU
-          if ($LASTEXITCODE) { exit 1 }
+          if ($LASTEXITCODE) {
+            Get-ChildItem $env:TEMP, C:\b\install -Filter *.crash.txt -ErrorAction SilentlyContinue | ForEach-Object {
+              Write-Host "=== $($_.FullName)"; Get-Content $_.FullName
+            }
+            exit 1
+          }
           Get-ChildItem C:\b\smoke_*
 
       - name: Package
