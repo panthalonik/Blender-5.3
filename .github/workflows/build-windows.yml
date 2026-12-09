@@ -245,6 +245,8 @@ jobs:
           if ($LASTEXITCODE -ge 8) { exit 1 }
           7z a -tzip -mx=5 "C:\b\$name.zip" "C:\b\pkg\$name" | Select-Object -Last 3
           if ($LASTEXITCODE) { exit 1 }
+          # Linker map, to symbolize crash logs of this build (symbolize.yml).
+          7z a -tzip -mx=9 "C:\b\$name-map.zip" C:\b\build\bin\blender.map | Select-Object -Last 3
           "name=$name" >> $env:GITHUB_OUTPUT
           "{0:N0} MB" -f ((Get-Item "C:\b\$name.zip").Length / 1MB)
 
@@ -262,7 +264,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "build-${{ github.run_number }}"
-          gh release create $tag "C:\b\${{ steps.pkg.outputs.name }}.zip" `
+          $files = @("C:\b\${{ steps.pkg.outputs.name }}.zip")
+          if (Test-Path "C:\b\${{ steps.pkg.outputs.name }}-map.zip") { $files += "C:\b\${{ steps.pkg.outputs.name }}-map.zip" }
+          gh release create $tag @files `
             --repo ${{ github.repository }} --target ${{ github.sha }} --prerelease `
             --title "Windows build ${{ github.run_number }} ($env:BLENDER_TAG + patches)" `
             --notes "Blender $env:BLENDER_TAG with patches from commit ${{ github.sha }}. CUDA $env:CUDA_ARCH + OptiX kernels (RTX 30xx). Unzip and run blender.exe."

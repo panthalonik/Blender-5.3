@@ -1,0 +1,25 @@
+# Symbolizes blender.exe addresses (RVAs) of a crash log with the linker map of a release.
+name: Symbolize crash
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Release tag of the build that crashed (needs a -map.zip asset)"
+        required: true
+      rvas:
+        description: "Comma separated blender.exe offsets (address minus the blender.exe base), hex"
+        required: true
+
+jobs:
+  symbolize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Symbolize
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.release }}" --repo "${{ github.repository }}" --pattern "*-map.zip" --dir map
+          unzip -o -q map/*-map.zip -d map
+          python3 ci/symbolize_crash.py --rva "${{ inputs.rvas }}" map/blender.map
