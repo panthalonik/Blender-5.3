@@ -102,14 +102,13 @@ referencyjna kończy się pół teksela wcześniej).
 
 - **Bloom i glare kamery, jak post processing w Octanie.** Camera Properties → panel **Bloom & Glare**
   (zaznacz w nagłówku). Ustawienia są osobne dla każdej kamery: Cutoff, Bloom Power, Glare Power, Rays,
-  Angle, Blur, Spectral Intensity/Shift, Spread Start/End. Efekt jest liczony na obrazie liniowym przed
-  transformacją widoku (AgX, Film Look itd.), w viewporcie w trybie Material Preview i Rendered (bez
-  ponownego renderu, zmiana suwaka to tylko przerysowanie) i w renderze finalnym (Cycles i EEVEE, przed
-  compositorem i zapisem). Bez progu jasności (Cutoff 0) kilka procent Bloom Power daje naturalną, delikatną
-  poświatę; glare włączasz przez Glare Power. Rozmiary są względem kadru kamery, więc viewport w widoku
-  z kamery wygląda jak render. Render finalny liczy efekt na GPU (zmienna `BLENDER_POSTFX_CPU=1` wymusza CPU).
-  Zmiana ustawień nie restartuje renderu Cycles w viewporcie (nowa opcja `NO_DEG_UPDATE` dla `bpy.props`).
-  Piksele NaN / nieskończone (np. bardzo jasne świetliki w viewporcie half-float) nie rozlewają się po obrazie.
+  Angle, Blur, Spectral Intensity/Shift, Spread Start/End. Efekt liczy compositor (nowy node
+  **Camera Bloom & Glare**, GPU i CPU): włączenie w kamerze dodaje efekt sceny „Camera Bloom & Glare” na
+  końcu stosu efektów compositora (tuż przed wyjściem), wyłączenie go usuwa. Twoich efektów i drzewek nie
+  rusza. W viewporcie działa przez compositor viewportu (Viewport Shading → Compositor: Camera/Always,
+  włączane automatycznie). Bez progu jasności (Cutoff 0) kilka procent Bloom Power daje naturalną poświatę;
+  glare włączasz przez Glare Power. Rozmiary są względem kadru kamery. Zmiana suwaków tylko przerysowuje
+  (nowa opcja `NO_DEG_UPDATE` dla `bpy.props`), więc nie restartuje renderu Cycles w viewporcie.
 - **Undo sculptu na multires:** cofnięcie tuż po pociągnięciu czeka na spakowanie danych (wcześniej mogło nic
   nie cofnąć). Zmienna środowiskowa `BLENDER_SCULPT_TIMING=1` (np. `tools/blender_sculpt_timing.bat` z gałęzi
   `investigate-holes`) wypisuje w konsoli czasy undo, normalnych i buforów GPU sculptu.

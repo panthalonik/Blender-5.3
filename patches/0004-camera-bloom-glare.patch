@@ -10,8 +10,20 @@ index 60d974af..3b5ec589 100644
      properties_paint_common.register()
  
      from bpy.props import (
+diff --git a/scripts/startup/bl_ui/node_add_menu_compositor.py b/scripts/startup/bl_ui/node_add_menu_compositor.py
+index 5aee5e0f..67e3c55e 100644
+--- a/scripts/startup/bl_ui/node_add_menu_compositor.py
++++ b/scripts/startup/bl_ui/node_add_menu_compositor.py
+@@ -175,6 +175,7 @@ class NODE_MT_compositor_node_filter_base(node_add_menu.NodeMenu):
+         self.node_operator_with_searchable_enum_socket(
+             context, layout, "CompositorNodeGlare", "Type", [
+                 "Ghosts", "Streaks", "Fog Glow", "Simple Star", "Sun Beams", "Kernel", ], )
++        self.node_operator(layout, "CompositorNodeCameraPostFX")
+ 
+         self.draw_assets_for_catalog(layout, self.bl_label)
+ 
 diff --git a/scripts/startup/bl_ui/properties_data_camera.py b/scripts/startup/bl_ui/properties_data_camera.py
-index 31a95026..73f6200f 100644
+index 31a95026..1c3f17ea 100644
 --- a/scripts/startup/bl_ui/properties_data_camera.py
 +++ b/scripts/startup/bl_ui/properties_data_camera.py
 @@ -4,6 +4,7 @@
@@ -22,7 +34,7 @@ index 31a95026..73f6200f 100644
  from bpy.app.translations import contexts as i18n_contexts
  from rna_prop_ui import PropertyPanel
  from bl_ui.utils import PresetPanel
-@@ -572,6 +573,151 @@ class DATA_PT_camera_safe_areas_center_cut(CameraButtonsPanel, Panel):
+@@ -572,6 +573,264 @@ class DATA_PT_camera_safe_areas_center_cut(CameraButtonsPanel, Panel):
          col.prop(safe_data, "action_center", slider=True)
  
  
@@ -40,15 +52,101 @@ index 31a95026..73f6200f 100644
 +                area.tag_redraw()
 +
 +
++POSTFX_EFFECT_NAME = "Camera Bloom & Glare"
++POSTFX_NODE_IDNAME = "CompositorNodeCameraPostFX"
++
++
++def _postfx_is_our_group(node_group):
++    return (node_group is not None and node_group.bl_idname == 'CompositorNodeTree' and
++            any(node.bl_idname == POSTFX_NODE_IDNAME for node in node_group.nodes))
++
++
++def _postfx_node_group():
++    """The compositor node group of the effect: Group Input -> Camera Bloom & Glare -> Output."""
++    for node_group in bpy.data.node_groups:
++        if node_group.name.startswith(POSTFX_EFFECT_NAME) and _postfx_is_our_group(node_group):
++            return node_group
++    node_group = bpy.data.node_groups.new(POSTFX_EFFECT_NAME, 'CompositorNodeTree')
++    node_group.interface.new_socket("Image", in_out='INPUT', socket_type='NodeSocketColor')
++    node_group.interface.new_socket("Image", in_out='OUTPUT', socket_type='NodeSocketColor')
++    group_input = node_group.nodes.new('NodeGroupInput')
++    group_input.location = (-300.0, 0.0)
++    fx = node_group.nodes.new(POSTFX_NODE_IDNAME)
++    fx.location = (0.0, 0.0)
++    group_output = node_group.nodes.new('NodeGroupOutput')
++    group_output.location = (300.0, 0.0)
++    node_group.links.new(group_input.outputs[0], fx.inputs[0])
++    node_group.links.new(fx.outputs[0], group_output.inputs[0])
++    return node_group
++
++
++def _postfx_scene_effects(scene):
++    return [effect for effect in scene.compositor_effects if _postfx_is_our_group(effect.node_group)]
++
++
++def _postfx_scenes_using(camera_data):
++    return [scene for scene in bpy.data.scenes
++            if any(ob.type == 'CAMERA' and ob.data == camera_data for ob in scene.objects)]
++
++
++def _postfx_scene_needs_effect(scene):
++    return any(ob.type == 'CAMERA' and ob.data.postfx.enabled for ob in scene.objects)
++
++
++def _postfx_sync_scene(context, scene, move_to_end):
++    """Add the effect as the last one of the scene's compositor stack (right before the output),
++    or remove it when no camera of the scene uses it. Other effects are not touched."""
++    effects = _postfx_scene_effects(scene)
++    if not _postfx_scene_needs_effect(scene):
++        for effect in effects:
++            scene.compositor_effects.remove(effect)
++        return
++    if not effects:
++        effect = scene.compositor_effects.new(POSTFX_EFFECT_NAME)
++        effect.node_group = _postfx_node_group()
++        try:
++            effect.show_node_group_selector = False
++        except AttributeError:
++            pass
++    else:
++        effect = effects[0]
++        for extra in effects[1:]:
++            scene.compositor_effects.remove(extra)
++        if move_to_end:
++            last = len(scene.compositor_effects) - 1
++            if scene.compositor_effects[last] != effect:
++                with context.temp_override(scene=scene):
++                    bpy.ops.scene.move_compositor_effect_to_index(name=effect.name, index=last)
++    scene.render.use_compositing = True
++    # Show it in viewports that have the compositor off.
++    wm = getattr(context, "window_manager", None) or bpy.context.window_manager
++    for window in wm.windows:
++        if window.scene != scene:
++            continue
++        for area in window.screen.areas:
++            if area.type == 'VIEW_3D':
++                shading = area.spaces.active.shading
++                if shading.use_compositor == 'DISABLED':
++                    shading.use_compositor = 'CAMERA'
++
++
++def _postfx_enabled_update(self, context):
++    camera_data = self.id_data
++    for scene in _postfx_scenes_using(camera_data):
++        _postfx_sync_scene(context, scene, move_to_end=self.enabled)
++    _postfx_redraw(self, context)
++
++
 +class CameraPostFXSettings(bpy.types.PropertyGroup):
 +    """Camera bloom and glare (custom build). Keep defaults in sync with PostFXParams (C++)."""
 +
 +    enabled: BoolProperty(
 +        name="Bloom & Glare",
 +        description="Add bloom and glare to the image of this camera, like Octane's post processing. "
-+        "Applied before the view transform, in Material Preview, Rendered shading and final renders",
++        "Enabling adds the \"Camera Bloom & Glare\" effect at the end of the scene's compositor "
++        "effects (right before the output)",
 +        default=False,
-+        update=_postfx_redraw,
++        update=_postfx_enabled_update,
 +        options=_POSTFX_OPTIONS,
 +    )
 +    cutoff: FloatProperty(
@@ -166,6 +264,33 @@ index 31a95026..73f6200f 100644
 +        col.prop(fx, "spread_start")
 +        col.prop(fx, "spread_end")
 +
++        scene = context.scene
++        if fx.enabled and scene is not None:
++            if not _postfx_scene_effects(scene):
++                layout.label(text="Not in the scene's compositor effects", icon='ERROR')
++                layout.operator("camera.postfx_reinsert", icon='NODE_COMPOSITING')
++            elif not scene.render.use_compositing:
++                layout.label(text="Compositing is disabled in the render settings", icon='INFO')
++            for area in context.screen.areas if context.screen else ():
++                if area.type == 'VIEW_3D' and area.spaces.active.shading.use_compositor == 'DISABLED':
++                    layout.label(text="Viewport compositor is off (Viewport Shading)", icon='INFO')
++                    break
++
++
++class CAMERA_OT_postfx_reinsert(bpy.types.Operator):
++    """Add the Camera Bloom & Glare effect again at the end of the compositor effects"""
++    bl_idname = "camera.postfx_reinsert"
++    bl_label = "Add Bloom & Glare Effect"
++    bl_options = {'REGISTER', 'UNDO'}
++
++    @classmethod
++    def poll(cls, context):
++        return context.camera is not None and context.scene is not None
++
++    def execute(self, context):
++        _postfx_sync_scene(context, context.scene, move_to_end=True)
++        return {'FINISHED'}
++
 +
 +def register_props():
 +    bpy.types.Camera.postfx = bpy.props.PointerProperty(type=CameraPostFXSettings)
@@ -174,7 +299,7 @@ index 31a95026..73f6200f 100644
  class DATA_PT_camera_animation(CameraButtonsPanel, PropertiesAnimationMixin, PropertyPanel, Panel):
      COMPAT_ENGINES = {
          'BLENDER_RENDER',
-@@ -592,6 +738,7 @@ class DATA_PT_custom_props_camera(CameraButtonsPanel, PropertyPanel, Panel):
+@@ -592,6 +851,7 @@ class DATA_PT_custom_props_camera(CameraButtonsPanel, PropertyPanel, Panel):
  
  
  classes = (
@@ -182,133 +307,516 @@ index 31a95026..73f6200f 100644
      CAMERA_PT_presets,
      CAMERA_PT_safe_areas_presets,
      DATA_PT_context_camera,
-@@ -605,6 +752,7 @@ classes = (
+@@ -605,6 +865,8 @@ classes = (
      DATA_PT_camera_background_image,
      DATA_PT_camera_display,
      DATA_PT_camera_display_composition_guides,
 +    DATA_PT_camera_postfx,
++    CAMERA_OT_postfx_reinsert,
      DATA_PT_camera_animation,
      DATA_PT_custom_props_camera,
  )
-@@ -613,3 +761,4 @@ if __name__ == "__main__":  # only for live edit.
+@@ -613,3 +875,4 @@ if __name__ == "__main__":  # only for live edit.
      from bpy.utils import register_class
      for cls in classes:
          register_class(cls)
 +    register_props()
-diff --git a/source/blender/draw/intern/draw_context.cc b/source/blender/draw/intern/draw_context.cc
-index 5928f870..039297c1 100644
---- a/source/blender/draw/intern/draw_context.cc
-+++ b/source/blender/draw/intern/draw_context.cc
-@@ -107,6 +107,9 @@
- #include "engines/workbench/workbench_engine.h"
- 
- #include "GPU_context.hh"
-+#include "GPU_postfx.hh"
+diff --git a/source/blender/compositor/CMakeLists.txt b/source/blender/compositor/CMakeLists.txt
+index e0720e46..ea8aa829 100644
+--- a/source/blender/compositor/CMakeLists.txt
++++ b/source/blender/compositor/CMakeLists.txt
+@@ -202,6 +202,7 @@ set(GLSL_SRC
+   shaders/infos/compositor_bokeh_blur_infos.hh
+   shaders/infos/compositor_bokeh_blur_variable_size_infos.hh
+   shaders/infos/compositor_bokeh_image_infos.hh
++  shaders/infos/compositor_camera_postfx_infos.hh
+   shaders/infos/compositor_box_mask_infos.hh
+   shaders/infos/compositor_compute_preview_infos.hh
+   shaders/infos/compositor_convert_infos.hh
+@@ -267,6 +268,15 @@ set(GLSL_SRC
+   shaders/compositor_bokeh_blur.glsl
+   shaders/compositor_bokeh_blur_variable_size.glsl
+   shaders/compositor_bokeh_image.glsl
++  shaders/compositor_camera_postfx_source.glsl
++  shaders/compositor_camera_postfx_down.glsl
++  shaders/compositor_camera_postfx_blur.glsl
++  shaders/compositor_camera_postfx_upadd.glsl
++  shaders/compositor_camera_postfx_streak.glsl
++  shaders/compositor_camera_postfx_streak_combine.glsl
++  shaders/compositor_camera_postfx_perp.glsl
++  shaders/compositor_camera_postfx_accum.glsl
++  shaders/compositor_camera_postfx_combine.glsl
+   shaders/compositor_box_mask.glsl
+   shaders/compositor_compute_preview.glsl
+   shaders/compositor_convert.glsl
+diff --git a/source/blender/compositor/shaders/CMakeLists.txt b/source/blender/compositor/shaders/CMakeLists.txt
+index 9dad6d50..253001c5 100644
+--- a/source/blender/compositor/shaders/CMakeLists.txt
++++ b/source/blender/compositor/shaders/CMakeLists.txt
+@@ -21,6 +21,15 @@ set(SRC_GLSL_COMP
+   compositor_bokeh_blur_variable_size.glsl
+   compositor_bokeh_blur.glsl
+   compositor_bokeh_image.glsl
++  compositor_camera_postfx_source.glsl
++  compositor_camera_postfx_down.glsl
++  compositor_camera_postfx_blur.glsl
++  compositor_camera_postfx_upadd.glsl
++  compositor_camera_postfx_streak.glsl
++  compositor_camera_postfx_streak_combine.glsl
++  compositor_camera_postfx_perp.glsl
++  compositor_camera_postfx_accum.glsl
++  compositor_camera_postfx_combine.glsl
+   compositor_box_mask.glsl
+   compositor_compute_preview.glsl
+   compositor_convert.glsl
+diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_accum.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_accum.glsl
+new file mode 100644
+index 00000000..bf930349
+--- /dev/null
++++ b/source/blender/compositor/shaders/compositor_camera_postfx_accum.glsl
+@@ -0,0 +1,19 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
 +
-+#include "RE_postfx.hh"
- 
- #include "DEG_depsgraph.hh"
- #include "DEG_depsgraph_query.hh"
-@@ -1367,6 +1370,55 @@ static void drw_render_border_mask(const DRWContext &ctx)
-   GPU_debug_group_end();
- }
- 
-+/**
-+ * Camera bloom / glare (custom build): applied to the scene linear viewport image after the render
-+ * engines (and the viewport compositor), before the overlays, in Material Preview and Rendered
-+ * shading. Uses the settings of the camera looked through, or of the scene camera.
-+ */
-+static void drw_postfx_apply(DRWContext &ctx)
++#include "infos/compositor_camera_postfx_infos.hh"
++
++COMPUTE_SHADER_CREATE_INFO(compositor_camera_postfx_accum)
++
++#include "gpu_shader_compositor_texture_utilities.glsl"
++
++void main()
 +{
-+  if (!ELEM(ctx.mode,
-+            DRWContext::VIEWPORT,
-+            DRWContext::VIEWPORT_OFFSCREEN,
-+            DRWContext::VIEWPORT_RENDER) ||
-+      ctx.v3d == nullptr || ctx.rv3d == nullptr || ctx.scene == nullptr)
-+  {
++  int2 texel = int2(gl_GlobalInvocationID.xy);
++  if (any(greaterThanEqual(texel, imageSize(output_img)))) {
 +    return;
 +  }
-+  if (!ELEM(ctx.v3d->shading.type, OB_MATERIAL, OB_RENDER)) {
++  float4 acc = (first != 0) ? float4(0.0f) : texture_load_unbound(acc_tx, texel);
++  imageStore(output_img, texel, acc + weight * texture_load_unbound(input_tx, texel));
++}
+diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_blur.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_blur.glsl
+new file mode 100644
+index 00000000..8af0684d
+--- /dev/null
++++ b/source/blender/compositor/shaders/compositor_camera_postfx_blur.glsl
+@@ -0,0 +1,24 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++#include "infos/compositor_camera_postfx_infos.hh"
++
++COMPUTE_SHADER_CREATE_INFO(compositor_camera_postfx_blur)
++
++#include "gpu_shader_compositor_texture_utilities.glsl"
++
++void main()
++{
++  int2 texel = int2(gl_GlobalInvocationID.xy);
++  if (any(greaterThanEqual(texel, imageSize(output_img)))) {
 +    return;
 +  }
-+  const bool camera_view = ctx.rv3d->persp == RV3D_CAMOB;
-+  Object *camera = (camera_view && ctx.v3d->camera) ? ctx.v3d->camera : ctx.scene->camera;
-+  if (camera == nullptr) {
++  int2 d = (axis == 0) ? int2(1, 0) : int2(0, 1);
++  float4 acc = (texture_load(input_tx, texel - 2 * d) + texture_load(input_tx, texel + 2 * d)) *
++                   (1.0f / 16.0f) +
++               (texture_load(input_tx, texel - d) + texture_load(input_tx, texel + d)) *
++                   (4.0f / 16.0f) +
++               texture_load(input_tx, texel) * (6.0f / 16.0f);
++  imageStore(output_img, texel, acc);
++}
+diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_combine.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_combine.glsl
+new file mode 100644
+index 00000000..a59fbb79
+--- /dev/null
++++ b/source/blender/compositor/shaders/compositor_camera_postfx_combine.glsl
+@@ -0,0 +1,27 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++#include "infos/compositor_camera_postfx_infos.hh"
++
++COMPUTE_SHADER_CREATE_INFO(compositor_camera_postfx_combine)
++
++#include "gpu_shader_compositor_texture_utilities.glsl"
++
++void main()
++{
++  int2 texel = int2(gl_GlobalInvocationID.xy);
++  if (any(greaterThanEqual(texel, imageSize(output_img)))) {
 +    return;
 +  }
-+  const PostFXParams params = RE_postfx_params_for_camera(ctx.depsgraph, camera);
-+  if (!postfx::is_active(params)) {
++  float4 c = texture_load_unbound(image_tx, texel);
++  float3 s = texture_load_unbound(src_tx, texel).xyz;
++  float3 rgb = c.xyz;
++  if (bloom_frac > 0.0f) {
++    rgb += bloom_frac * (texture_load_unbound(bloom_tx, texel).xyz - s);
++  }
++  if (glare_frac > 0.0f) {
++    rgb += glare_frac * (texture_load_unbound(glare_tx, texel).xyz - s);
++  }
++  imageStore(output_img, texel, float4(max(rgb, float3(0.0f)), c.w));
++}
+diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_down.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_down.glsl
+new file mode 100644
+index 00000000..92c6349c
+--- /dev/null
++++ b/source/blender/compositor/shaders/compositor_camera_postfx_down.glsl
+@@ -0,0 +1,21 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++#include "infos/compositor_camera_postfx_infos.hh"
++
++COMPUTE_SHADER_CREATE_INFO(compositor_camera_postfx_down)
++
++#include "gpu_shader_compositor_texture_utilities.glsl"
++
++void main()
++{
++  int2 texel = int2(gl_GlobalInvocationID.xy);
++  if (any(greaterThanEqual(texel, imageSize(output_img)))) {
 +    return;
 +  }
-+  DefaultTextureList *dtxl = ctx.viewport_texture_list_get();
-+  if (dtxl == nullptr || dtxl->color == nullptr) {
-+    return;
++  int2 p = texel * 2;
++  float4 acc = texture_load(input_tx, p) + texture_load(input_tx, p + int2(1, 0)) +
++               texture_load(input_tx, p + int2(0, 1)) + texture_load(input_tx, p + int2(1, 1));
++  imageStore(output_img, texel, acc * 0.25f);
++}
+diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_perp.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_perp.glsl
+new file mode 100644
+index 00000000..945fc7be
+--- /dev/null
++++ b/source/blender/compositor/shaders/compositor_camera_postfx_perp.glsl
+@@ -0,0 +1,48 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++#include "infos/compositor_camera_postfx_infos.hh"
++
++COMPUTE_SHADER_CREATE_INFO(compositor_camera_postfx_perp)
++
++#include "gpu_shader_compositor_texture_utilities.glsl"
++
++/* Bilinear interpolation at a position in pixel space (pixel centers at integer coordinates),
++ * with zero or clamped values outside the image. Must match the CPU path and the reference. */
++float4 pfx_fetch(sampler2D t, int2 p, bool zero_outside)
++{
++  if (zero_outside) {
++    return texture_load(t, p, float4(0.0f));
 +  }
-+  const int w = GPU_texture_width(dtxl->color);
-+  const int h = GPU_texture_height(dtxl->color);
-+  float film = float(std::max(w, h));
-+  if (camera_view && ctx.mode != DRWContext::VIEWPORT_RENDER) {
-+    /* Effect sizes follow the camera frame, so they match the final render. */
-+    const rctf border = BKE_camera_view_border(
-+        ctx.scene, ctx.depsgraph, ctx.v3d, ctx.rv3d, w, h, false, false, true);
-+    film = std::max(BLI_rctf_size_x(&border), BLI_rctf_size_y(&border));
-+  }
-+  if (film < 1.0f) {
-+    return;
-+  }
-+  gpu::FrameBuffer *prev_fb = GPU_framebuffer_active_get();
-+  GPU_framebuffer_restore();
-+  GPU_postfx_apply(dtxl->color, params, film);
-+  GPU_framebuffer_bind(prev_fb);
++  return texture_load(t, p);
 +}
 +
- void DRWContext::engines_draw_scene()
- {
-   double start_time = BLI_time_now_seconds();
-@@ -1374,6 +1426,7 @@ void DRWContext::engines_draw_scene()
-   draw::command::StateSet::set();
- 
-   bool render_border_masked = false;
-+  bool postfx_applied = false;
- 
-   view_data_active->foreach_enabled_engine([&](DrawEngine &instance) {
- #ifdef __APPLE__
-@@ -1383,6 +1436,11 @@ void DRWContext::engines_draw_scene()
-     }
- #endif
- 
-+    if (&instance == view_data_active->overlay.instance && !postfx_applied) {
-+      drw_postfx_apply(*this);
-+      postfx_applied = true;
-+    }
++float4 pfx_bilinear(sampler2D t, float2 pos, bool zero_outside)
++{
++  float2 f = floor(pos);
++  float2 w = pos - f;
++  int2 p = int2(f);
++  float4 a = pfx_fetch(t, p, zero_outside);
++  float4 b = pfx_fetch(t, p + int2(1, 0), zero_outside);
++  float4 c = pfx_fetch(t, p + int2(0, 1), zero_outside);
++  float4 d = pfx_fetch(t, p + int2(1, 1), zero_outside);
++  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
++}
 +
-     if (&instance == view_data_active->overlay.instance && this->mode == DRWContext::VIEWPORT) {
-       /* Mask the render result before the overlay engine. */
-       drw_render_border_mask(*this);
-@@ -1394,6 +1452,10 @@ void DRWContext::engines_draw_scene()
-     GPU_debug_group_end();
-   });
- 
-+  if (!postfx_applied) {
-+    drw_postfx_apply(*this);
++void main()
++{
++  int2 texel = int2(gl_GlobalInvocationID.xy);
++  if (any(greaterThanEqual(texel, imageSize(output_img)))) {
++    return;
 +  }
++  float4 acc = float4(0.0f);
++  float norm = 0.0f;
++  for (int j = -4; j <= 4; j++) {
++    float t = float(j) * 0.5f;
++    float wt = exp(-0.5f * t * t);
++    acc += wt * pfx_bilinear(input_tx, float2(texel) + float(j) * spacing * dir, true);
++    norm += wt;
++  }
++  imageStore(output_img, texel, acc / norm);
++}
+diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_source.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_source.glsl
+new file mode 100644
+index 00000000..c6ba6a37
+--- /dev/null
++++ b/source/blender/compositor/shaders/compositor_camera_postfx_source.glsl
+@@ -0,0 +1,25 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
 +
-   if (!render_border_masked && this->mode == DRWContext::VIEWPORT) {
-     drw_render_border_mask(*this);
-   }
++#include "infos/compositor_camera_postfx_infos.hh"
++
++COMPUTE_SHADER_CREATE_INFO(compositor_camera_postfx_source)
++
++#include "gpu_shader_compositor_texture_utilities.glsl"
++
++void main()
++{
++  int2 texel = int2(gl_GlobalInvocationID.xy);
++  if (any(greaterThanEqual(texel, imageSize(output_img)))) {
++    return;
++  }
++  float4 c = texture_load_unbound(input_tx, texel);
++  /* NaN -> 0, negative -> 0, Inf -> 65504: one bad pixel must not spread over the image. */
++  float3 rgb = float3((c.x > 0.0f) ? min(c.x, 65504.0f) : 0.0f,
++                      (c.y > 0.0f) ? min(c.y, 65504.0f) : 0.0f,
++                      (c.z > 0.0f) ? min(c.z, 65504.0f) : 0.0f);
++  float lum = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
++  float scale = max(lum - cutoff, 0.0f) / max(lum, 1e-6f);
++  imageStore(output_img, texel, float4(rgb * scale, 0.0f));
++}
+diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_streak.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_streak.glsl
+new file mode 100644
+index 00000000..5d0fb0f6
+--- /dev/null
++++ b/source/blender/compositor/shaders/compositor_camera_postfx_streak.glsl
+@@ -0,0 +1,48 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++#include "infos/compositor_camera_postfx_infos.hh"
++
++COMPUTE_SHADER_CREATE_INFO(compositor_camera_postfx_streak)
++
++#include "gpu_shader_compositor_texture_utilities.glsl"
++
++/* Bilinear interpolation at a position in pixel space (pixel centers at integer coordinates),
++ * with zero or clamped values outside the image. Must match the CPU path and the reference. */
++float4 pfx_fetch(sampler2D t, int2 p, bool zero_outside)
++{
++  if (zero_outside) {
++    return texture_load(t, p, float4(0.0f));
++  }
++  return texture_load(t, p);
++}
++
++float4 pfx_bilinear(sampler2D t, float2 pos, bool zero_outside)
++{
++  float2 f = floor(pos);
++  float2 w = pos - f;
++  int2 p = int2(f);
++  float4 a = pfx_fetch(t, p, zero_outside);
++  float4 b = pfx_fetch(t, p + int2(1, 0), zero_outside);
++  float4 c = pfx_fetch(t, p + int2(0, 1), zero_outside);
++  float4 d = pfx_fetch(t, p + int2(1, 1), zero_outside);
++  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
++}
++
++void main()
++{
++  int2 texel = int2(gl_GlobalInvocationID.xy);
++  if (any(greaterThanEqual(texel, imageSize(output_img)))) {
++    return;
++  }
++  float3 acc = float3(0.0f);
++  float3 norm = float3(0.0f);
++  for (int j = 0; j <= 3; j++) {
++    float3 wt = exp(-float(j) * step_len * inv_len);
++    float4 v = pfx_bilinear(input_tx, float2(texel) + float(j) * step_len * dir, true);
++    acc += v.xyz * wt;
++    norm += wt;
++  }
++  imageStore(output_img, texel, float4(acc / norm, 0.0f));
++}
+diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_streak_combine.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_streak_combine.glsl
+new file mode 100644
+index 00000000..e4d914a8
+--- /dev/null
++++ b/source/blender/compositor/shaders/compositor_camera_postfx_streak_combine.glsl
+@@ -0,0 +1,21 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++#include "infos/compositor_camera_postfx_infos.hh"
++
++COMPUTE_SHADER_CREATE_INFO(compositor_camera_postfx_streak_combine)
++
++#include "gpu_shader_compositor_texture_utilities.glsl"
++
++void main()
++{
++  int2 texel = int2(gl_GlobalInvocationID.xy);
++  if (any(greaterThanEqual(texel, imageSize(output_img)))) {
++    return;
++  }
++  float3 p = texture_load_unbound(plus_tx, texel).xyz;
++  float3 m = texture_load_unbound(minus_tx, texel).xyz;
++  float3 s = texture_load_unbound(src_tx, texel).xyz;
++  imageStore(output_img, texel, float4((norm * (p + m) - s) / (2.0f * norm - 1.0f), 0.0f));
++}
+diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_upadd.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_upadd.glsl
+new file mode 100644
+index 00000000..fda03499
+--- /dev/null
++++ b/source/blender/compositor/shaders/compositor_camera_postfx_upadd.glsl
+@@ -0,0 +1,45 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++#include "infos/compositor_camera_postfx_infos.hh"
++
++COMPUTE_SHADER_CREATE_INFO(compositor_camera_postfx_upadd)
++
++#include "gpu_shader_compositor_texture_utilities.glsl"
++
++/* Bilinear interpolation at a position in pixel space (pixel centers at integer coordinates),
++ * with zero or clamped values outside the image. Must match the CPU path and the reference. */
++float4 pfx_fetch(sampler2D t, int2 p, bool zero_outside)
++{
++  if (zero_outside) {
++    return texture_load(t, p, float4(0.0f));
++  }
++  return texture_load(t, p);
++}
++
++float4 pfx_bilinear(sampler2D t, float2 pos, bool zero_outside)
++{
++  float2 f = floor(pos);
++  float2 w = pos - f;
++  int2 p = int2(f);
++  float4 a = pfx_fetch(t, p, zero_outside);
++  float4 b = pfx_fetch(t, p + int2(1, 0), zero_outside);
++  float4 c = pfx_fetch(t, p + int2(0, 1), zero_outside);
++  float4 d = pfx_fetch(t, p + int2(1, 1), zero_outside);
++  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
++}
++
++void main()
++{
++  int2 texel = int2(gl_GlobalInvocationID.xy);
++  if (any(greaterThanEqual(texel, imageSize(output_img)))) {
++    return;
++  }
++  float2 pos = (float2(texel) + 0.5f) * 0.5f - 0.5f;
++  float4 up = pfx_bilinear(coarse_tx, pos, false);
++  if (has_fine != 0) {
++    up += weight * texture_load_unbound(fine_tx, texel);
++  }
++  imageStore(output_img, texel, up);
++}
+diff --git a/source/blender/compositor/shaders/infos/compositor_camera_postfx_infos.hh b/source/blender/compositor/shaders/infos/compositor_camera_postfx_infos.hh
+new file mode 100644
+index 00000000..1edfbfb9
+--- /dev/null
++++ b/source/blender/compositor/shaders/infos/compositor_camera_postfx_infos.hh
+@@ -0,0 +1,105 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++#ifdef GPU_SHADER
++#  pragma once
++#  include "gpu_shader_compat.hh"
++#endif
++
++#include "gpu_shader_create_info.hh"
++
++/* Camera bloom / glare (custom build), see node_composite_camera_postfx.cc. */
++
++GPU_SHADER_CREATE_INFO(compositor_camera_postfx_source)
++LOCAL_GROUP_SIZE(16, 16)
++PUSH_CONSTANT(float, cutoff)
++SAMPLER(0, sampler2D, input_tx)
++IMAGE(0, SFLOAT_16_16_16_16, write, image2D, output_img)
++COMPUTE_SOURCE("compositor_camera_postfx_source.glsl")
++DO_STATIC_COMPILATION()
++GPU_SHADER_CREATE_END()
++
++GPU_SHADER_CREATE_INFO(compositor_camera_postfx_down)
++LOCAL_GROUP_SIZE(16, 16)
++SAMPLER(0, sampler2D, input_tx)
++IMAGE(0, SFLOAT_16_16_16_16, write, image2D, output_img)
++COMPUTE_SOURCE("compositor_camera_postfx_down.glsl")
++DO_STATIC_COMPILATION()
++GPU_SHADER_CREATE_END()
++
++GPU_SHADER_CREATE_INFO(compositor_camera_postfx_blur)
++LOCAL_GROUP_SIZE(16, 16)
++PUSH_CONSTANT(int, axis)
++SAMPLER(0, sampler2D, input_tx)
++IMAGE(0, SFLOAT_16_16_16_16, write, image2D, output_img)
++COMPUTE_SOURCE("compositor_camera_postfx_blur.glsl")
++DO_STATIC_COMPILATION()
++GPU_SHADER_CREATE_END()
++
++GPU_SHADER_CREATE_INFO(compositor_camera_postfx_upadd)
++LOCAL_GROUP_SIZE(16, 16)
++PUSH_CONSTANT(float, weight)
++PUSH_CONSTANT(int, has_fine)
++SAMPLER(0, sampler2D, coarse_tx)
++SAMPLER(1, sampler2D, fine_tx)
++IMAGE(0, SFLOAT_16_16_16_16, write, image2D, output_img)
++COMPUTE_SOURCE("compositor_camera_postfx_upadd.glsl")
++DO_STATIC_COMPILATION()
++GPU_SHADER_CREATE_END()
++
++GPU_SHADER_CREATE_INFO(compositor_camera_postfx_streak)
++LOCAL_GROUP_SIZE(16, 16)
++PUSH_CONSTANT(float2, dir)
++PUSH_CONSTANT(float, step_len)
++PUSH_CONSTANT(float3, inv_len)
++SAMPLER(0, sampler2D, input_tx)
++IMAGE(0, SFLOAT_16_16_16_16, write, image2D, output_img)
++COMPUTE_SOURCE("compositor_camera_postfx_streak.glsl")
++DO_STATIC_COMPILATION()
++GPU_SHADER_CREATE_END()
++
++GPU_SHADER_CREATE_INFO(compositor_camera_postfx_streak_combine)
++LOCAL_GROUP_SIZE(16, 16)
++PUSH_CONSTANT(float3, norm)
++SAMPLER(0, sampler2D, plus_tx)
++SAMPLER(1, sampler2D, minus_tx)
++SAMPLER(2, sampler2D, src_tx)
++IMAGE(0, SFLOAT_16_16_16_16, write, image2D, output_img)
++COMPUTE_SOURCE("compositor_camera_postfx_streak_combine.glsl")
++DO_STATIC_COMPILATION()
++GPU_SHADER_CREATE_END()
++
++GPU_SHADER_CREATE_INFO(compositor_camera_postfx_perp)
++LOCAL_GROUP_SIZE(16, 16)
++PUSH_CONSTANT(float2, dir)
++PUSH_CONSTANT(float, spacing)
++SAMPLER(0, sampler2D, input_tx)
++IMAGE(0, SFLOAT_16_16_16_16, write, image2D, output_img)
++COMPUTE_SOURCE("compositor_camera_postfx_perp.glsl")
++DO_STATIC_COMPILATION()
++GPU_SHADER_CREATE_END()
++
++GPU_SHADER_CREATE_INFO(compositor_camera_postfx_accum)
++LOCAL_GROUP_SIZE(16, 16)
++PUSH_CONSTANT(float, weight)
++PUSH_CONSTANT(int, first)
++SAMPLER(0, sampler2D, acc_tx)
++SAMPLER(1, sampler2D, input_tx)
++IMAGE(0, SFLOAT_16_16_16_16, write, image2D, output_img)
++COMPUTE_SOURCE("compositor_camera_postfx_accum.glsl")
++DO_STATIC_COMPILATION()
++GPU_SHADER_CREATE_END()
++
++GPU_SHADER_CREATE_INFO(compositor_camera_postfx_combine)
++LOCAL_GROUP_SIZE(16, 16)
++PUSH_CONSTANT(float, bloom_frac)
++PUSH_CONSTANT(float, glare_frac)
++SAMPLER(0, sampler2D, image_tx)
++SAMPLER(1, sampler2D, src_tx)
++SAMPLER(2, sampler2D, bloom_tx)
++SAMPLER(3, sampler2D, glare_tx)
++IMAGE(0, SFLOAT_16_16_16_16, write, image2D, output_img)
++COMPUTE_SOURCE("compositor_camera_postfx_combine.glsl")
++DO_STATIC_COMPILATION()
++GPU_SHADER_CREATE_END()
 diff --git a/source/blender/gpu/CMakeLists.txt b/source/blender/gpu/CMakeLists.txt
-index e66e5c44..804318fa 100644
+index e66e5c44..a3b00e5a 100644
 --- a/source/blender/gpu/CMakeLists.txt
 +++ b/source/blender/gpu/CMakeLists.txt
-@@ -85,6 +85,7 @@ set(SRC
-   intern/gpu_node_graph.cc
-   intern/gpu_pass.cc
-   intern/gpu_platform.cc
-+  intern/gpu_postfx.cc
-   intern/gpu_query.cc
-   intern/gpu_ray_tracing.cc
-   intern/gpu_select.cc
-@@ -164,6 +165,7 @@ set(SRC
+@@ -164,6 +164,7 @@ set(SRC
    GPU_matrix.hh
    GPU_pass.hh
    GPU_platform.hh
@@ -318,10 +826,10 @@ index e66e5c44..804318fa 100644
    GPU_ray_tracing.hh
 diff --git a/source/blender/gpu/GPU_postfx.hh b/source/blender/gpu/GPU_postfx.hh
 new file mode 100644
-index 00000000..50cf5f0f
+index 00000000..a2735635
 --- /dev/null
 +++ b/source/blender/gpu/GPU_postfx.hh
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,130 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later */
@@ -329,11 +837,9 @@ index 00000000..50cf5f0f
 +/** \file
 + * \ingroup gpu
 + *
-+ * Camera bloom / glare post effect (custom build), applied to the scene linear image before the
-+ * view transform, in the viewport and in final renders. Octane-like parameters, stored per camera.
-+ *
-+ * The GPU path (#GPU_postfx_apply) and the CPU path (render module) implement the same steps,
-+ * using the helpers below. A numpy reference of the algorithm is kept with the build's tests.
++ * Camera bloom / glare post effect (custom build): parameters (stored per camera) and the helpers
++ * shared by the GPU and CPU paths of the "Camera Bloom & Glare" compositor node. A numpy reference
++ * of the algorithm is kept with the build's tests.
 + */
 +
 +#pragma once
@@ -344,10 +850,6 @@ index 00000000..50cf5f0f
 +#include "BLI_math_vector_types.hh"
 +
 +namespace blender {
-+
-+namespace gpu {
-+class Texture;
-+}
 +
 +struct PostFXParams {
 +  bool enabled = false;
@@ -457,575 +959,6 @@ index 00000000..50cf5f0f
 +
 +}  // namespace postfx
 +
-+/**
-+ * Apply the effect on the GPU, in place. A GPU context must be active.
-+ * \param color: RGBA half or float texture (scene linear) with shader read and write usage.
-+ * \param film: larger side of the camera frame, in pixels of \a color.
-+ * \return false if the effect could not run (unsupported format or shader compile error).
-+ */
-+bool GPU_postfx_apply(gpu::Texture *color, const PostFXParams &params, float film);
-+
-+/** Free the shaders. Called on GPU module exit. */
-+void GPU_postfx_exit();
-+
-+}  // namespace blender
-diff --git a/source/blender/gpu/intern/gpu_init_exit.cc b/source/blender/gpu/intern/gpu_init_exit.cc
-index 4a80ec12..69a366e9 100644
---- a/source/blender/gpu/intern/gpu_init_exit.cc
-+++ b/source/blender/gpu/intern/gpu_init_exit.cc
-@@ -9,6 +9,7 @@
- #include "BKE_material.hh"
- 
- #include "GPU_batch.hh"
-+#include "GPU_postfx.hh"
- #include "GPU_init_exit.hh" /* interface */
- #include "GPU_pass.hh"
- 
-@@ -52,6 +53,7 @@ void GPU_exit()
- 
-   BKE_material_defaults_free_gpu();
-   GPU_shader_free_builtin_shaders();
-+  GPU_postfx_exit();
- 
-   gpu_backend_delete_resources();
- 
-diff --git a/source/blender/gpu/intern/gpu_postfx.cc b/source/blender/gpu/intern/gpu_postfx.cc
-new file mode 100644
-index 00000000..12f7c439
---- /dev/null
-+++ b/source/blender/gpu/intern/gpu_postfx.cc
-@@ -0,0 +1,532 @@
-+/* SPDX-FileCopyrightText: 2026 Blender Authors
-+ *
-+ * SPDX-License-Identifier: GPL-2.0-or-later */
-+
-+/** \file
-+ * \ingroup gpu
-+ *
-+ * Camera bloom / glare post effect on the GPU (custom build). Compute shaders built at runtime
-+ * from embedded GLSL (the same way as Python GPU shaders), see #GPU_postfx.hh.
-+ */
-+
-+#include <cstdio>
-+#include <string>
-+
-+#include "BLI_math_vector_types.hh"
-+#include "BLI_vector.hh"
-+
-+#include "GPU_compute.hh"
-+#include "GPU_postfx.hh"
-+#include "GPU_shader.hh"
-+#include "GPU_state.hh"
-+#include "GPU_texture.hh"
-+
-+#include "gpu_shader_create_info.hh"
-+
-+namespace blender {
-+
-+namespace {
-+
-+/* Generated from tests/postfx/postfx_shaders.glsl (custom build). Do not edit by hand. */
-+static const char *SRC_COMMON = R"GLSL(
-+vec4 pfx_fetch(sampler2D t, ivec2 p, bool zero_outside)
-+{
-+  ivec2 sz = textureSize(t, 0);
-+  if (zero_outside && (p.x < 0 || p.y < 0 || p.x >= sz.x || p.y >= sz.y)) {
-+    return vec4(0.0);
-+  }
-+  return texelFetch(t, clamp(p, ivec2(0), sz - ivec2(1)), 0);
-+}
-+
-+vec4 pfx_bilinear(sampler2D t, vec2 pos, bool zero_outside)
-+{
-+  vec2 f = floor(pos);
-+  vec2 w = pos - f;
-+  ivec2 p = ivec2(f);
-+  vec4 a = pfx_fetch(t, p, zero_outside);
-+  vec4 b = pfx_fetch(t, p + ivec2(1, 0), zero_outside);
-+  vec4 c = pfx_fetch(t, p + ivec2(0, 1), zero_outside);
-+  vec4 d = pfx_fetch(t, p + ivec2(1, 1), zero_outside);
-+  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
-+}
-+
-+#define PFX_MAX 65504.0
-+
-+#define PFX_TEXEL \
-+  ivec2 texel = ivec2(gl_GlobalInvocationID.xy); \
-+  if (texel.x >= imageSize(out_img).x || texel.y >= imageSize(out_img).y) { \
-+    return; \
-+  }
-+
-+)GLSL";
-+
-+static const char *SRC_SOURCE = R"GLSL(
-+// push: float cutoff
-+void main()
-+{
-+  PFX_TEXEL
-+  vec4 c = texelFetch(in_tx, texel, 0);
-+  /* NaN -> 0, negative -> 0, Inf (half float overflow, fireflies) -> PFX_MAX: one bad pixel must
-+   * not spread over the whole image through the blur pyramid. */
-+  vec3 rgb = vec3((c.r > 0.0) ? min(c.r, PFX_MAX) : 0.0,
-+                  (c.g > 0.0) ? min(c.g, PFX_MAX) : 0.0,
-+                  (c.b > 0.0) ? min(c.b, PFX_MAX) : 0.0);
-+  float lum = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
-+  float scale = max(lum - cutoff, 0.0) / max(lum, 1e-6);
-+  imageStore(out_img, texel, vec4(rgb * scale, 0.0));
-+}
-+
-+)GLSL";
-+
-+static const char *SRC_DOWN = R"GLSL(
-+void main()
-+{
-+  PFX_TEXEL
-+  ivec2 p = texel * 2;
-+  vec4 acc = pfx_fetch(in_tx, p, false) + pfx_fetch(in_tx, p + ivec2(1, 0), false) +
-+             pfx_fetch(in_tx, p + ivec2(0, 1), false) + pfx_fetch(in_tx, p + ivec2(1, 1), false);
-+  imageStore(out_img, texel, acc * 0.25);
-+}
-+
-+)GLSL";
-+
-+static const char *SRC_BLUR = R"GLSL(
-+// push: int axis
-+void main()
-+{
-+  PFX_TEXEL
-+  ivec2 d = (axis == 0) ? ivec2(1, 0) : ivec2(0, 1);
-+  vec4 acc = (pfx_fetch(in_tx, texel - 2 * d, false) + pfx_fetch(in_tx, texel + 2 * d, false)) *
-+                 (1.0 / 16.0) +
-+             (pfx_fetch(in_tx, texel - d, false) + pfx_fetch(in_tx, texel + d, false)) *
-+                 (4.0 / 16.0) +
-+             pfx_fetch(in_tx, texel, false) * (6.0 / 16.0);
-+  imageStore(out_img, texel, acc);
-+}
-+
-+)GLSL";
-+
-+static const char *SRC_UPADD = R"GLSL(
-+// samplers: coarse_tx, fine_tx; push: float weight, int has_fine
-+void main()
-+{
-+  PFX_TEXEL
-+  vec2 pos = (vec2(texel) + 0.5) * 0.5 - 0.5;
-+  vec4 up = pfx_bilinear(coarse_tx, pos, false);
-+  if (has_fine != 0) {
-+    up += weight * texelFetch(fine_tx, texel, 0);
-+  }
-+  imageStore(out_img, texel, up);
-+}
-+
-+)GLSL";
-+
-+static const char *SRC_STREAK = R"GLSL(
-+// push: vec2 dir, float step_len, vec3 inv_len
-+void main()
-+{
-+  PFX_TEXEL
-+  vec3 acc = vec3(0.0);
-+  vec3 norm = vec3(0.0);
-+  for (int j = 0; j <= 3; j++) {
-+    vec3 wt = exp(-float(j) * step_len * inv_len);
-+    vec4 v = pfx_bilinear(in_tx, vec2(texel) + float(j) * step_len * dir, true);
-+    acc += v.rgb * wt;
-+    norm += wt;
-+  }
-+  imageStore(out_img, texel, vec4(acc / norm, 0.0));
-+}
-+
-+)GLSL";
-+
-+static const char *SRC_STREAK_COMBINE = R"GLSL(
-+// samplers: plus_tx, minus_tx, src_tx; push: vec3 norm
-+void main()
-+{
-+  PFX_TEXEL
-+  vec3 p = texelFetch(plus_tx, texel, 0).rgb;
-+  vec3 m = texelFetch(minus_tx, texel, 0).rgb;
-+  vec3 s = texelFetch(src_tx, texel, 0).rgb;
-+  imageStore(out_img, texel, vec4((norm * (p + m) - s) / (2.0 * norm - 1.0), 0.0));
-+}
-+
-+)GLSL";
-+
-+static const char *SRC_PERP = R"GLSL(
-+// push: vec2 dir, float spacing
-+void main()
-+{
-+  PFX_TEXEL
-+  vec4 acc = vec4(0.0);
-+  float norm = 0.0;
-+  for (int j = -4; j <= 4; j++) {
-+    float wt = exp(-0.5 * (float(j) * 0.5) * (float(j) * 0.5));
-+    acc += wt * pfx_bilinear(in_tx, vec2(texel) + float(j) * spacing * dir, true);
-+    norm += wt;
-+  }
-+  imageStore(out_img, texel, acc / norm);
-+}
-+
-+)GLSL";
-+
-+static const char *SRC_ACCUM = R"GLSL(
-+// samplers: acc_tx, in_tx; push: float weight, int first
-+void main()
-+{
-+  PFX_TEXEL
-+  vec4 acc = (first != 0) ? vec4(0.0) : texelFetch(acc_tx, texel, 0);
-+  imageStore(out_img, texel, acc + weight * texelFetch(in_tx, texel, 0));
-+}
-+
-+)GLSL";
-+
-+static const char *SRC_COMBINE = R"GLSL(
-+// samplers: img_tx, src_tx, bloom_tx, glare_tx; push: float bloom_frac, float glare_frac
-+void main()
-+{
-+  PFX_TEXEL
-+  vec4 c = texelFetch(img_tx, texel, 0);
-+  vec3 s = texelFetch(src_tx, texel, 0).rgb;
-+  vec3 rgb = c.rgb;
-+  if (bloom_frac > 0.0) {
-+    rgb += bloom_frac * (texelFetch(bloom_tx, texel, 0).rgb - s);
-+  }
-+  if (glare_frac > 0.0) {
-+    rgb += glare_frac * (texelFetch(glare_tx, texel, 0).rgb - s);
-+  }
-+  imageStore(out_img, texel, vec4(max(rgb, vec3(0.0)), c.a));
-+}
-+)GLSL";
-+
-+
-+using gpu::shader::ImageReadWriteType;
-+using gpu::shader::ImageType;
-+using gpu::shader::Qualifier;
-+using gpu::shader::ShaderCreateInfo;
-+using gpu::shader::Type;
-+
-+enum ShaderId {
-+  SH_SOURCE = 0,
-+  SH_DOWN,
-+  SH_BLUR,
-+  SH_UPADD,
-+  SH_STREAK,
-+  SH_STREAK_COMBINE,
-+  SH_PERP,
-+  SH_ACCUM,
-+  SH_COMBINE_HALF,
-+  SH_COMBINE_FLOAT,
-+  SH_LEN,
-+};
-+
-+struct PushDesc {
-+  Type type;
-+  const char *name;
-+};
-+
-+struct ShaderDesc {
-+  const char *source;
-+  Vector<const char *> samplers;
-+  Vector<PushDesc> pushes;
-+  gpu::TextureFormat out_format;
-+};
-+
-+gpu::Shader *g_shaders[SH_LEN] = {};
-+bool g_compile_failed = false;
-+
-+ShaderDesc shader_desc(const ShaderId id)
-+{
-+  const gpu::TextureFormat f32 = gpu::TextureFormat::SFLOAT_32_32_32_32;
-+  switch (id) {
-+    case SH_SOURCE:
-+      return {SRC_SOURCE, {"in_tx"}, {{Type::float_t, "cutoff"}}, f32};
-+    case SH_DOWN:
-+      return {SRC_DOWN, {"in_tx"}, {}, f32};
-+    case SH_BLUR:
-+      return {SRC_BLUR, {"in_tx"}, {{Type::int_t, "axis"}}, f32};
-+    case SH_UPADD:
-+      return {SRC_UPADD,
-+              {"coarse_tx", "fine_tx"},
-+              {{Type::float_t, "weight"}, {Type::int_t, "has_fine"}},
-+              f32};
-+    case SH_STREAK:
-+      return {SRC_STREAK,
-+              {"in_tx"},
-+              {{Type::float2_t, "dir"}, {Type::float_t, "step_len"}, {Type::float3_t, "inv_len"}},
-+              f32};
-+    case SH_STREAK_COMBINE:
-+      return {SRC_STREAK_COMBINE,
-+              {"plus_tx", "minus_tx", "src_tx"},
-+              {{Type::float3_t, "norm"}},
-+              f32};
-+    case SH_PERP:
-+      return {SRC_PERP, {"in_tx"}, {{Type::float2_t, "dir"}, {Type::float_t, "spacing"}}, f32};
-+    case SH_ACCUM:
-+      return {SRC_ACCUM,
-+              {"acc_tx", "in_tx"},
-+              {{Type::float_t, "weight"}, {Type::int_t, "first"}},
-+              f32};
-+    case SH_COMBINE_HALF:
-+    case SH_COMBINE_FLOAT:
-+      return {SRC_COMBINE,
-+              {"img_tx", "src_tx", "bloom_tx", "glare_tx"},
-+              {{Type::float_t, "bloom_frac"}, {Type::float_t, "glare_frac"}},
-+              (id == SH_COMBINE_HALF) ? gpu::TextureFormat::SFLOAT_16_16_16_16 : f32};
-+    case SH_LEN:
-+      break;
-+  }
-+  return {};
-+}
-+
-+bool shaders_ensure()
-+{
-+  if (g_compile_failed) {
-+    return false;
-+  }
-+  for (int i = 0; i < SH_LEN; i++) {
-+    if (g_shaders[i] != nullptr) {
-+      continue;
-+    }
-+    const ShaderDesc desc = shader_desc(ShaderId(i));
-+    /* The name must be the one of Python shaders: GPU_shader_create_from_info_python relies on
-+     * it for the resource declarations. */
-+    ShaderCreateInfo info("pyGPU_Shader");
-+    info.local_group_size(16, 16);
-+    for (const int s : desc.samplers.index_range()) {
-+      info.sampler(s, ImageType::Float2D, desc.samplers[s]);
-+    }
-+    info.image(0, desc.out_format, Qualifier::write, ImageReadWriteType::Float2D, "out_img");
-+    for (const PushDesc &push : desc.pushes) {
-+      info.push_constant(push.type, push.name);
-+    }
-+    info.compute_source("gpu_shader_python_base.glsl");
-+    info.compute_source_generated = std::string(SRC_COMMON) + desc.source;
-+
-+    const GPUShaderCreateInfo *c_info = reinterpret_cast<const GPUShaderCreateInfo *>(&info);
-+    char error[128];
-+    if (!GPU_shader_create_info_check_error(c_info, error)) {
-+      fprintf(stderr, "Camera bloom/glare: shader %d info error: %s\n", i, error);
-+      g_compile_failed = true;
-+      return false;
-+    }
-+    g_shaders[i] = GPU_shader_create_from_info_python(c_info);
-+    if (g_shaders[i] == nullptr) {
-+      fprintf(stderr, "Camera bloom/glare: shader %d failed to compile, effect disabled\n", i);
-+      g_compile_failed = true;
-+      return false;
-+    }
-+  }
-+  return true;
-+}
-+
-+gpu::Texture *tex_new(const int2 size, const gpu::TextureFormat format = gpu::TextureFormat::SFLOAT_32_32_32_32)
-+{
-+  return GPU_texture_create_2d(
-+      "postfx", size.x, size.y, 1, format, GPU_TEXTURE_USAGE_GENERAL, nullptr);
-+}
-+
-+int2 tex_size(gpu::Texture *tex)
-+{
-+  return int2(GPU_texture_width(tex), GPU_texture_height(tex));
-+}
-+
-+/** Bind, set push constants (callback), dispatch over the output and wait for the writes. */
-+template<typename PushFn>
-+void run(const ShaderId id,
-+         gpu::Texture *out,
-+         const std::initializer_list<gpu::Texture *> samplers,
-+         const PushFn &push)
-+{
-+  gpu::Shader *sh = g_shaders[id];
-+  const ShaderDesc desc = shader_desc(id);
-+  GPU_shader_bind(sh);
-+  int i = 0;
-+  for (gpu::Texture *tex : samplers) {
-+    const char *name = desc.samplers[i++];
-+    const int slot = GPU_shader_get_sampler_binding(sh, name);
-+    GPU_texture_bind(tex, slot);
-+    GPU_shader_uniform_1i(sh, name, slot);
-+  }
-+  GPU_texture_image_bind(out, GPU_shader_get_sampler_binding(sh, "out_img"));
-+  push(sh);
-+  const int2 size = tex_size(out);
-+  GPU_compute_dispatch(sh, uint(size.x + 15) / 16, uint(size.y + 15) / 16, 1);
-+  GPU_memory_barrier(GPU_BARRIER_TEXTURE_FETCH | GPU_BARRIER_SHADER_IMAGE_ACCESS);
-+  GPU_texture_unbind_all();
-+  GPU_texture_image_unbind_all();
-+  GPU_shader_unbind();
-+}
-+
-+void no_push(gpu::Shader * /*sh*/) {}
-+
-+/** Bloom pyramid, see postfx_ref.bloom(). Returns a new texture (caller frees). */
-+gpu::Texture *bloom(gpu::Texture *s, const float film, const PostFXParams &p)
-+{
-+  const int2 size = tex_size(s);
-+  const int2 k = postfx::bloom_levels(size.x, size.y, film, p);
-+  const int k0 = k.x, k1 = k.y;
-+  const float weight = 1.0f / float(k1 - k0 + 1);
-+
-+  Vector<gpu::Texture *> levels = {s};
-+  for (int i = 0; i < k1; i++) {
-+    const int2 prev = tex_size(levels.last());
-+    gpu::Texture *next = tex_new(int2((prev.x + 1) / 2, (prev.y + 1) / 2));
-+    run(SH_DOWN, next, {levels.last()}, no_push);
-+    levels.append(next);
-+  }
-+  Vector<gpu::Texture *> blurred(k1 + 1, nullptr);
-+  for (int i = k0; i <= k1; i++) {
-+    const int2 ls = tex_size(levels[i]);
-+    gpu::Texture *tmp = tex_new(ls);
-+    run(SH_BLUR, tmp, {levels[i]}, [](gpu::Shader *sh) { GPU_shader_uniform_1i(sh, "axis", 0); });
-+    gpu::Texture *b = tex_new(ls);
-+    run(SH_BLUR, b, {tmp}, [](gpu::Shader *sh) { GPU_shader_uniform_1i(sh, "axis", 1); });
-+    GPU_texture_free(tmp);
-+    blurred[i] = b;
-+  }
-+  gpu::Texture *acc = tex_new(tex_size(levels[k1]));
-+  run(SH_ACCUM, acc, {blurred[k1], blurred[k1]}, [&](gpu::Shader *sh) {
-+    GPU_shader_uniform_1f(sh, "weight", weight);
-+    GPU_shader_uniform_1i(sh, "first", 1);
-+  });
-+  for (int i = k1 - 1; i >= 0; i--) {
-+    gpu::Texture *next = tex_new(tex_size(levels[i]));
-+    gpu::Texture *fine = blurred[i];
-+    run(SH_UPADD, next, {acc, fine ? fine : acc}, [&](gpu::Shader *sh) {
-+      GPU_shader_uniform_1f(sh, "weight", weight);
-+      GPU_shader_uniform_1i(sh, "has_fine", fine ? 1 : 0);
-+    });
-+    GPU_texture_free(acc);
-+    acc = next;
-+  }
-+  for (int i = 1; i < levels.size(); i++) {
-+    GPU_texture_free(levels[i]);
-+  }
-+  for (gpu::Texture *b : blurred) {
-+    if (b) {
-+      GPU_texture_free(b);
-+    }
-+  }
-+  return acc;
-+}
-+
-+/** Glare spikes, see postfx_ref.glare(). Returns a new texture (caller frees). */
-+gpu::Texture *glare(gpu::Texture *s, const float film, const PostFXParams &p)
-+{
-+  const int2 size = tex_size(s);
-+  const float3 lens = postfx::spectral_lengths(postfx::glare_length(p, film), p);
-+  const float3 inv_len = float3(1.0f / lens.x, 1.0f / lens.y, 1.0f / lens.z);
-+  const int passes = postfx::streak_passes(std::max({lens.x, lens.y, lens.z}));
-+  const float3 norm = postfx::streak_norm(passes, inv_len);
-+  const float sigma = p.glare_blur * film;
-+  const int rays = std::max(p.glare_rays, 1);
-+
-+  gpu::Texture *pa = tex_new(size), *pb = tex_new(size);
-+  gpu::Texture *side[2] = {tex_new(size), tex_new(size)};
-+  gpu::Texture *line = tex_new(size), *tmp = tex_new(size);
-+  gpu::Texture *ga = tex_new(size), *gb = tex_new(size);
-+  bool first = true;
-+  for (int l = 0; l < rays; l++) {
-+    const float2 d = postfx::ray_dir(p, l);
-+    for (int sgn = 0; sgn < 2; sgn++) {
-+      const float2 dir = sgn == 0 ? d : -d;
-+      gpu::Texture *cur = s;
-+      for (int i = 0; i < passes; i++) {
-+        gpu::Texture *out = (cur != pa) ? pa : pb;
-+        const float step = float(1 << (2 * i));
-+        run(SH_STREAK, out, {cur}, [&](gpu::Shader *sh) {
-+          GPU_shader_uniform_2fv(sh, "dir", dir);
-+          GPU_shader_uniform_1f(sh, "step_len", step);
-+          GPU_shader_uniform_3fv(sh, "inv_len", inv_len);
-+        });
-+        cur = out;
-+      }
-+      GPU_texture_copy(side[sgn], cur);
-+    }
-+    run(SH_STREAK_COMBINE, line, {side[0], side[1], s}, [&](gpu::Shader *sh) {
-+      GPU_shader_uniform_3fv(sh, "norm", norm);
-+    });
-+    gpu::Texture *cur = line;
-+    if (sigma > 0.3f) {
-+      const float2 n(d.y, -d.x);
-+      run(SH_PERP, tmp, {line}, [&](gpu::Shader *sh) {
-+        GPU_shader_uniform_2fv(sh, "dir", n);
-+        GPU_shader_uniform_1f(sh, "spacing", sigma * 0.5f);
-+      });
-+      cur = tmp;
-+    }
-+    run(SH_ACCUM, gb, {ga, cur}, [&](gpu::Shader *sh) {
-+      GPU_shader_uniform_1f(sh, "weight", 1.0f / float(rays));
-+      GPU_shader_uniform_1i(sh, "first", first ? 1 : 0);
-+    });
-+    std::swap(ga, gb);
-+    first = false;
-+  }
-+  for (gpu::Texture *t : {pa, pb, side[0], side[1], line, tmp, gb}) {
-+    GPU_texture_free(t);
-+  }
-+  return ga;
-+}
-+
-+}  // namespace
-+
-+bool GPU_postfx_apply(gpu::Texture *color, const PostFXParams &params, const float film)
-+{
-+  if (!postfx::is_active(params) || color == nullptr) {
-+    return true;
-+  }
-+  const gpu::TextureFormat format = GPU_texture_format(color);
-+  ShaderId combine;
-+  if (format == gpu::TextureFormat::SFLOAT_16_16_16_16) {
-+    combine = SH_COMBINE_HALF;
-+  }
-+  else if (format == gpu::TextureFormat::SFLOAT_32_32_32_32) {
-+    combine = SH_COMBINE_FLOAT;
-+  }
-+  else {
-+    return false;
-+  }
-+  if (!shaders_ensure()) {
-+    return false;
-+  }
-+
-+  float fb, fg;
-+  postfx::fractions(params, fb, fg);
-+  const int2 size = tex_size(color);
-+
-+  /* The combine pass writes into `color`, so it reads the original from a copy. */
-+  gpu::Texture *img = tex_new(size, format);
-+  GPU_texture_copy(img, color);
-+
-+  gpu::Texture *s = tex_new(size);
-+  run(SH_SOURCE, s, {img}, [&](gpu::Shader *sh) {
-+    GPU_shader_uniform_1f(sh, "cutoff", params.cutoff);
-+  });
-+  gpu::Texture *b = fb > 0.0f ? bloom(s, film, params) : nullptr;
-+  gpu::Texture *g = fg > 0.0f ? glare(s, film, params) : nullptr;
-+
-+  run(combine, color, {img, s, b ? b : s, g ? g : s}, [&](gpu::Shader *sh) {
-+    GPU_shader_uniform_1f(sh, "bloom_frac", fb);
-+    GPU_shader_uniform_1f(sh, "glare_frac", fg);
-+  });
-+
-+  for (gpu::Texture *t : {img, s, b, g}) {
-+    if (t) {
-+      GPU_texture_free(t);
-+    }
-+  }
-+  return true;
-+}
-+
-+void GPU_postfx_exit()
-+{
-+  for (gpu::Shader *&sh : g_shaders) {
-+    if (sh) {
-+      GPU_shader_free(sh);
-+      sh = nullptr;
-+    }
-+  }
-+  g_compile_failed = false;
-+}
-+
 +}  // namespace blender
 diff --git a/source/blender/makesrna/intern/rna_rna.cc b/source/blender/makesrna/intern/rna_rna.cc
 index 82e5e3dc..b4f2d7c7 100644
@@ -1046,6 +979,382 @@ index 82e5e3dc..b4f2d7c7 100644
      {0, nullptr, 0, nullptr, nullptr},
  };
  
+diff --git a/source/blender/nodes/composite/CMakeLists.txt b/source/blender/nodes/composite/CMakeLists.txt
+index 16b02f23..03a6b069 100644
+--- a/source/blender/nodes/composite/CMakeLists.txt
++++ b/source/blender/nodes/composite/CMakeLists.txt
+@@ -32,6 +32,7 @@ set(SRC
+   nodes/node_composite_blur.cc
+   nodes/node_composite_bokeh_blur.cc
+   nodes/node_composite_bokeh_image.cc
++  nodes/node_composite_camera_postfx.cc
+   nodes/node_composite_box_mask.cc
+   nodes/node_composite_brightness_contrast.cc
+   nodes/node_composite_channel_key.cc
+diff --git a/source/blender/nodes/composite/nodes/node_composite_camera_postfx.cc b/source/blender/nodes/composite/nodes/node_composite_camera_postfx.cc
+new file mode 100644
+index 00000000..0b3e7f38
+--- /dev/null
++++ b/source/blender/nodes/composite/nodes/node_composite_camera_postfx.cc
+@@ -0,0 +1,358 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/** \file
++ * \ingroup cmpnodes
++ *
++ * Camera Bloom & Glare (custom build): Octane-like bloom and glare spikes with the settings of the
++ * scene camera (Camera Properties > Bloom & Glare). Energy preserving: a share of the light above
++ * the cutoff is spread as a soft long-tailed glow and as star spikes. The same steps run on the
++ * GPU (compositor_camera_postfx_* shaders) and on the CPU (RE_postfx_apply_cpu), and match the
++ * numpy reference kept with the build's tests.
++ */
++
++#include <algorithm>
++#include <cstring>
++#include <optional>
++#include <utility>
++
++#include "BLI_math_vector_types.hh"
++#include "BLI_vector.hh"
++
++#include "DNA_object_types.h"
++#include "DNA_scene_types.h"
++
++#include "BKE_scene.hh"
++
++#include "GPU_postfx.hh"
++#include "GPU_shader.hh"
++#include "GPU_texture.hh"
++
++#include "RE_postfx.hh"
++
++#include "COM_node_operation.hh"
++#include "COM_utilities.hh"
++
++#include "node_composite_util.hh"
++
++namespace blender::nodes::node_composite_camera_postfx_cc {
++
++static void node_declare(NodeDeclarationBuilder &b)
++{
++  b.use_custom_socket_order();
++  b.allow_any_socket_order();
++  b.add_input<decl::Color>("Image"_ustr)
++      .default_value({0.0f, 0.0f, 0.0f, 1.0f})
++      .structure_type(StructureType::Dynamic)
++      .hide_value();
++  b.add_output<decl::Color>("Image"_ustr)
++      .structure_type(StructureType::Dynamic)
++      .align_with_previous();
++}
++
++using namespace blender::compositor;
++
++class CameraPostFXOperation : public NodeOperation {
++ public:
++  using NodeOperation::NodeOperation;
++
++  void execute() override
++  {
++    const Result &input = this->get_input("Image");
++    Result &output = this->get_result("Image");
++    const PostFXParams params = this->get_params();
++    if (input.is_single_value() || !postfx::is_active(params)) {
++      output.share_data(input);
++      return;
++    }
++    /* Effect sizes follow the camera frame, also when only a part of it is computed. */
++    const Domain domain = input.domain();
++    const float film = float(std::max(domain.display_size.x, domain.display_size.y));
++    if (film < 1.0f) {
++      output.share_data(input);
++      return;
++    }
++    if (this->context().use_gpu()) {
++      this->execute_gpu(input, output, params, film);
++    }
++    else {
++      this->execute_cpu(input, output, params, film);
++    }
++  }
++
++  PostFXParams get_params()
++  {
++    const Scene &scene = this->context().get_scene();
++    Object *camera = BKE_scene_camera_switch_find(&scene,
++                                                  this->context().get_frame_number());
++    if (camera == nullptr) {
++      camera = scene.camera;
++    }
++    return RE_postfx_params_for_evaluated_camera(camera);
++  }
++
++  /* ---------------------------------------------------------------------------------------------
++   * CPU. */
++
++  void execute_cpu(const Result &input, Result &output, const PostFXParams &params, float film)
++  {
++    const Domain domain = input.domain();
++    output.allocate_texture(domain);
++    const int2 size = domain.data_size;
++    float *data = static_cast<float *>(output.cpu_data_for_write().data());
++    const float *src = static_cast<const float *>(input.cpu_data().data());
++    std::memcpy(data, src, sizeof(float) * 4 * size_t(size.x) * size_t(size.y));
++    RE_postfx_apply_cpu(data, size.x, size.y, film, params);
++  }
++
++  /* ---------------------------------------------------------------------------------------------
++   * GPU. */
++
++  Result new_result(const int2 size)
++  {
++    Result result = this->context().create_result(ResultType::Color);
++    result.allocate_texture(Domain(size));
++    return result;
++  }
++
++  /** Bind the shader, the inputs (in the order of the info's samplers) and the output, set the
++   * push constants with `push` and dispatch over the output. */
++  template<typename PushFn>
++  void run(const char *shader_name,
++           Result &output,
++           const Span<std::pair<const char *, const Result *>> inputs,
++           const PushFn &push)
++  {
++    gpu::Shader *shader = this->context().get_shader(shader_name);
++    GPU_shader_bind(shader);
++    push(shader);
++    for (const auto &[name, result] : inputs) {
++      result->bind_as_texture(shader, name);
++    }
++    output.bind_as_image(shader, "output_img");
++    compute_dispatch_threads_at_least(shader, output.domain().data_size);
++    for (const auto &[name, result] : inputs) {
++      result->unbind_as_texture();
++    }
++    output.unbind_as_image();
++    GPU_shader_unbind();
++  }
++
++  static void no_push(gpu::Shader * /*shader*/) {}
++
++  void execute_gpu(const Result &input, Result &output, const PostFXParams &params, float film)
++  {
++    const int2 size = input.domain().data_size;
++    float fb, fg;
++    postfx::fractions(params, fb, fg);
++
++    Result source = this->new_result(size);
++    this->run("compositor_camera_postfx_source",
++              source,
++              {{"input_tx", &input}},
++              [&](gpu::Shader *sh) { GPU_shader_uniform_1f(sh, "cutoff", params.cutoff); });
++
++    std::optional<Result> bloom, glare;
++    if (fb > 0.0f) {
++      bloom.emplace(this->compute_bloom(source, film, params));
++    }
++    if (fg > 0.0f) {
++      glare.emplace(this->compute_glare(source, film, params));
++    }
++
++    output.allocate_texture(input.domain());
++    this->run("compositor_camera_postfx_combine",
++              output,
++              {{"image_tx", &input},
++               {"src_tx", &source},
++               {"bloom_tx", bloom ? &*bloom : &source},
++               {"glare_tx", glare ? &*glare : &source}},
++              [&](gpu::Shader *sh) {
++                GPU_shader_uniform_1f(sh, "bloom_frac", fb);
++                GPU_shader_uniform_1f(sh, "glare_frac", fg);
++              });
++
++    if (bloom) {
++      bloom->release();
++    }
++    if (glare) {
++      glare->release();
++    }
++    source.release();
++  }
++
++  /** Bloom pyramid, see postfx_ref.bloom(). */
++  Result compute_bloom(const Result &source, const float film, const PostFXParams &params)
++  {
++    const int2 size = source.domain().data_size;
++    const int2 k = postfx::bloom_levels(size.x, size.y, film, params);
++    const int k0 = k.x, k1 = k.y;
++    const float weight = 1.0f / float(k1 - k0 + 1);
++
++    /* levels[0] is the source itself (not owned). */
++    Vector<Result> levels;
++    for (int i = 1; i <= k1; i++) {
++      const Result &prev = (i == 1) ? source : levels.last();
++      const int2 prev_size = prev.domain().data_size;
++      Result next = this->new_result((prev_size + int2(1)) / 2);
++      this->run("compositor_camera_postfx_down", next, {{"input_tx", &prev}}, no_push);
++      levels.append(std::move(next));
++    }
++    auto level = [&](const int i) -> const Result & {
++      return i == 0 ? source : levels[i - 1];
++    };
++
++    Vector<Result> blurred;
++    for (int i = k0; i <= k1; i++) {
++      const int2 level_size = level(i).domain().data_size;
++      Result tmp = this->new_result(level_size);
++      this->run("compositor_camera_postfx_blur", tmp, {{"input_tx", &level(i)}}, [](auto *sh) {
++        GPU_shader_uniform_1i(sh, "axis", 0);
++      });
++      Result b = this->new_result(level_size);
++      this->run("compositor_camera_postfx_blur", b, {{"input_tx", &tmp}}, [](auto *sh) {
++        GPU_shader_uniform_1i(sh, "axis", 1);
++      });
++      tmp.release();
++      blurred.append(std::move(b));
++    }
++    auto blurred_at = [&](const int i) -> const Result * {
++      return (i >= k0 && i <= k1) ? &blurred[i - k0] : nullptr;
++    };
++
++    Result acc = this->new_result(level(k1).domain().data_size);
++    this->run("compositor_camera_postfx_accum",
++              acc,
++              {{"acc_tx", blurred_at(k1)}, {"input_tx", blurred_at(k1)}},
++              [&](gpu::Shader *sh) {
++                GPU_shader_uniform_1f(sh, "weight", weight);
++                GPU_shader_uniform_1i(sh, "first", 1);
++              });
++    for (int i = k1 - 1; i >= 0; i--) {
++      Result next = this->new_result(level(i).domain().data_size);
++      const Result *fine = blurred_at(i);
++      this->run("compositor_camera_postfx_upadd",
++                next,
++                {{"coarse_tx", &acc}, {"fine_tx", fine ? fine : &acc}},
++                [&](gpu::Shader *sh) {
++                  GPU_shader_uniform_1f(sh, "weight", weight);
++                  GPU_shader_uniform_1i(sh, "has_fine", fine ? 1 : 0);
++                });
++      acc.release();
++      acc = std::move(next);
++    }
++    for (Result &r : levels) {
++      r.release();
++    }
++    for (Result &r : blurred) {
++      r.release();
++    }
++    return acc;
++  }
++
++  /** Glare spikes, see postfx_ref.glare(). */
++  Result compute_glare(const Result &source, const float film, const PostFXParams &params)
++  {
++    const int2 size = source.domain().data_size;
++    const float3 lens = postfx::spectral_lengths(postfx::glare_length(params, film), params);
++    const float3 inv_len(1.0f / lens.x, 1.0f / lens.y, 1.0f / lens.z);
++    const int passes = postfx::streak_passes(std::max({lens.x, lens.y, lens.z}));
++    const float3 norm = postfx::streak_norm(passes, inv_len);
++    const float sigma = params.glare_blur * film;
++    const int rays = std::max(params.glare_rays, 1);
++
++    Result total = this->new_result(size);
++    bool first = true;
++    for (int l = 0; l < rays; l++) {
++      const float2 d = postfx::ray_dir(params, l);
++      Result sides[2] = {this->new_result(size), this->new_result(size)};
++      for (int sgn = 0; sgn < 2; sgn++) {
++        const float2 dir = sgn == 0 ? d : -d;
++        /* Ping-pong between two textures; the first pass reads the source. */
++        Result ping = this->new_result(size), pong = this->new_result(size);
++        const Result *cur = &source;
++        for (int i = 0; i < passes; i++) {
++          Result &out = (cur != &ping) ? ping : pong;
++          const float step = float(1 << (2 * i));
++          this->run("compositor_camera_postfx_streak",
++                    out,
++                    {{"input_tx", cur}},
++                    [&](gpu::Shader *sh) {
++                      GPU_shader_uniform_2fv(sh, "dir", dir);
++                      GPU_shader_uniform_1f(sh, "step_len", step);
++                      GPU_shader_uniform_3fv(sh, "inv_len", inv_len);
++                    });
++          cur = &out;
++        }
++        /* Keep the result of this side (copy through a shader pass, not a texture copy). */
++        this->run("compositor_camera_postfx_accum",
++                  sides[sgn],
++                  {{"acc_tx", cur}, {"input_tx", cur}},
++                  [&](gpu::Shader *sh) {
++                    GPU_shader_uniform_1f(sh, "weight", 1.0f);
++                    GPU_shader_uniform_1i(sh, "first", 1);
++                  });
++        ping.release();
++        pong.release();
++      }
++      Result line = this->new_result(size);
++      this->run("compositor_camera_postfx_streak_combine",
++                line,
++                {{"plus_tx", &sides[0]}, {"minus_tx", &sides[1]}, {"src_tx", &source}},
++                [&](gpu::Shader *sh) { GPU_shader_uniform_3fv(sh, "norm", norm); });
++      sides[0].release();
++      sides[1].release();
++      if (sigma > 0.3f) {
++        Result blurred = this->new_result(size);
++        const float2 n(d.y, -d.x);
++        this->run("compositor_camera_postfx_perp",
++                  blurred,
++                  {{"input_tx", &line}},
++                  [&](gpu::Shader *sh) {
++                    GPU_shader_uniform_2fv(sh, "dir", n);
++                    GPU_shader_uniform_1f(sh, "spacing", sigma * 0.5f);
++                  });
++        line.release();
++        line = std::move(blurred);
++      }
++      Result next = this->new_result(size);
++      this->run("compositor_camera_postfx_accum",
++                next,
++                {{"acc_tx", first ? &line : &total}, {"input_tx", &line}},
++                [&](gpu::Shader *sh) {
++                  GPU_shader_uniform_1f(sh, "weight", 1.0f / float(rays));
++                  GPU_shader_uniform_1i(sh, "first", first ? 1 : 0);
++                });
++      line.release();
++      total.release();
++      total = std::move(next);
++      first = false;
++    }
++    return total;
++  }
++};
++
++static NodeOperation *get_compositor_operation(Context &context, const bNode &node)
++{
++  return new CameraPostFXOperation(context, node);
++}
++
++static void node_register()
++{
++  static bke::bNodeType ntype;
++
++  cmp_node_type_base(&ntype, "CompositorNodeCameraPostFX"_ustr);
++  ntype.ui_name = "Camera Bloom & Glare";
++  ntype.ui_description =
++      "Octane-like bloom and glare with the settings of the scene camera "
++      "(Camera Properties > Bloom & Glare)";
++  ntype.nclass = NODE_CLASS_OP_FILTER;
++  ntype.declare = node_declare;
++  ntype.get_compositor_operation = get_compositor_operation;
++
++  bke::node_register_type(ntype);
++}
++NOD_REGISTER_NODE(node_register)
++
++}  // namespace blender::nodes::node_composite_camera_postfx_cc
 diff --git a/source/blender/render/CMakeLists.txt b/source/blender/render/CMakeLists.txt
 index b3ac0b5b..8784b647 100644
 --- a/source/blender/render/CMakeLists.txt
@@ -1068,10 +1377,10 @@ index b3ac0b5b..8784b647 100644
  
 diff --git a/source/blender/render/RE_postfx.hh b/source/blender/render/RE_postfx.hh
 new file mode 100644
-index 00000000..2a981907
+index 00000000..56b40ebf
 --- /dev/null
 +++ b/source/blender/render/RE_postfx.hh
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,35 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later */
@@ -1079,8 +1388,8 @@ index 00000000..2a981907
 +/** \file
 + * \ingroup render
 + *
-+ * Camera bloom / glare post effect (custom build): parameters from the camera, CPU path and the
-+ * final render hook. The GPU path is #GPU_postfx_apply.
++ * Camera bloom / glare post effect (custom build): parameters from the camera and the CPU path of
++ * the "Camera Bloom & Glare" compositor node.
 + */
 +
 +#pragma once
@@ -1089,9 +1398,7 @@ index 00000000..2a981907
 +
 +namespace blender {
 +
-+struct Depsgraph;
 +struct Object;
-+struct Render;
 +
 +/**
 + * Parameters stored on the camera data (`Camera.postfx`, a property group defined by the
@@ -1100,55 +1407,21 @@ index 00000000..2a981907
 +PostFXParams RE_postfx_params_from_camera(const Object *camera);
 +
 +/**
-+ * Parameters for drawing / rendering with `camera` (original or evaluated object): read from the
-+ * original camera, or from the evaluated copy in `depsgraph` when the camera data is animated.
++ * Parameters for an evaluated camera object: read from the original camera (the settings are
++ * edited without depsgraph updates), or from the evaluated copy when the camera data is animated.
 + */
-+PostFXParams RE_postfx_params_for_camera(const Depsgraph *depsgraph, Object *camera);
++PostFXParams RE_postfx_params_for_evaluated_camera(const Object *camera);
 +
 +/** CPU path: apply in place on an RGBA float buffer (scene linear, row major). */
 +void RE_postfx_apply_cpu(float *rgba, int width, int height, float film, const PostFXParams &p);
 +
-+/**
-+ * Apply on an RGBA float buffer, on the GPU when a GPU context can be made current (unless the
-+ * environment variable BLENDER_POSTFX_CPU is set), otherwise on the CPU.
-+ * Returns true if the GPU was used.
-+ */
-+bool RE_postfx_apply_buffer(float *rgba, int width, int height, float film, const PostFXParams &p);
-+
-+/** Final render: apply to the Combined passes of the render result, with the render camera. */
-+void RE_postfx_apply_render_result(Render *re, Object *camera);
-+
 +}  // namespace blender
-diff --git a/source/blender/render/intern/pipeline.cc b/source/blender/render/intern/pipeline.cc
-index 293f1cd3..fa57c9f7 100644
---- a/source/blender/render/intern/pipeline.cc
-+++ b/source/blender/render/intern/pipeline.cc
-@@ -81,6 +81,7 @@
- #include "RE_compositor.hh"
- #include "RE_engine.h"
- #include "RE_pipeline.h"
-+#include "RE_postfx.hh"
- 
- #include "SEQ_relations.hh"
- #include "SEQ_render.hh"
-@@ -1071,6 +1072,11 @@ static void do_render_engine(Render *re)
- 
-   /* when border render, check if we have to insert it in black */
-   render_result_uncrop(re);
-+
-+  /* Camera bloom / glare (custom build), before compositing and saving. */
-+  if (!re->display->test_break()) {
-+    RE_postfx_apply_render_result(re, camera);
-+  }
- }
- 
- /* Render scene into render result, within a compositor node tree.
 diff --git a/source/blender/render/intern/postfx.cc b/source/blender/render/intern/postfx.cc
 new file mode 100644
-index 00000000..6c05d564
+index 00000000..7e69fecd
 --- /dev/null
 +++ b/source/blender/render/intern/postfx.cc
-@@ -0,0 +1,479 @@
+@@ -0,0 +1,369 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later */
@@ -1156,46 +1429,30 @@ index 00000000..6c05d564
 +/** \file
 + * \ingroup render
 + *
-+ * Camera bloom / glare post effect (custom build): camera parameters, CPU path (same steps as the
-+ * GPU shaders and the numpy reference in the build's tests) and the final render hook.
++ * Camera bloom / glare post effect (custom build): camera parameters and the CPU path of the
++ * "Camera Bloom & Glare" compositor node (same steps as its GPU shaders and the numpy reference in
++ * the build's tests).
 + */
 +
 +#include <algorithm>
 +#include <cmath>
 +#include <cstring>
 +
-+#include "MEM_guardedalloc.h"
-+
 +#include "BLI_array.hh"
 +#include "BLI_math_vector_types.hh"
-+#include "BLI_path_utils.hh"
 +#include "BLI_task.hh"
-+#include "BLI_threads.hh"
 +
 +#include "DNA_ID.h"
 +#include "DNA_object_types.h"
-+#include "DNA_scene_enums.h"
 +
 +#include "BKE_anim_data.hh"
 +#include "BKE_idprop.hh"
 +
 +#include "DEG_depsgraph_query.hh"
 +
-+#include "DRW_engine.hh"
-+
-+#include "GPU_capabilities.hh"
-+#include "GPU_context.hh"
 +#include "GPU_postfx.hh"
-+#include "GPU_texture.hh"
 +
-+#include "IMB_imbuf.hh"
-+#include "IMB_imbuf_types.hh"
-+#include "IMB_partial_update.hh"
-+
-+#include "RE_pipeline.h"
 +#include "RE_postfx.hh"
-+
-+#include "render_types.h"
 +
 +namespace blender {
 +
@@ -1252,23 +1509,20 @@ index 00000000..6c05d564
 +  return p;
 +}
 +
-+PostFXParams RE_postfx_params_for_camera(const Depsgraph *depsgraph, Object *camera)
++PostFXParams RE_postfx_params_for_evaluated_camera(const Object *camera)
 +{
 +  if (camera == nullptr) {
 +    return {};
 +  }
 +  /* The settings do not tag the depsgraph when edited (so render engines keep rendering), the
 +   * original holds the current values. Only animated settings need the evaluated copy. */
-+  Object *orig = DEG_get_original(camera);
++  const Object *orig = DEG_get_original(camera);
 +  if (orig == nullptr) {
 +    orig = camera;
 +  }
-+  if (depsgraph != nullptr && orig->data != nullptr &&
-+      BKE_animdata_from_id(static_cast<const ID *>(orig->data)) != nullptr)
++  if (orig->data != nullptr && BKE_animdata_from_id(static_cast<const ID *>(orig->data)) != nullptr)
 +  {
-+    if (const Object *eval = DEG_get_evaluated(depsgraph, orig)) {
-+      return RE_postfx_params_from_camera(eval);
-+    }
++    return RE_postfx_params_from_camera(camera);
 +  }
 +  return RE_postfx_params_from_camera(orig);
 +}
@@ -1532,97 +1786,6 @@ index 00000000..6c05d564
 +      }
 +    }
 +  });
-+}
-+
-+/** \} */
-+
-+/* -------------------------------------------------------------------- */
-+/** \name GPU path for buffers and the final render hook
-+ * \{ */
-+
-+static bool apply_gpu(float *rgba, const int width, const int height, const float film,
-+                      const PostFXParams &p)
-+{
-+  if (BLI_getenv("BLENDER_POSTFX_CPU") != nullptr) {
-+    return false;
-+  }
-+  if (!DRW_gpu_context_try_enable()) {
-+    return false;
-+  }
-+  bool ok = false;
-+  if (std::max(width, height) <= GPU_max_texture_size()) {
-+    gpu::Texture *tex = GPU_texture_create_2d("postfx_render",
-+                                              width,
-+                                              height,
-+                                              1,
-+                                              gpu::TextureFormat::SFLOAT_32_32_32_32,
-+                                              GPU_TEXTURE_USAGE_GENERAL,
-+                                              rgba);
-+    if (tex) {
-+      ok = GPU_postfx_apply(tex, p, film);
-+      if (ok) {
-+        float *data = static_cast<float *>(GPU_texture_read(tex, GPU_DATA_FLOAT, 0));
-+        if (data) {
-+          std::memcpy(rgba, data, sizeof(float) * 4 * size_t(width) * size_t(height));
-+          MEM_delete_void(static_cast<void *>(data));
-+        }
-+        else {
-+          ok = false;
-+        }
-+      }
-+      GPU_texture_free(tex);
-+    }
-+  }
-+  DRW_gpu_context_disable();
-+  return ok;
-+}
-+
-+bool RE_postfx_apply_buffer(float *rgba, const int width, const int height, const float film,
-+                            const PostFXParams &p)
-+{
-+  if (!postfx::is_active(p)) {
-+    return false;
-+  }
-+  if (apply_gpu(rgba, width, height, film, p)) {
-+    return true;
-+  }
-+  RE_postfx_apply_cpu(rgba, width, height, film, p);
-+  return false;
-+}
-+
-+void RE_postfx_apply_render_result(Render *re, Object *camera)
-+{
-+  if (re == nullptr || re->result == nullptr || camera == nullptr) {
-+    return;
-+  }
-+  const PostFXParams p = RE_postfx_params_for_camera(re->pipeline_depsgraph, camera);
-+  if (!postfx::is_active(p)) {
-+    return;
-+  }
-+  /* Film size of the full frame (also with a cropped render border). */
-+  const float film = float(std::max(re->winx, re->winy));
-+
-+  BLI_rw_mutex_lock(&re->resultmutex, THREAD_LOCK_WRITE);
-+  for (RenderLayer &rl : re->result->layers) {
-+    for (RenderPass &rp : rl.passes) {
-+      if (!STREQ(rp.name, RE_PASSNAME_COMBINED) || rp.channels != 4 || rp.ibuf == nullptr) {
-+        continue;
-+      }
-+      IMB_ensure_host_buffer(rp.ibuf);
-+      float *data = rp.ibuf->float_data_for_write();
-+      if (data == nullptr) {
-+        continue;
-+      }
-+      const bool gpu = RE_postfx_apply_buffer(data, rp.rectx, rp.recty, film, p);
-+      printf("Camera bloom/glare: %s, %dx%d (%s)\n", rl.name, rp.rectx, rp.recty,
-+             gpu ? "GPU" : "CPU");
-+      IMB_free_gpu_textures(rp.ibuf);
-+      IMB_partial_update_mark_full(rp.ibuf);
-+    }
-+  }
-+  BLI_rw_mutex_unlock(&re->resultmutex);
-+
-+  re->display->display_update(re->result);
 +}
 +
 +/** \} */
