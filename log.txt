@@ -1,0 +1,38 @@
+D:\a\Blender-5.3\Blender-5.3\tests\hf_clone.py:38: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+STAGE 0 shared
+00:02.125  render           | Saved: 'C:\t\out\p00_shared.png'
+STAGE 1 cloned
+00:02.922  render           | Saved: 'C:\t\out\p01_cloned.png'
+STAGE 2 clone_off
+00:03.578  render           | Saved: 'C:\t\out\p02_clone_off.png'
+STAGE 3 both_off
+00:03.984  render           | Saved: 'C:\t\out\p03_both_off.png'
+STAGE 4 clone_on
+00:04.656  render           | Saved: 'C:\t\out\p04_clone_on.png'
+STAGE 5 both_on
+00:05.515  render           | Saved: 'C:\t\out\p05_both_on.png'
+STAGE 6 orig_off
+00:06.140  render           | Saved: 'C:\t\out\p06_orig_off.png'
+STAGE 7 orig_on
+00:06.953  render           | Saved: 'C:\t\out\p07_orig_on.png'
+00:07.812  render           | Saved: 'C:\t\out\f00_shared.png'
+OK   shared     persistent vs fresh: 0.00% pixels differ
+00:08.750  render           | Saved: 'C:\t\out\f01_cloned.png'
+OK   cloned     persistent vs fresh: 0.00% pixels differ
+00:09.437  render           | Saved: 'C:\t\out\f02_clone_off.png'
+OK   clone_off  persistent vs fresh: 0.00% pixels differ
+00:09.797  render           | Saved: 'C:\t\out\f03_both_off.png'
+OK   both_off   persistent vs fresh: 0.00% pixels differ
+00:10.453  render           | Saved: 'C:\t\out\f04_clone_on.png'
+OK   clone_on   persistent vs fresh: 0.00% pixels differ
+00:11.219  render           | Saved: 'C:\t\out\f05_both_on.png'
+OK   both_on    persistent vs fresh: 0.00% pixels differ
+00:11.844  render           | Saved: 'C:\t\out\f06_orig_off.png'
+OK   orig_off   persistent vs fresh: 0.00% pixels differ
+00:12.625  render           | Saved: 'C:\t\out\f07_orig_on.png'
+OK   orig_on    persistent vs fresh: 0.00% pixels differ
+FAILURES []
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-09 15:17:25)
+
+Blender quit
