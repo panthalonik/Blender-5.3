@@ -960,6 +960,18 @@ index 00000000..a2735635
 +}  // namespace postfx
 +
 +}  // namespace blender
+diff --git a/source/blender/makesrna/intern/rna_nodetree.cc b/source/blender/makesrna/intern/rna_nodetree.cc
+index 7f8006e3..b71a6376 100644
+--- a/source/blender/makesrna/intern/rna_nodetree.cc
++++ b/source/blender/makesrna/intern/rna_nodetree.cc
+@@ -11038,6 +11038,7 @@ static void rna_def_nodes(BlenderRNA *brna)
+   define("CompositorNode", "CompositorNodeBlur");
+   define("CompositorNode", "CompositorNodeBokehBlur");
+   define("CompositorNode", "CompositorNodeBokehImage");
++  define("CompositorNode", "CompositorNodeCameraPostFX");
+   define("CompositorNode", "CompositorNodeBoxMask");
+   define("CompositorNode", "CompositorNodeBrightContrast");
+   define("CompositorNode", "CompositorNodeChannelMatte");
 diff --git a/source/blender/makesrna/intern/rna_rna.cc b/source/blender/makesrna/intern/rna_rna.cc
 index 82e5e3dc..b4f2d7c7 100644
 --- a/source/blender/makesrna/intern/rna_rna.cc
