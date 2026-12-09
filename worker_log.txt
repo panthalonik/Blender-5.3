@@ -1,0 +1,120 @@
+00:00.031  color_management | Using config from OCIO: "C:\t\x\blender-5.3-pdisp-windows-x64-20261208-23\5.3\datafiles\colormanagement\config.ocio"
+00:01.203  gpu.shader       | ERROR pyGPU_Shader ComputeShader: 
+                            |       | 
+                            |   432 |   if (any(greaterThanEqual(texel, imageSize(output_img)))) {
+                            |       |                                             ^
+                            |       | python_shader.glsl:45:45: Error: `output_img' undeclared
+                            |       | 
+                            |       |   if (any(greaterThanEqual(texel, imageSize(output_img)))) {
+                            |       |                                   ^
+                            |       | python_shader.glsl:45:35: Error: no matching function for call to `imageSize(error)'; candidates are:
+                            |       | python_shader.glsl:45:35: Error: int imageSize(image1D)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(image2D)
+                            |       | python_shader.glsl:45:35: Error: ivec3 imageSize(image3D)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(image2DRect)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(imageCube)
+                            |       | python_shader.glsl:45:35: Error: int imageSize(imageBuffer)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(image1DArray)
+                            |       | python_shader.glsl:45:35: Error: ivec3 imageSize(image2DArray)
+                            |       | python_shader.glsl:45:35: Error: ivec3 imageSize(imageCubeArray)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(image2DMS)
+                            |       | python_shader.glsl:45:35: Error: ivec3 imageSize(image2DMSArray)
+                            |       | python_shader.glsl:45:35: Error: int imageSize(iimage1D)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(iimage2D)
+                            |       | python_shader.glsl:45:35: Error: ivec3 imageSize(iimage3D)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(iimage2DRect)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(iimageCube)
+                            |       | python_shader.glsl:45:35: Error: int imageSize(iimageBuffer)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(iimage1DArray)
+                            |       | python_shader.glsl:45:35: Error: ivec3 imageSize(iimage2DArray)
+                            |       | python_shader.glsl:45:35: Error: ivec3 imageSize(iimageCubeArray)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(iimage2DMS)
+                            |       | python_shader.glsl:45:35: Error: ivec3 imageSize(iimage2DMSArray)
+                            |       | python_shader.glsl:45:35: Error: int imageSize(uimage1D)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(uimage2D)
+                            |       | python_shader.glsl:45:35: Error: ivec3 imageSize(uimage3D)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(uimage2DRect)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(uimageCube)
+                            |       | python_shader.glsl:45:35: Error: int imageSize(uimageBuffer)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(uimage1DArray)
+                            |       | python_shader.glsl:45:35: Error: ivec3 imageSize(uimage2DArray)
+                            |       | python_shader.glsl:45:35: Error: ivec3 imageSize(uimageCubeArray)
+                            |       | python_shader.glsl:45:35: Error: ivec2 imageSize(uimage2DMS)
+                            |       | python_shader.glsl:45:35: Error: ivec3 imageSize(uimage2DMSArray)
+                            |       | 
+                            |       |   if (any(greaterThanEqual(texel, imageSize(output_img)))) {
+                            |       |           ^
+                            |       | python_shader.glsl:45:11: Error: no matching function for call to `greaterThanEqual(ivec2, error)'; candidates are:
+                            |       | python_shader.glsl:45:11: Error: bvec2 greaterThanEqual(vec2, vec2)
+                            |       | python_shader.glsl:45:11: Error: bvec3 greaterThanEqual(vec3, vec3)
+                            |       | python_shader.glsl:45:11: Error: bvec4 greaterThanEqual(vec4, vec4)
+                            |       | python_shader.glsl:45:11: Error: bvec2 greaterThanEqual(ivec2, ivec2)
+                            |       | python_shader.glsl:45:11: Error: bvec3 greaterThanEqual(ivec3, ivec3)
+                            |       | python_shader.glsl:45:11: Error: bvec4 greaterThanEqual(ivec4, ivec4)
+                            |       | python_shader.glsl:45:11: Error: bvec2 greaterThanEqual(uvec2, uvec2)
+                            |       | python_shader.glsl:45:11: Error: bvec3 greaterThanEqual(uvec3, uvec3)
+                            |       | python_shader.glsl:45:11: Error: bvec4 greaterThanEqual(uvec4, uvec4)
+                            |       | python_shader.glsl:45:11: Error: bvec2 greaterThanEqual(dvec2, dvec2)
+                            |       | python_shader.glsl:45:11: Error: bvec3 greaterThanEqual(dvec3, dvec3)
+                            |       | python_shader.glsl:45:11: Error: bvec4 greaterThanEqual(dvec4, dvec4)
+                            |       | 
+                            |       |   if (any(greaterThanEqual(texel, imageSize(output_img)))) {
+                            |       |       ^
+                            |       | python_shader.glsl:45:7: Error: no matching function for call to `any(error)'; candidates are:
+                            |       | python_shader.glsl:45:7: Error: bool any(bvec2)
+                            |       | python_shader.glsl:45:7: Error: bool any(bvec3)
+                            |       | python_shader.glsl:45:7: Error: bool any(bvec4)
+                            |       | python_shader.glsl:45:7: Error: if-statement condition must be scalar boolean
+                            |       | 
+                            |   442 |   imageStore(output_img, texel, float4(rgb * scale, 0.0f));
+                            |       |              ^
+                            |       | python_shader.glsl:55:14: Error: `output_img' undeclared
+                            |       | 
+                            |       |   imageStore(output_img, texel, float4(rgb * scale, 0.0f));
+                            |       |   ^
+                            |       | python_shader.glsl:55:3: Error: no matching function for call to `imageStore(error, ivec2, vec4)'; candidates are:
+                            |       | python_shader.glsl:55:3: Error: void imageStore(image1D, int, vec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(image2D, ivec2, vec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(image3D, ivec3, vec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(image2DRect, ivec2, vec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(imageCube, ivec3, vec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(imageBuffer, int, vec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(image1DArray, ivec2, vec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(image2DArray, ivec3, vec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(imageCubeArray, ivec3, vec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(image2DMS, ivec2, int, vec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(image2DMSArray, ivec3, int, vec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(iimage1D, int, ivec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(iimage2D, ivec2, ivec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(iimage3D, ivec3, ivec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(iimage2DRect, ivec2, ivec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(iimageCube, ivec3, ivec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(iimageBuffer, int, ivec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(iimage1DArray, ivec2, ivec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(iimage2DArray, ivec3, ivec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(iimageCubeArray, ivec3, ivec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(iimage2DMS, ivec2, int, ivec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(iimage2DMSArray, ivec3, int, ivec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(uimage1D, int, uvec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(uimage2D, ivec2, uvec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(uimage3D, ivec3, uvec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(uimage2DRect, ivec2, uvec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(uimageCube, ivec3, uvec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(uimageBuffer, int, uvec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(uimage1DArray, ivec2, uvec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(uimage2DArray, ivec3, uvec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(uimageCubeArray, ivec3, uvec4)
+                            |       | python_shader.glsl:55:3: Error: void imageStore(uimage2DMS, ivec2, int, uvec4) 
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 23:01:16)
+
+Blender quit
+Traceback (most recent call last):
+  File "D:\a\Blender-5.3\Blender-5.3\tests\postfx_test.py", line 123, in <module>
+    worker(argv[1], int(argv[2]), int(argv[3]))
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\a\Blender-5.3\Blender-5.3\tests\postfx_test.py", line 76, in worker
+    sh = G.Shaders()
+  File "D:\a\Blender-5.3\Blender-5.3\tests\postfx\postfx_gpu2.py", line 98, in __init__
+    self.sh[name] = gpu.shader.create_from_info(info)
+                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+Exception: Shader Compile Error, see console for more details
