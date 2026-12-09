@@ -213,6 +213,14 @@ jobs:
               $map = Get-ChildItem C:\b\build -Recurse -Filter blender.map | Select-Object -First 1
               if ($map) { python $env:GITHUB_WORKSPACE\overlay\ci\symbolize.py $_.FullName $map.FullName }
             }
+            # Stack of the first access violation, with the debugger and the linker map.
+            $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+            $map = Get-ChildItem C:\b\build -Recurse -Filter blender.map | Select-Object -First 1
+            if ((Test-Path $cdb) -and $map) {
+              & $cdb -c "g; .echo STACK; kn 60; q" .\blender.exe -b --factory-startup -E CYCLES --python-expr "import bpy" -f 1 -- --cycles-device CPU *> C:\b\cdb.txt
+              python $env:GITHUB_WORKSPACE\overlay\ci\symbolize_rva.py C:\b\cdb.txt $map.FullName | Select-String -Pattern "STACK" -Context 0,60
+            }
+            else { Write-Host "cdb: $(Test-Path $cdb)" }
             exit 1
           }
           Get-ChildItem C:\b\smoke_*
