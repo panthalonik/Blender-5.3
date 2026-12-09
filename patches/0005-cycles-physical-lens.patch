@@ -569,10 +569,10 @@ index dd9ece69..436115f8 100644
  
 diff --git a/intern/cycles/kernel/camera/lens.h b/intern/cycles/kernel/camera/lens.h
 new file mode 100644
-index 00000000..fd94d854
+index 00000000..8848db10
 --- /dev/null
 +++ b/intern/cycles/kernel/camera/lens.h
-@@ -0,0 +1,292 @@
+@@ -0,0 +1,340 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Foundation
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -622,6 +622,14 @@ index 00000000..fd94d854
 +  const float b = (nd - 1.0f) / (abbe * 1.9103f);
 +  const float a = nd - b * 2.8963f;
 +  return a + b / (lambda * lambda);
++}
++
++/* Area of the bounds of a bin times the fraction of it that passes the lens. */
++ccl_device_inline float lens_bin_energy(KernelGlobals kg, const int bins_base, const int bin)
++{
++  (void)kg;
++  const int row = bins_base + bin * LENS_BIN_SIZE;
++  return LENS_FETCH(row + 4) * LENS_FETCH(row + 5);
 +}
 +
 +ccl_device_inline bool lens_inside_stop(KernelGlobals kg,
@@ -778,18 +786,58 @@ index 00000000..fd94d854
 +
 +  const int n = int(LENS_FETCH(base + 0));
 +  const int grid_bins = int(LENS_FETCH(base + 19));
++  const int bins_base = base + LENS_HEADER_SIZE + n * LENS_SURFACE_SIZE;
 +  int bin;
++  /* Passing part of the exit pupil, interpolated between bin centers so the illumination has no
++   * steps at bin borders. */
++  float energy;
 +  if (grid_bins > 0) {
 +    /* Grid over the film quadrant, mirrored. */
-+    const int ix = min(int(fabsf(fx) / LENS_FETCH(base + 20) * float(grid_bins)), grid_bins - 1);
-+    const int iy = min(int(fabsf(fy) / LENS_FETCH(base + 21) * float(grid_bins)), grid_bins - 1);
++    const float gx = fabsf(fx) / LENS_FETCH(base + 20) * float(grid_bins);
++    const float gy = fabsf(fy) / LENS_FETCH(base + 21) * float(grid_bins);
++    const int ix = min(int(gx), grid_bins - 1);
++    const int iy = min(int(gy), grid_bins - 1);
 +    bin = iy * grid_bins + ix;
++    const float px = fminf(fmaxf(gx - 0.5f, 0.0f), float(grid_bins - 1));
++    const float py = fminf(fmaxf(gy - 0.5f, 0.0f), float(grid_bins - 1));
++    const int x0 = min(int(px), max(grid_bins - 2, 0));
++    const int y0 = min(int(py), max(grid_bins - 2, 0));
++    const int x1 = min(x0 + 1, grid_bins - 1), y1 = min(y0 + 1, grid_bins - 1);
++    const float tx = fminf(px - float(x0), 1.0f), ty = fminf(py - float(y0), 1.0f);
++    const float e00 = lens_bin_energy(kg, bins_base, y0 * grid_bins + x0);
++    const float e10 = lens_bin_energy(kg, bins_base, y0 * grid_bins + x1);
++    const float e01 = lens_bin_energy(kg, bins_base, y1 * grid_bins + x0);
++    const float e11 = lens_bin_energy(kg, bins_base, y1 * grid_bins + x1);
++    energy = (e00 * (1.0f - tx) + e10 * tx) * (1.0f - ty) + (e01 * (1.0f - tx) + e11 * tx) * ty;
++    /* At the edge of the image circle the bin itself may have no rays: sample with the bounds of
++     * a neighbour towards the center, the traced rays decide what passes. */
++    if (!(LENS_FETCH(bins_base + bin * LENS_BIN_SIZE + 4) > 0.0f)) {
++      if (ix > 0 && LENS_FETCH(bins_base + (bin - 1) * LENS_BIN_SIZE + 4) > 0.0f) {
++        bin -= 1;
++      }
++      else if (iy > 0 && LENS_FETCH(bins_base + (bin - grid_bins) * LENS_BIN_SIZE + 4) > 0.0f) {
++        bin -= grid_bins;
++      }
++      else if (ix > 0 && iy > 0) {
++        bin -= grid_bins + 1;
++      }
++    }
 +  }
 +  else {
 +    const int num_bins = int(LENS_FETCH(base + 1));
-+    bin = min(int(r / LENS_FETCH(base + 4) * float(num_bins)), num_bins - 1);
++    const float gr = r / LENS_FETCH(base + 4) * float(num_bins);
++    bin = min(int(gr), num_bins - 1);
++    const float pr = fminf(fmaxf(gr - 0.5f, 0.0f), float(num_bins - 1));
++    const int i0 = min(int(pr), max(num_bins - 2, 0));
++    const int i1 = min(i0 + 1, num_bins - 1);
++    const float t = fminf(pr - float(i0), 1.0f);
++    energy = lens_bin_energy(kg, bins_base, i0) * (1.0f - t) +
++             lens_bin_energy(kg, bins_base, i1) * t;
++    if (!(LENS_FETCH(bins_base + bin * LENS_BIN_SIZE + 4) > 0.0f) && bin > 0) {
++      bin -= 1;
++    }
 +  }
-+  const int row = base + LENS_HEADER_SIZE + n * LENS_SURFACE_SIZE + bin * LENS_BIN_SIZE;
++  const int row = bins_base + bin * LENS_BIN_SIZE;
 +  const float area = LENS_FETCH(row + 4);
 +  const float frac = LENS_FETCH(row + 5);
 +  if (!(area > 0.0f) || !(frac > 0.0f)) {
@@ -844,7 +892,7 @@ index 00000000..fd94d854
 +   * cos^4, relative to the center). Retrying blocked rays already gives even brightness. */
 +  const float v = LENS_FETCH(base + 12);
 +  const float cos2 = cos_theta * cos_theta;
-+  const float w_phys = area * frac * cos2 * cos2 / LENS_FETCH(base + 15);
++  const float w_phys = energy * cos2 * cos2 / LENS_FETCH(base + 15);
 +  float w = (1.0f - v) + v * w_phys;
 +  const float rim = LENS_FETCH(base + 13);
 +  if (rim != 0.0f) {
@@ -1171,7 +1219,7 @@ index 48660ee4..e4cda043 100644
    NODE_SOCKET_API(float, sensorheight)
 diff --git a/intern/cycles/scene/lens.cpp b/intern/cycles/scene/lens.cpp
 new file mode 100644
-index 00000000..1ea4b78e
+index 00000000..693cf410
 --- /dev/null
 +++ b/intern/cycles/scene/lens.cpp
 @@ -0,0 +1,910 @@
@@ -1970,7 +2018,7 @@ index 00000000..1ea4b78e
 +  vector<Bin> bins;
 +  /* Anamorphic lenses are not rotationally symmetric: bins on a grid over a quarter of the film
 +   * (mirrored by the kernel), with the corners of every bin sampled. */
-+  const int grid_bins = 24;
++  const int grid_bins = 32;
 +  const double film_rx = film_radius * scale_film_x / scale_film;
 +  const double film_ry = film_radius;
 +  if (anamorphic) {
