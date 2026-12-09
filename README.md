@@ -117,6 +117,11 @@ referencyjna kończy się pół teksela wcześniej).
   i ostry od nieskończoności. Dodatkowo: Cat Eye (wirujący bokeh w stylu Heliosa), Bokeh Rim (+ bańki
   mydlane, − miękkie brzegi) i Vignetting (0 = równa jasność). Kadr ostrej płaszczyzny zgadza się ze
   zwykłą kamerą, a Depth i Mist liczą się normalnie. Tylko Cycles, perspektywa, bez stereo.
+  Lista **Lens** ma też 49 prawdziwych obiektywów (Helios-44, Biotar, Planar, Petzvale, Jupiter-3,
+  zoomy, fisheye'e i anamorfiki z soczewkami cylindrycznymi) z danymi z dodatku Lens Sim
+  (Håvard Krutå Dalen, GPL-3.0-or-later; receptury z patentów i photonstophotos.net). Wybór ustawia
+  ogniskową i przesłonę; zoomem steruje ogniskowa kamery, anamorfiki są od razu rozciągnięte do kadru,
+  a przycisk „Use” ustawia szerokość matrycy jak w danych obiektywu.
 - **Undo sculptu na multires:** cofnięcie tuż po pociągnięciu czeka na spakowanie danych (wcześniej mogło nic
   nie cofnąć). Zmienna środowiskowa `BLENDER_SCULPT_TIMING=1` (np. `tools/blender_sculpt_timing.bat` z gałęzi
   `investigate-holes`) wypisuje w konsoli czasy undo, normalnych i buforów GPU sculptu.
