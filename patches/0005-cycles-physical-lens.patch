@@ -12,10 +12,10 @@ index a9665b1d..6e20acca 100644
    addon/osl.py
 diff --git a/intern/cycles/blender/addon/lens_db.py b/intern/cycles/blender/addon/lens_db.py
 new file mode 100644
-index 00000000..191211a2
+index 00000000..a076d2b5
 --- /dev/null
 +++ b/intern/cycles/blender/addon/lens_db.py
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,71 @@
 +# SPDX-FileCopyrightText: 2024 Håvard Krutå Dalen
 +# SPDX-FileCopyrightText: 2026 Blender Foundation
 +#
@@ -25,59 +25,68 @@ index 00000000..191211a2
 +# add-on by Håvard Krutå Dalen (GPL-3.0-or-later). Same order as LENS_DB in
 +# intern/cycles/scene/lens_db.h. Generated, do not edit.
 +# (name, focal length min, focal length max, f-number, squeeze factor, sensor width in mm for
-+#  the field of view of the Lens Sim default, source link)
++#  the field of view of the Lens Sim default, source link, image circle: tangent of the half
++#  field along x and y at the minimum and maximum focal length, wide open, focused at infinity)
 +
 +LENSES = (
-+    ('10-100mm f2.8 Zeiss Vario-Sonnar', 10.0, 100.0, 2.8, 1.0, 10.42, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/GB1167114_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('10mm f1.6 Helios-58', 10.0, 10.0, 1.6, 1.0, 5.52, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/GOI/ST01FB09.txt'),
-+    ('13mm f2.8 Nikon R-UW AF Fisheye-Nikkor', 13.0, 13.0, 2.8699999, 1.0, 24.56, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US005579169_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('15mm f4.0 Venus Laowa Wide Angle Macro', 15.0, 15.0, 4.0, 1.0, 33.27, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/CN205427291_Example02P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('20mm f8.0 Nikon Gyogyotto Fisheye', 20.0, 20.0, 8.0, 1.0, 23.97, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US005949588_Example08_Tale54.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('24-35mm f3.5 Konica Minolta MD Zoom', 24.0, 35.0, 3.5, 1.0, 36.66, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/JP1981-158314_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('24mm f2.8 1.332x Super wide-angle large aperture anamorphic lens', 24.0, 24.0, 2.8, 1.4090524, 34.16, 'https://patentimages.storage.googleapis.com/7e/22/0a/dbbd4efd277484/EP3936918A1.pdf'),
-+    ('25mm f2.5 Minolta Fisheye 1978', 25.0, 25.0, 2.5, 1.0, 53.41, 'https://patentimages.storage.googleapis.com/10/6f/ec/fc9729d4d41bd5/US4256373.pdf'),
-+    ('28mm f2.8 Leica Elmarit', 28.0, 28.0, 2.8, 1.0, 40.3, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US003591257_Example03P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('28mm f2.8 Ricoh smc Pentax-FA Soft', 28.0, 28.0, 2.8000002, 1.0, 44.83, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US005822132_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('35-70mm f3.6 Olympus Zuiko Auto-Zoom', 35.0, 70.0, 3.5999999, 1.0, 38.88, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US004153338_Example03P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('35mm f1.8 1.33x Sirui Anamorphic Lens', 35.0, 35.0, 1.8, 1.2890079, 31.57, 'https://patentimages.storage.googleapis.com/bb/99/8d/6faecd641edf55/US20210405334A1.pdf'),
-+    ('35mm f2.0 Helios -23, 2x Anamorph Adapter', 35.0, 35.0, 2.0, 1.8844999, 40.93, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/GOI/ST01FB02.txt'),
-+    ('35mm f2.0 Helios-23', 35.0, 35.0, 2.0, 1.0, 21.66, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/GOI/ST01FB02.txt'),
-+    ('35mm f2.5 Angenieux R1', 35.0, 35.0, 2.5, 1.0, 32.7, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/GB0673358_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('35mm f2.5 Angenieux R1, 2x Anamorphic Adapter', 35.0, 35.0, 2.5, 1.707298, 45.12, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/GB0673358_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('35mm f2.8 Konica Hexanon', 35.0, 35.0, 2.8, 1.0, 33.95, ''),
-+    ('35mm f4.5 Meyer', 35.0, 35.0, 4.5, 1.0, 37.45, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/DE01749770_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('36-193mm f3.6-4.65 Tokina AT-X', 36.0, 193.0, 3.5999999, 1.0, 36.35, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/JP1982-161804_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('36mm f2.5 1.942x Anamorphic lens for digital projection display', 36.0, 36.0, 2.5, 1.64, 39.25, 'https://patentimages.storage.googleapis.com/db/51/b4/ae504aaaa4c4f8/US6512636.pdf'),
-+    ('45mm f2.8 Tale78 Nikon AI Nikkor', 45.0, 45.0, 2.9000001, 1.0, 40.11, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/JP2003-005030_Example06_Tale78.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('50-135mm f3.5 Konica Minolta MD Zoom', 50.0, 135.0, 3.5, 1.0, 38.81, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US006320698_Example03P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('50mm f1.5 Jupiter-3', 50.0, 50.0, 1.5, 1.0, 31.51, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBenchGOI.htm#GOI/ST01FB40.txt,figureOpacity=0.22,PlaneSurfaceI,AxisO'),
-+    ('50mm f2.0 Leica Summicron R', 50.0, 50.0, 2.0, 1.0, 34.6, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US004123144_Example08P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('50mm f2.5 Canon Compact Macro', 50.0, 50.0, 2.5, 1.0, 49.67, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/JP1988-179308_Example02P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('50mm f2.8 Rodenstock Ragnar, 2x Anamorph Adapter', 50.0, 50.0, 2.8, 1.85, 60.14, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/DE02706498_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('50mm f2.8 Rodenstock Rognar', 50.0, 50.0, 2.8, 1.0, 41.99, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/DE02706498_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('50mm f2.8 Zeiss Tessar', 50.0, 50.0, 2.8, 1.0, 52.06, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/FR1066698_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('50mm f3.5 Kodak 1942, Heliar-type', 50.0, 50.0, 3.5, 1.0, 56.24, 'https://www.antiquecameras.net/heliarlenses.html'),
-+    ('55mm f1.4 Zeiss Planar', 55.0, 55.0, 1.4, 1.0, 42.59, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/DE01170157_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('57mm f1.2 Konica Hexanon', 57.0, 57.0, 1.2, 1.0, 36.55, ''),
-+    ('59mm f2.0 Helios-44', 59.0, 59.0, 2.0, 1.0, 50.34, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/GOI/ST01FB06.txt'),
-+    ('59mm f2.0 Helios-44, 2x Anamorph Adapter', 59.0, 59.0, 2.0, 1.8423274, 64.4, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/GOI/ST01FB06.txt'),
-+    ('61mm f2.5 Anastigmatic anamorphic lens', 61.0, 61.0, 2.5, 1.7900001, 69.74, 'https://patentimages.storage.googleapis.com/28/be/15/e067f245040d90/US6310731.pdf'),
-+    ('85mm f1.1 Saburo Murakami 1958', 85.0, 85.0, 1.1, 1.0, 56.18, 'https://patentimages.storage.googleapis.com/be/de/e6/2f56b96b56bfef/US2828671.pdf'),
-+    ('85mm f1.5 Canon Serenar', 85.0, 85.0, 1.5, 1.0, 51.77, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US002645973_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('85mm f1.5 Zeiss Biotar 1929', 85.0, 85.0, 1.5, 1.0, 54.45, 'https://worldwide.espacenet.com/patent/search/family/007624217/publication/DE485798C?q=pn%3DDE485798C'),
-+    ('85mm f2.8 Richo smc Pentax-F soft', 85.0, 85.0, 2.0000007, 1.0, 71.69, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US005267086_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('100mm f1.9 Kodak Petzval 1948 Cooke Triplet', 100.0, 100.0, 1.9, 1.0, 67.15, 'https://patents.google.com/patent/US2503751A/en'),
-+    ('100mm f2.0 German Lens 1936', 100.0, 100.0, 2.0, 1.0, 58.19, ''),
-+    ('100mm f2.0 Kodak Petzval 1950', 100.0, 100.0, 2.0, 1.0, 53.12, 'https://patents.google.com/patent/US2500046A/en?oq=US2500046A'),
-+    ('100mm f5.6 Rodenstock Sironar-N', 100.0, 100.0, 5.5999999, 1.0, 110.0, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/DE02729831_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis,'),
-+    ('120mm f4.1 Hasselblad HC Macro (Fujinon)', 120.0, 120.0, 4.0999999, 1.0, 75.0, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/JP2004-302170_Example04P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('135mm f2.3 Vivitar Series 1', 135.0, 135.0, 2.3, 1.0, 75.16, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/GB1408910_Example02P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('167mm f5.0 Single lens system', 167.0, 167.0, 5.0, 1.0, 99.19, ''),
-+    ('200mm f4.0 Konica Minolta Hexanon', 200.0, 200.0, 4.0, 1.0, 49.96, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/JP1979-055424_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('400mm f8.0 Nikon Dodotto Tele', 400.0, 400.0, 8.0, 1.0, 129.23, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/JP1997-105860_Example01_Tale54.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('800mm f6.3 Leica Telyt-S', 800.0, 800.0, 6.3000002, 1.0, 59.51, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US003536379_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
-+    ('1000mm f11.0 Olymppus E Zuiko Auto-T', 1000.0, 1000.0, 11.0, 1.0, 91.66, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/DE02206106_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis'),
++    ('10-100mm f2.8 Zeiss Vario-Sonnar', 10.0, 100.0, 2.8, 1.0, 10.42, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/GB1167114_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.5838, 0.5838, 0.0754, 0.0754)),
++    ('10mm f1.6 Helios-58', 10.0, 10.0, 1.6, 1.0, 5.52, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/GOI/ST01FB09.txt', (0.3349, 0.3349, 0.3349, 0.3349)),
++    ('13mm f2.8 Nikon R-UW AF Fisheye-Nikkor', 13.0, 13.0, 2.8699999, 1.0, 24.56, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US005579169_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (1.3683, 1.3683, 1.3683, 1.3683)),
++    ('15mm f4.0 Venus Laowa Wide Angle Macro', 15.0, 15.0, 4.0, 1.0, 33.27, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/CN205427291_Example02P.txt,figureOpacity=0.25,AxisO,OffAxis', (1.5083, 1.5083, 1.5083, 1.5083)),
++    ('20mm f8.0 Nikon Gyogyotto Fisheye', 20.0, 20.0, 8.0, 1.0, 23.97, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US005949588_Example08_Tale54.txt,figureOpacity=0.25,AxisO,OffAxis', (0.7618, 0.7618, 0.7618, 0.7618)),
++    ('24-35mm f3.5 Konica Minolta MD Zoom', 24.0, 35.0, 3.5, 1.0, 36.66, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/JP1981-158314_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (1.0417, 1.0417, 1.0884, 1.0884)),
++    ('24mm f2.8 1.332x Super wide-angle large aperture anamorphic lens', 24.0, 24.0, 2.8, 1.4090524, 34.16, 'https://patentimages.storage.googleapis.com/7e/22/0a/dbbd4efd277484/EP3936918A1.pdf', (0.9075, 0.5235, 0.9075, 0.5235)),
++    ('25mm f2.5 Minolta Fisheye 1978', 25.0, 25.0, 2.5, 1.0, 53.41, 'https://patentimages.storage.googleapis.com/10/6f/ec/fc9729d4d41bd5/US4256373.pdf', (1.415, 1.415, 1.415, 1.415)),
++    ('28mm f2.8 Leica Elmarit', 28.0, 28.0, 2.8, 1.0, 40.3, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US003591257_Example03P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.865, 0.865, 0.865, 0.865)),
++    ('28mm f2.8 Ricoh smc Pentax-FA Soft', 28.0, 28.0, 2.8000002, 1.0, 44.83, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US005822132_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (1.0662, 1.0662, 1.0662, 1.0662)),
++    ('35-70mm f3.6 Olympus Zuiko Auto-Zoom', 35.0, 70.0, 3.5999999, 1.0, 38.88, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US004153338_Example03P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.792, 0.792, 0.8377, 0.8377)),
++    ('35mm f1.8 1.33x Sirui Anamorphic Lens', 35.0, 35.0, 1.8, 1.2890079, 31.57, 'https://patentimages.storage.googleapis.com/bb/99/8d/6faecd641edf55/US20210405334A1.pdf', (0.4327, 0.3344, 0.4327, 0.3344)),
++    ('35mm f2.0 Helios -23, 2x Anamorph Adapter', 35.0, 35.0, 2.0, 1.8844999, 40.93, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/GOI/ST01FB02.txt', (0.5165, 0.2817, 0.5165, 0.2817)),
++    ('35mm f2.0 Helios-23', 35.0, 35.0, 2.0, 1.0, 21.66, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/GOI/ST01FB02.txt', (0.472, 0.472, 0.472, 0.472)),
++    ('35mm f2.5 Angenieux R1', 35.0, 35.0, 2.5, 1.0, 32.7, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/GB0673358_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.8085, 0.8085, 0.8085, 0.8085)),
++    ('35mm f2.5 Angenieux R1, 2x Anamorphic Adapter', 35.0, 35.0, 2.5, 1.707298, 45.12, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/GB0673358_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.5114, 0.236, 0.5114, 0.236)),
++    ('35mm f2.8 Konica Hexanon', 35.0, 35.0, 2.8, 1.0, 33.95, '', (0.8377, 0.8377, 0.8377, 0.8377)),
++    ('35mm f4.5 Meyer', 35.0, 35.0, 4.5, 1.0, 37.45, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/DE01749770_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.7307, 0.7307, 0.7307, 0.7307)),
++    ('36-193mm f3.6-4.65 Tokina AT-X', 36.0, 193.0, 3.5999999, 1.0, 36.35, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/JP1982-161804_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.54, 0.54, 0.1648, 0.1648)),
++    ('36mm f2.5 1.942x Anamorphic lens for digital projection display', 36.0, 36.0, 2.5, 1.64, 39.25, 'https://patentimages.storage.googleapis.com/db/51/b4/ae504aaaa4c4f8/US6512636.pdf', (0.5634, 0.2348, 0.5634, 0.2348)),
++    ('45mm f2.8 Tale78 Nikon AI Nikkor', 45.0, 45.0, 2.9000001, 1.0, 40.11, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/JP2003-005030_Example06_Tale78.txt,figureOpacity=0.25,AxisO,OffAxis', (0.7297, 0.7297, 0.7297, 0.7297)),
++    ('50-135mm f3.5 Konica Minolta MD Zoom', 50.0, 135.0, 3.5, 1.0, 38.81, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US006320698_Example03P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.4917, 0.4917, 0.2019, 0.2019)),
++    ('50mm f1.5 Jupiter-3', 50.0, 50.0, 1.5, 1.0, 31.51, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBenchGOI.htm#GOI/ST01FB40.txt,figureOpacity=0.22,PlaneSurfaceI,AxisO', (0.4962, 0.4962, 0.4962, 0.4962)),
++    ('50mm f2.0 Leica Summicron R', 50.0, 50.0, 2.0, 1.0, 34.6, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US004123144_Example08P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.5069, 0.5069, 0.5069, 0.5069)),
++    ('50mm f2.5 Canon Compact Macro', 50.0, 50.0, 2.5, 1.0, 49.67, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/JP1988-179308_Example02P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.5965, 0.5965, 0.5965, 0.5965)),
++    ('50mm f2.8 Rodenstock Ragnar, 2x Anamorph Adapter', 50.0, 50.0, 2.8, 1.85, 60.14, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/DE02706498_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.54, 0.2582, 0.54, 0.2582)),
++    ('50mm f2.8 Rodenstock Rognar', 50.0, 50.0, 2.8, 1.0, 41.99, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/DE02706498_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.54, 0.54, 0.54, 0.54)),
++    ('50mm f2.8 Zeiss Tessar', 50.0, 50.0, 2.8, 1.0, 52.06, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/FR1066698_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.7005, 0.7005, 0.7005, 0.7005)),
++    ('50mm f3.5 Kodak 1942, Heliar-type', 50.0, 50.0, 3.5, 1.0, 56.24, 'https://www.antiquecameras.net/heliarlenses.html', (0.7463, 0.7463, 0.7463, 0.7463)),
++    ('55mm f1.4 Zeiss Planar', 55.0, 55.0, 1.4, 1.0, 42.59, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/DE01170157_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.4524, 0.4524, 0.4524, 0.4524)),
++    ('57mm f1.2 Konica Hexanon', 57.0, 57.0, 1.2, 1.0, 36.55, '', (0.4352, 0.4352, 0.4352, 0.4352)),
++    ('59mm f2.0 Helios-44', 59.0, 59.0, 2.0, 1.0, 50.34, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/GOI/ST01FB06.txt', (0.4819, 0.4819, 0.4819, 0.4819)),
++    ('59mm f2.0 Helios-44, 2x Anamorph Adapter', 59.0, 59.0, 2.0, 1.8423274, 64.4, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/GOI/ST01FB06.txt', (0.5114, 0.2557, 0.5114, 0.2557)),
++    ('61mm f2.5 Anastigmatic anamorphic lens', 61.0, 61.0, 2.5, 1.7900001, 69.74, 'https://patentimages.storage.googleapis.com/28/be/15/e067f245040d90/US6310731.pdf', (0.4917, 0.2754, 0.4917, 0.2754)),
++    ('85mm f1.1 Saburo Murakami 1958', 85.0, 85.0, 1.1, 1.0, 56.18, 'https://patentimages.storage.googleapis.com/be/de/e6/2f56b96b56bfef/US2828671.pdf', (0.3997, 0.3997, 0.3997, 0.3997)),
++    ('85mm f1.5 Canon Serenar', 85.0, 85.0, 1.5, 1.0, 51.77, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US002645973_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.3965, 0.3965, 0.3965, 0.3965)),
++    ('85mm f1.5 Zeiss Biotar 1929', 85.0, 85.0, 1.5, 1.0, 54.45, 'https://worldwide.espacenet.com/patent/search/family/007624217/publication/DE485798C?q=pn%3DDE485798C', (0.4819, 0.4819, 0.4819, 0.4819)),
++    ('85mm f2.8 Richo smc Pentax-F soft', 85.0, 85.0, 2.0000007, 1.0, 71.69, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US005267086_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.6412, 0.6412, 0.6412, 0.6412)),
++    ('100mm f1.9 Kodak Petzval 1948 Cooke Triplet', 100.0, 100.0, 1.9, 1.0, 67.15, 'https://patents.google.com/patent/US2503751A/en', (0.5177, 0.5177, 0.5177, 0.5177)),
++    ('100mm f2.0 German Lens 1936', 100.0, 100.0, 2.0, 1.0, 58.19, '', (0.3886, 0.3886, 0.3886, 0.3886)),
++    ('100mm f2.0 Kodak Petzval 1950', 100.0, 100.0, 2.0, 1.0, 53.12, 'https://patents.google.com/patent/US2500046A/en?oq=US2500046A', (0.3727, 0.3727, 0.3727, 0.3727)),
++    ('100mm f5.6 Rodenstock Sironar-N', 100.0, 100.0, 5.5999999, 1.0, 110.0, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/DE02729831_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis,', (0.6548, 0.6548, 0.6548, 0.6548)),
++    ('120mm f4.1 Hasselblad HC Macro (Fujinon)', 120.0, 120.0, 4.0999999, 1.0, 75.0, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/JP2004-302170_Example04P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.3886, 0.3886, 0.3886, 0.3886)),
++    ('135mm f2.3 Vivitar Series 1', 135.0, 135.0, 2.3, 1.0, 75.16, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/GB1408910_Example02P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.3727, 0.3727, 0.3727, 0.3727)),
++    ('167mm f5.0 Single lens system', 167.0, 167.0, 5.0, 1.0, 99.19, '', (3.0, 3.0, 3.0, 3.0)),
++    ('200mm f4.0 Konica Minolta Hexanon', 200.0, 200.0, 4.0, 1.0, 49.96, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/JP1979-055424_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.1553, 0.1553, 0.1553, 0.1553)),
++    ('400mm f8.0 Nikon Dodotto Tele', 400.0, 400.0, 8.0, 1.0, 129.23, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/JP1997-105860_Example01_Tale54.txt,figureOpacity=0.25,AxisO,OffAxis', (0.1607, 0.1607, 0.1607, 0.1607)),
++    ('800mm f6.3 Leica Telyt-S', 800.0, 800.0, 6.3000002, 1.0, 59.51, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/US003536379_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (3.0, 3.0, 3.0, 3.0)),
++    ('1000mm f11.0 Olymppus E Zuiko Auto-T', 1000.0, 1000.0, 11.0, 1.0, 91.66, 'https://www.photonstophotos.net/GeneralTopics/Lenses/OpticalBench/OpticalBench.htm#Data/DE02206106_Example01P.txt,figureOpacity=0.25,AxisO,OffAxis', (0.0776, 0.0776, 0.0776, 0.0776)),
 +)
++
++# Image circle of the generic designs (tangent of the half field, scaled with the focal length).
++GENERIC_COVERAGE = {
++    'DOUBLE_GAUSS': 0.4819,
++    'WIDE': 1.0662,
++    'TELEPHOTO': 0.2537,
++    'FISHEYE': 1.275,
++}
 diff --git a/intern/cycles/blender/addon/operators.py b/intern/cycles/blender/addon/operators.py
 index 5d528e1e..4ea150c9 100644
 --- a/intern/cycles/blender/addon/operators.py
@@ -159,10 +168,17 @@ index 2e840d0c..57c5b392 100644
      AddPresetPerformance,
  )
 diff --git a/intern/cycles/blender/addon/properties.py b/intern/cycles/blender/addon/properties.py
-index 9f064be4..061774fc 100644
+index 9f064be4..c26df84a 100644
 --- a/intern/cycles/blender/addon/properties.py
 +++ b/intern/cycles/blender/addon/properties.py
-@@ -29,6 +29,7 @@ import warnings
+@@ -23,12 +23,14 @@ from bpy.app.translations import (
+ 
+ from math import pi
+ 
++import math
+ import warnings
+ 
+ # enums
  
  from . import engine
  from . import camera
@@ -170,7 +186,7 @@ index 9f064be4..061774fc 100644
  
  enum_devices = (
      ('CPU', "CPU", "Use CPU for rendering"),
-@@ -1221,6 +1222,113 @@ class CyclesCustomCameraSettings(bpy.types.PropertyGroup):
+@@ -1221,6 +1223,233 @@ class CyclesCustomCameraSettings(bpy.types.PropertyGroup):
          del bpy.types.Camera.cycles_custom
  
  
@@ -206,16 +222,120 @@ index 9f064be4..061774fc 100644
 +        return None
 +
 +
-+def _lens_design_update(self, _context):
++def _lens_design_update(self, context):
 +    entry = lens_db_entry(self.design)
-+    if entry is None:
-+        return
-+    name, focal_min, focal_max, fstop, squeeze, sensor, link = entry
 +    cam = self.id_data
-+    if not (focal_min <= cam.lens <= focal_max):
-+        cam.lens = focal_min
-+    cam.dof.use_dof = True
-+    cam.dof.aperture_fstop = fstop
++    if entry is not None:
++        focal_min, focal_max, fstop = entry[1], entry[2], entry[3]
++        if not (focal_min <= cam.lens <= focal_max):
++            cam.lens = focal_min
++        cam.dof.use_dof = True
++        cam.dof.aperture_fstop = fstop
++    if context and context.scene:
++        lens_fit_apply(cam, context.scene)
++
++
++def lens_coverage(lens, focal):
++    """Image circle of the lens at a focal length: tangent of the half field along x and y."""
++    entry = lens_db_entry(lens.design)
++    if entry is None:
++        t = lens_db.GENERIC_COVERAGE.get(lens.design)
++        return (t, t) if t else None
++    focal_min, focal_max = entry[1], entry[2]
++    tx0, ty0, tx1, ty1 = entry[7]
++    if focal_max > focal_min and focal_min < focal < focal_max:
++        # Zoom: the radius on the film is close to linear in the focal length.
++        a = (focal - focal_min) / (focal_max - focal_min)
++        return ((tx0 * focal_min * (1.0 - a) + tx1 * focal_max * a) / focal,
++                (ty0 * focal_min * (1.0 - a) + ty1 * focal_max * a) / focal)
++    if focal_max > focal_min and focal >= focal_max:
++        return tx1, ty1
++    # Fixed lenses are scaled to the focal length: the field stays the same.
++    return tx0, ty0
++
++
++def _lens_fit_property(cam, scene):
++    """Sensor property that sets the frame size, and whether it is the horizontal one."""
++    render = scene.render
++    xres = render.resolution_x * render.pixel_aspect_x
++    yres = render.resolution_y * render.pixel_aspect_y
++    if cam.sensor_fit == 'AUTO':
++        return 'sensor_width', xres >= yres, xres, yres
++    horizontal = cam.sensor_fit == 'HORIZONTAL'
++    return ('sensor_width' if horizontal else 'sensor_height'), horizontal, xres, yres
++
++
++def lens_fit_size(cam, scene):
++    """Largest sensor size whose frame corners stay inside the image circle, or None."""
++    lens = cam.cycles_lens
++    if cam.type != 'PERSP' or cam.lens <= 0.0:
++        return None
++    coverage = lens_coverage(lens, cam.lens)
++    if coverage is None:
++        return None
++    tx, ty = coverage
++    if min(tx, ty) >= 2.5:
++        return 1e6  # Covers everything (single lenses, aberrations decide).
++    prop, horizontal, xres, yres = _lens_fit_property(cam, scene)
++    f = cam.lens
++    if horizontal:
++        k = yres / max(xres, 1e-6)
++        size = 2.0 / math.sqrt((1.0 / (f * tx)) ** 2 + (k / (f * ty)) ** 2)
++    else:
++        k = xres / max(yres, 1e-6)
++        size = 2.0 / math.sqrt((k / (f * tx)) ** 2 + (1.0 / (f * ty)) ** 2)
++    # A little inside the circle, where the light still passes evenly.
++    return size * 0.97
++
++
++def lens_fit_apply(cam, scene):
++    """Fit to Image Circle: crop the sensor so the frame stays inside the image circle. The size
++    the user sets is the maximum."""
++    lens = cam.cycles_lens
++    if not (lens.use_physical and lens.fit_image_circle):
++        return
++    size = lens_fit_size(cam, scene)
++    if size is None:
++        return
++    prop = _lens_fit_property(cam, scene)[0]
++    current = getattr(cam, prop)
++    last = lens.get("_fit_last")
++    if last is None or abs(current - last) > 1e-3:
++        # Changed by the user (or the first fit): that size is the maximum.
++        if abs(lens.fit_max_sensor - current) > 1e-4:
++            lens.fit_max_sensor = current
++    want = max(min(size, lens.fit_max_sensor), 1.0)
++    if abs(current - want) > 1e-4:
++        setattr(cam, prop, want)
++    if last is None or abs(last - want) > 1e-6:
++        lens["_fit_last"] = want
++
++
++def _lens_fit_toggle(self, context):
++    cam = self.id_data
++    if self.use_physical and self.fit_image_circle:
++        if context and context.scene:
++            lens_fit_apply(cam, context.scene)
++    elif "_fit_last" in self:
++        # Back to the size the user set.
++        if context and context.scene:
++            prop = _lens_fit_property(cam, context.scene)[0]
++            setattr(cam, prop, self.fit_max_sensor)
++        del self["_fit_last"]
++
++
++@bpy.app.handlers.persistent
++def _lens_fit_handler(scene, _depsgraph=None):
++    # Keep the frame inside the image circle when the focal length, render size or lens change.
++    try:
++        if bpy.app.is_job_running('RENDER'):
++            return
++        for cam in bpy.data.cameras:
++            lens = getattr(cam, "cycles_lens", None)
++            if lens is not None and lens.use_physical and lens.fit_image_circle:
++                lens_fit_apply(cam, scene)
++    except Exception as ex:
++        print("Cycles physical lens fit:", ex)
 +
 +
 +class CyclesLensSettings(bpy.types.PropertyGroup):
@@ -228,6 +348,22 @@ index 9f064be4..061774fc 100644
 +        "natural vignetting, cat-eye bokeh and optional chromatic aberration. Uses the f-stop, "
 +        "focus, blades and ratio of Depth of Field",
 +        default=False,
++        update=_lens_fit_toggle,
++    )
++    fit_image_circle: BoolProperty(
++        name="Fit to Image Circle",
++        description="Crop the sensor so the frame stays inside the image circle of the lens, without "
++        "black corners. The sensor size set on the camera is the largest size used",
++        default=True,
++        update=_lens_fit_toggle,
++    )
++    fit_max_sensor: FloatProperty(
++        name="Max Sensor Size",
++        description="Sensor size used when the image circle is large enough (it is set from the "
++        "camera sensor when that is changed)",
++        min=1.0, max=500.0,
++        default=36.0,
++        subtype='DISTANCE_CAMERA',
 +    )
 +    design: EnumProperty(
 +        name="Lens",
@@ -284,7 +420,7 @@ index 9f064be4..061774fc 100644
  class CyclesMaterialSettings(bpy.types.PropertyGroup):
      __slots__ = ()
  
-@@ -2321,6 +2429,7 @@ class CyclesView3DShadingSettings(bpy.types.PropertyGroup):
+@@ -2321,6 +2550,7 @@ class CyclesView3DShadingSettings(bpy.types.PropertyGroup):
  def register():
      bpy.utils.register_class(CyclesRenderSettings)
      bpy.utils.register_class(CyclesCustomCameraSettings)
@@ -292,8 +428,17 @@ index 9f064be4..061774fc 100644
      bpy.utils.register_class(CyclesMaterialSettings)
      bpy.utils.register_class(CyclesLightSettings)
      bpy.utils.register_class(CyclesWorldSettings)
-@@ -2342,6 +2451,7 @@ def register():
+@@ -2338,10 +2568,16 @@ def register():
+         type=CyclesView3DShadingSettings,
+     )
+ 
++    if _lens_fit_handler not in bpy.app.handlers.depsgraph_update_post:
++        bpy.app.handlers.depsgraph_update_post.append(_lens_fit_handler)
++
+ 
  def unregister():
++    if _lens_fit_handler in bpy.app.handlers.depsgraph_update_post:
++        bpy.app.handlers.depsgraph_update_post.remove(_lens_fit_handler)
      bpy.utils.unregister_class(CyclesRenderSettings)
      bpy.utils.unregister_class(CyclesCustomCameraSettings)
 +    bpy.utils.unregister_class(CyclesLensSettings)
@@ -301,7 +446,7 @@ index 9f064be4..061774fc 100644
      bpy.utils.unregister_class(CyclesLightSettings)
      bpy.utils.unregister_class(CyclesWorldSettings)
 diff --git a/intern/cycles/blender/addon/ui.py b/intern/cycles/blender/addon/ui.py
-index 50c230d5..bb08fa61 100644
+index 50c230d5..fb751ef1 100644
 --- a/intern/cycles/blender/addon/ui.py
 +++ b/intern/cycles/blender/addon/ui.py
 @@ -54,6 +54,19 @@ class CYCLES_PT_integrator_presets(CyclesPresetPanel):
@@ -324,7 +469,7 @@ index 50c230d5..bb08fa61 100644
  class CYCLES_PT_performance_presets(CyclesPresetPanel):
      bl_label = "Performance Presets"
      preset_subdir = "cycles/performance"
-@@ -1267,6 +1280,84 @@ class CYCLES_CAMERA_PT_dof_aperture(CyclesButtonsPanel, Panel):
+@@ -1267,6 +1280,72 @@ class CYCLES_CAMERA_PT_dof_aperture(CyclesButtonsPanel, Panel):
          col.prop(dof, "aperture_ratio")
  
  
@@ -332,9 +477,6 @@ index 50c230d5..bb08fa61 100644
 +    bl_label = "Physical Lens"
 +    bl_context = "data"
 +    bl_options = {'DEFAULT_CLOSED'}
-+
-+    # Diagonal half field (tan) each design covers with light.
-+    _coverage = {'DOUBLE_GAUSS': 0.55, 'WIDE': 1.1, 'TELEPHOTO': 0.27}
 +
 +    @classmethod
 +    def poll(cls, context):
@@ -347,25 +489,6 @@ index 50c230d5..bb08fa61 100644
 +    def draw_header_preset(self, context):
 +        CYCLES_PT_lens_presets.draw_panel_header(self.layout)
 +
-+    @staticmethod
-+    def _half_diagonal(context, cam):
-+        render = context.scene.render
-+        xres = render.resolution_x * render.pixel_aspect_x
-+        yres = render.resolution_y * render.pixel_aspect_y
-+        fit = cam.sensor_fit
-+        if fit == 'AUTO':
-+            fit = 'HORIZONTAL' if xres >= yres else 'VERTICAL'
-+            width = height = cam.sensor_width
-+        else:
-+            width, height = cam.sensor_width, cam.sensor_height
-+        if fit == 'HORIZONTAL':
-+            half_x = width * 0.5
-+            half_y = half_x * yres / max(xres, 1e-6)
-+        else:
-+            half_y = height * 0.5
-+            half_x = half_y * xres / max(yres, 1e-6)
-+        return (half_x * half_x + half_y * half_y) ** 0.5
-+
 +    def draw(self, context):
 +        layout = self.layout
 +        layout.use_property_split = True
@@ -376,6 +499,10 @@ index 50c230d5..bb08fa61 100644
 +
 +        col = layout.column()
 +        col.prop(lens, "design")
++        col.prop(lens, "fit_image_circle")
++        sub = col.column()
++        sub.active = lens.fit_image_circle
++        sub.prop(lens, "fit_max_sensor")
 +        col.prop(lens, "vignetting", slider=True)
 +        col.prop(lens, "cat_eye", slider=True)
 +        col.prop(lens, "bokeh_rim", slider=True)
@@ -386,22 +513,28 @@ index 50c230d5..bb08fa61 100644
 +            col.label(text="Depth of Field is off: lens stopped down, focused at infinity", icon='INFO')
 +        else:
 +            col.label(text="F-stop, focus, blades and ratio from Depth of Field", icon='INFO')
-+        coverage = self._coverage.get(lens.design)
-+        if coverage is not None and cam.lens > 0.0:
-+            if self._half_diagonal(context, cam) / cam.lens > coverage:
-+                col.label(text="Focal length too short for this design: dark corners", icon='ERROR')
++        from .properties import lens_fit_size
++        fit = lens_fit_size(cam, context.scene)
++        if fit is not None:
++            if lens.fit_image_circle:
++                if fit < lens.fit_max_sensor - 0.05:
++                    col.label(text="Sensor cropped to the image circle: %.1f mm" % fit, icon='VIEW_CAMERA')
++            else:
++                size = cam.sensor_height if cam.sensor_fit == 'VERTICAL' else cam.sensor_width
++                if size > fit * 1.02:
++                    col.label(text="Frame larger than the image circle: dark corners", icon='ERROR')
 +
 +        from .properties import lens_db_entry
 +        entry = lens_db_entry(lens.design)
 +        if entry is not None:
-+            name, focal_min, focal_max, fstop, squeeze, sensor, link = entry
++            focal_min, focal_max, squeeze, sensor = entry[1], entry[2], entry[4], entry[5]
 +            if focal_max > focal_min:
 +                col.label(text="Zoom %g-%g mm: set with the camera Focal Length" % (focal_min, focal_max),
 +                          icon='VIEWZOOM')
 +            if squeeze > 1.01:
 +                col.label(text="Anamorphic %.2fx, desqueezed to the camera frame" % squeeze, icon='MOD_WAVE')
 +            row = col.row(align=True)
-+            if abs(cam.sensor_width - sensor) > 0.05 * sensor:
++            if not lens.fit_image_circle and abs(cam.sensor_width - sensor) > 0.05 * sensor:
 +                row.label(text="Lens data framing: sensor width %.1f mm" % sensor, icon='VIEW_CAMERA')
 +                row.operator("render.cycles_lens_sensor_from_data", text="Use")
 +
@@ -409,7 +542,7 @@ index 50c230d5..bb08fa61 100644
  class CYCLES_CAMERA_PT_lens_custom_parameters(CyclesButtonsPanel, Panel):
      bl_label = "Parameters"
      bl_parent_id = "DATA_PT_lens"
-@@ -2713,6 +2804,7 @@ def get_panels():
+@@ -2713,6 +2792,7 @@ def get_panels():
  
  classes = (
      CYCLES_PT_sampling_presets,
@@ -417,7 +550,7 @@ index 50c230d5..bb08fa61 100644
      CYCLES_PT_viewport_sampling_presets,
      CYCLES_PT_integrator_presets,
      CYCLES_PT_performance_presets,
-@@ -2767,6 +2859,7 @@ classes = (
+@@ -2767,6 +2847,7 @@ classes = (
      CYCLES_PT_post_processing,
      CYCLES_CAMERA_PT_dof,
      CYCLES_CAMERA_PT_dof_aperture,

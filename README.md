@@ -121,7 +121,9 @@ referencyjna kończy się pół teksela wcześniej).
   zoomy, fisheye'e i anamorfiki z soczewkami cylindrycznymi) z danymi z dodatku Lens Sim
   (Håvard Krutå Dalen, GPL-3.0-or-later; receptury z patentów i photonstophotos.net). Wybór ustawia
   ogniskową i przesłonę; zoomem steruje ogniskowa kamery, anamorfiki są od razu rozciągnięte do kadru,
-  a przycisk „Use” ustawia szerokość matrycy jak w danych obiektywu.
+  a przycisk „Use” ustawia szerokość matrycy jak w danych obiektywu. **Fit to Image Circle** (domyślnie
+  włączone) przycina matrycę tak, żeby rogi kadru nie wychodziły poza krąg obrazu obiektywu (bez czarnych
+  obwódek); ustawiona szerokość matrycy jest wtedy maksymalną.
 - **Undo sculptu na multires:** cofnięcie tuż po pociągnięciu czeka na spakowanie danych (wcześniej mogło nic
   nie cofnąć). Zmienna środowiskowa `BLENDER_SCULPT_TIMING=1` (np. `tools/blender_sculpt_timing.bat` z gałęzi
   `investigate-holes`) wypisuje w konsoli czasy undo, normalnych i buforów GPU sculptu.
