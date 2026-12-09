@@ -11,6 +11,7 @@ OUT = argv[0] if argv else os.path.abspath("lens_out")
 opts = (argv[1] if len(argv) > 1 else "480;64").split(";")
 WIDTH, SAMPLES = int(opts[0]), int(opts[1])
 ONLY_PASSES = len(opts) > 2 and opts[2] == "passes"
+REAL_LENSES = len(opts) > 2 and opts[2] == "real"
 os.makedirs(OUT, exist_ok=True)
 results = {}
 
@@ -201,6 +202,26 @@ render(sc, "02_physical_no_dof")
 setup_camera(sc, use_dof=True, fstop=2.0, physical=True)
 sc.camera.data.cycles_lens.vignetting = 1.0
 render(sc, "03_physical_f2")
+
+if REAL_LENSES:
+    # Every real lens of the list, with the sensor width of its data (the framing Lens Sim shows).
+    items = [i.identifier for i in sc.camera.data.cycles_lens.bl_rna.properties["design"].enum_items]
+    real = [i for i in items if i.startswith("LENS_")]
+    print(f"RESULT real lenses {len(real)}", flush=True)
+    from cycles import properties as cprops
+    for ident in real:
+        setup_camera(sc, use_dof=True, physical=True)
+        cam = sc.camera.data
+        cam.cycles_lens.design = ident
+        cam.dof.focus_distance = 4.0
+        entry = cprops.lens_db_entry(ident)
+        cam.sensor_width = entry[5]
+        tag = "r" + ident[5:] + "_" + entry[0].replace(" ", "_").replace(",", "").replace("/", "-")
+        print(f"RESULT {tag} lens {cam.lens} fstop {cam.dof.aperture_fstop} sensor {cam.sensor_width}", flush=True)
+        render(sc, tag)
+    with open(os.path.join(OUT, "lens_results.json"), "w") as f:
+        json.dump(results, f, indent=1)
+    sys.exit(0)
 
 if ONLY_PASSES:
     with open(os.path.join(OUT, "lens_results.json"), "w") as f:
