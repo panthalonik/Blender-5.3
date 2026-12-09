@@ -138,10 +138,16 @@ def render(sc, tag):
     dt = time.time() - t
     rr = bpy.data.images["Render Result"]
     s = sc.render.image_settings
+    if hasattr(s, "media_type"):
+        s.media_type = 'IMAGE'
     s.file_format = 'PNG'
     s.color_mode = 'RGB'
     rr.save_render(os.path.join(OUT, f"{tag}.png"), scene=sc)
-    s.file_format = 'OPEN_EXR_MULTILAYER'
+    if hasattr(s, "media_type"):
+        s.media_type = 'MULTI_LAYER_IMAGE'
+        s.file_format = 'OPEN_EXR'
+    else:
+        s.file_format = 'OPEN_EXR_MULTILAYER'
     s.color_depth = '32'
     exr = os.path.join(OUT, f"{tag}.exr")
     rr.save_render(exr, scene=sc)
