@@ -1,0 +1,15 @@
+00:00.032  color_management | Using config from OCIO: "C:\t\x\blender-5.3-pdisp-windows-x64-20261208-23\5.3\datafiles\colormanagement\config.ocio"
+RESULT shaders compiled in 0.24 s
+RESULT off        ref   0.00s gpu   0.00s  rel diff max 0.00e+00 p99.9 0.00e+00  energy in 202598 ref 202598 gpu 202598
+RESULT bloom5     ref   0.15s gpu   0.20s  rel diff max 2.33e-07 p99.9 1.05e-07  energy in 202598 ref 202388 gpu 202388
+RESULT bloom25    ref   0.14s gpu   0.03s  rel diff max 3.13e-07 p99.9 1.93e-07  energy in 202598 ref 201546 gpu 201546
+RESULT glare      ref   6.82s gpu   0.48s  rel diff max 4.90e-07 p99.9 2.09e-07  energy in 202598 ref 202238 gpu 202238
+RESULT glare_spec ref   8.52s gpu   0.35s  rel diff max 3.66e-07 p99.9 1.83e-07  energy in 202598 ref 202145 gpu 202145
+RESULT cutoff     ref   4.34s gpu   0.20s  rel diff max 5.13e-07 p99.9 1.95e-07  energy in 202598 ref 201925 gpu 201925
+RESULT nan_inf: non-finite pixels in output 1 (expected 2), rel diff max 7.08e-07
+RESULT worst p99.9 relative difference GPU vs reference: 2.09e-07
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 23:01:16)
+
+Blender quit
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_test.py:108: RuntimeWarning: invalid value encountered in subtract
+  d = np.abs(g[..., :3] - ref[..., :3])[good] / (np.abs(ref[..., :3])[good] + 0.01)
