@@ -1,0 +1,27 @@
+D:\a\Blender-5.3\Blender-5.3\tests\lens_fit.py:32: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  world.use_nodes = True
+RESULT fit default True
+OK   Fit to Image Circle is on by default
+RESULT Helios-23 lens 35.0 sensor 26.67 max 60.00
+OK   Helios-23 at 35 mm: sensor cropped below 30 mm
+OK   user sensor kept as maximum
+00:02.312  render           | Saved: 'C:\t\out\helios23_fit.png'
+RESULT corner fit 0.4118
+OK   no black corners with fit
+RESULT Helios-23 at 50 mm sensor 38.09
+OK   sensor follows the focal length
+RESULT fit off sensor 60.00
+OK   fit off restores the user sensor
+00:03.468  render           | Saved: 'C:\t\out\helios23_nofit.png'
+RESULT corner no fit 0.0000
+OK   without fit the corners are outside the image circle
+RESULT anamorphic sensor 44.97
+00:05.593  render           | Saved: 'C:\t\out\helios44_anamorphic_fit.png'
+RESULT corner anamorphic 0.4235
+OK   anamorphic: no black corners with fit
+RESULT Summicron sensor 23.60 max 23.60
+OK   covered lens keeps the user sensor (APS-C)
+RESULT failures 0
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-09 15:17:25)
+
+Blender quit
