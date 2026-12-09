@@ -145,7 +145,7 @@ def render(sc, tag):
     rr.save_render(os.path.join(OUT, f"{tag}.png"), scene=sc)
     if hasattr(s, "media_type"):
         s.media_type = 'MULTI_LAYER_IMAGE'
-        s.file_format = 'OPEN_EXR'
+        s.file_format = 'OPEN_EXR_MULTILAYER'
     else:
         s.file_format = 'OPEN_EXR_MULTILAYER'
     s.color_depth = '32'
