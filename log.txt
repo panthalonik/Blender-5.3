@@ -1,0 +1,19 @@
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_sun.py:41: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+PASS highlight limit property exists
+00:01.422  render           | Saved: 'C:\t\out\sun_limited.png'
+00:01.828  render           | Saved: 'C:\t\out\sun_unlimited.png'
+saturated pixels: limited 3031, unlimited 123661
+PASS sun: moderate glow with the default limit (3031 px)
+PASS sun: the limit reduces the glow
+PASS sun: finite pixels
+glow box 302x272
+PASS sun: glow is round (302x272)
+00:02.328  render           | Saved: 'C:\t\out\lamp_limited.png'
+00:02.765  render           | Saved: 'C:\t\out\lamp_unlimited.png'
+PASS lamp: limit does not change moderate lights (max diff 0.0000)
+
+0 failure(s)
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-10 19:20:31)
+
+Blender quit
