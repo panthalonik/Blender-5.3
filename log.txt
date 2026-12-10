@@ -1,0 +1,148 @@
+=== dense
+D:\a\Blender-5.3\Blender-5.3\tests\lod_basic.py:64: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:02.609  render           | Saved: 'C:\t\out\dense_ref.png'
+00:03.250  render           | Saved: 'C:\t\out\dense_lod.png'
+--- dense: ref 1.03s lod 0.63s
+1 of 1 meshes simplified, 327,680 -> 2,546 triangles, cache 8.84M
+Icosphere: 327,680 -> 2,546 triangles (0.44s)
+PASS dense: mean difference 0.0064 <= 0.02
+PASS dense: pixels differing a lot 0.0034 <= 0.01
+FAIL dense: simplified None
+=== materials
+00:04.250  render           | Saved: 'C:\t\out\materials_ref.png'
+00:04.906  render           | Saved: 'C:\t\out\materials_lod.png'
+--- materials: ref 0.31s lod 0.65s
+1 of 1 meshes simplified, 327,680 -> 117,720 triangles, cache 18.54M
+Icosphere: 327,680 -> 117,720 triangles (0.40s)
+PASS materials: mean difference 0.0037 <= 0.02
+PASS materials: pixels differing a lot 0.0009 <= 0.01
+FAIL materials: simplified None
+=== instances
+00:05.593  render           | Saved: 'C:\t\out\instances_ref.png'
+00:06.171  render           | Saved: 'C:\t\out\instances_lod.png'
+--- instances: ref 0.54s lod 0.58s
+1 of 1 meshes simplified, 81,920 -> 1,274 triangles, cache 20.75M
+Icosphere: 81,920 -> 1,274 triangles (0.10s)
+FAIL instances: mean difference 0.0204 <= 0.02
+PASS instances: pixels differing a lot 0.0026 <= 0.01
+FAIL instances: simplified None
+=== excluded
+D:\a\Blender-5.3\Blender-5.3\tests\lod_basic.py:221: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\lod_basic.py:109: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:06.890  render           | Saved: 'C:\t\out\excluded_ref.png'
+00:07.328  render           | Saved: 'C:\t\out\excluded_lod.png'
+--- excluded: ref 0.45s lod 0.43s
+0 of 2 meshes simplified, 102,400 -> 102,400 triangles, cache 20.75M
+Icosphere.001: full detail, material with true displacement
+Icosphere.003: full detail, heightfield material
+PASS excluded: mean difference 0.0000 <= 0.03
+PASS excluded: pixels differing a lot 0.0000 <= 0.01
+PASS excluded: object set to Never not processed
+FAIL excluded: true displacement
+PASS excluded: small mesh not processed in auto mode
+FAIL excluded: heightfield
+=== motion
+00:07.921  render           | Saved: 'C:\t\out\motion_ref.png'
+00:08.421  render           | Saved: 'C:\t\out\motion_lod.png'
+--- motion: ref 0.45s lod 0.50s
+1 of 1 meshes simplified, 81,920 -> 5,110 triangles, cache 22.97M
+Icosphere: 81,920 -> 5,110 triangles (0.10s)
+PASS motion: mean difference 0.0073 <= 0.03
+PASS motion: pixels differing a lot 0.0008 <= 0.03
+FAIL motion: simplified with deformation motion blur None
+=== cameras
+00:08.937  render           | Saved: 'C:\t\out\camera_ortho_ref.png'
+00:09.250  render           | Saved: 'C:\t\out\camera_ortho_lod.png'
+--- camera_ortho: ref 0.35s lod 0.33s
+1 of 1 meshes simplified, 81,920 -> 5,106 triangles, cache 22.97M
+Icosphere: 81,920 -> 5,106 triangles (0.00s, cached)
+PASS camera_ortho: mean difference 0.0121 <= 0.03
+PASS camera_ortho: pixels differing a lot 0.0029 <= 0.03
+FAIL cameras: ortho processed
+00:09.546  render           | Saved: 'C:\t\out\camera_pano_ref.png'
+00:09.671  render           | Saved: 'C:\t\out\camera_pano_lod.png'
+--- camera_pano: ref 0.14s lod 0.13s
+1 of 1 meshes simplified, 81,920 -> 318 triangles, cache 22.97M
+Icosphere: 81,920 -> 318 triangles (0.00s, cached)
+PASS camera_pano: mean difference 0.0002 <= 0.03
+PASS camera_pano: pixels differing a lot 0.0000 <= 0.03
+FAIL cameras: pano processed
+00:12.000  render           | Saved: 'C:\t\out\camera_inside_ref.png'
+00:14.187  render           | Saved: 'C:\t\out\camera_inside_lod.png'
+--- camera_inside: ref 2.16s lod 2.18s
+1 of 1 meshes simplified, 81,920 -> 41,690 triangles, cache 22.97M
+Icosphere: 81,920 -> 41,690 triangles (0.00s, cached)
+PASS camera_inside: mean difference 0.0000 <= 0.03
+PASS camera_inside: pixels differing a lot 0.0000 <= 0.03
+FAIL cameras: inside processed
+00:14.515  render           | Saved: 'C:\t\out\camera_behind_ref.png'
+00:14.640  render           | Saved: 'C:\t\out\camera_behind_lod.png'
+--- camera_behind: ref 0.15s lod 0.14s
+1 of 1 meshes simplified, 81,920 -> 1,274 triangles, cache 22.97M
+Icosphere: 81,920 -> 1,274 triangles (0.00s, cached)
+PASS camera_behind: mean difference 0.0000 <= 0.03
+PASS camera_behind: pixels differing a lot 0.0000 <= 0.03
+FAIL cameras: behind processed
+=== empty
+00:15.031  render           | Saved: 'C:\t\out\empty_ref.png'
+00:15.328  render           | Saved: 'C:\t\out\empty_lod.png'
+--- empty: ref 0.31s lod 0.31s
+0 of 2 meshes simplified, 0 -> 0 triangles, cache 22.97M
+Empty: full detail, no triangles
+Verts: full detail, no triangles
+PASS empty: mean difference 0.0000 <= 0.02
+PASS empty: pixels differing a lot 0.0000 <= 0.01
+PASS empty: no crash
+=== cache
+00:16.109  render           | Saved: 'C:\t\out\cache_1.png'
+00:16.328  render           | Saved: 'C:\t\out\cache_2.png'
+--- cache: 0.25s 0.23s
+1 of 1 meshes simplified, 327,680 -> 2,546 triangles, cache 22.97M
+Icosphere: 327,680 -> 2,546 triangles (0.00s, cached)
+1 of 1 meshes simplified, 327,680 -> 2,546 triangles, cache 22.97M
+Icosphere: 327,680 -> 2,546 triangles (0.00s, cached)
+PASS cache: first render
+PASS cache: second render uses the cache
+PASS cache: identical images
+00:17.046  render           | Saved: 'C:\t\out\cache_3.png'
+PASS cache: disabled
+=== persistent
+00:18.109  render           | Saved: 'C:\t\out\persistent_1.png'
+00:18.453  render           | Saved: 'C:\t\out\persistent_2.png'
+--- persistent
+1 of 1 meshes simplified, 327,680 -> 318 triangles, cache 8.84M
+Icosphere: 327,680 -> 318 triangles (0.44s)
+1 of 1 meshes simplified, 327,680 -> 11,320 triangles, cache 8.84M
+Icosphere: 327,680 -> 11,320 triangles (0.00s, cached)
+FAIL persistent: frame 1 simplified None
+PASS persistent: closer camera gives more detail None None
+=== settings
+00:19.187  render           | Saved: 'C:\t\out\settings_1.png'
+PASS settings: per object mode skips Auto objects
+00:19.375  render           | Saved: 'C:\t\out\settings_2.png'
+FAIL settings: per object mode with Always None
+00:19.546  render           | Saved: 'C:\t\out\settings_3.png'
+FAIL settings: larger error, fewer triangles None None
+00:19.734  render           | Saved: 'C:\t\out\settings_4.png'
+FAIL settings: far LOD camera None None
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-10 14:24:11)
+
+15 failure(s)
+  dense: simplified None
+  materials: simplified None
+  instances: mean difference 0.0204 <= 0.02
+  instances: simplified None
+  excluded: true displacement
+  excluded: heightfield
+  motion: simplified with deformation motion blur None
+  cameras: ortho processed
+  cameras: pano processed
+  cameras: inside processed
+  cameras: behind processed
+  persistent: frame 1 simplified None
+  settings: per object mode with Always None
+  settings: larger error, fewer triangles None None
+  settings: far LOD camera None None
