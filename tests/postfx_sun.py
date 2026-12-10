@@ -65,10 +65,11 @@ def render(sc, name):
     sc.render.filepath = path
     bpy.ops.render.render(write_still=True)
     img = bpy.data.images.load(path)
-    px = np.empty(img.size[0] * img.size[1] * 4, np.float32)
+    w, h = img.size
+    px = np.empty(w * h * 4, np.float32)
     img.pixels.foreach_get(px)
     bpy.data.images.remove(img)
-    return px.reshape(img.size[1], img.size[0], 4)[..., :3]
+    return px.reshape(h, w, 4)[..., :3]
 
 
 fx_has_limit = hasattr(bpy.types.Camera, "postfx")
