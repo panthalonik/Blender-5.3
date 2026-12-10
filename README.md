@@ -124,6 +124,31 @@ referencyjna kończy się pół teksela wcześniej).
   a przycisk „Use” ustawia szerokość matrycy jak w danych obiektywu. **Fit to Image Circle** (domyślnie
   włączone) przycina matrycę tak, żeby rogi kadru nie wychodziły poza krąg obrazu obiektywu (bez czarnych
   obwódek); ustawiona szerokość matrycy jest wtedy maksymalną.
+- **Cluster LOD (meshlety) w Cycles.** Render Properties → panel **Cluster LOD**. Gęste siatki (skany,
+  sculpty, nałożony displacement z modyfikatora) są dzielone na klastry do 128 trójkątów, z których
+  meshoptimizer buduje hierarchię uproszczeń (jak Nanite). Przy każdej synchronizacji z każdej części siatki
+  brany jest najgrubszy poziom, którego błąd w obrazie jest mniejszy niż **Pixel Error** (domyślnie 1 px
+  w renderze, 2 px w viewporcie); poza kadrem błąd rośnie z **Offscreen Scale**. Wybrane trójkąty tworzą
+  szczelną siatkę z oryginalnych wierzchołków, więc UV, kolory, normalne i motion blur zostają poprawne,
+  a szwy UV, granice materiałów i flat/smooth są zachowane. Nic nie jest wycinane: odbicia i cienie widzą
+  całą siatkę. Zysk: mniej pamięci na karcie i szybsze budowanie BVH; działa na CPU, CUDA i OptiX, bez
+  zmian w kernelu.
+  - **Mode:** *Off* (domyślnie, wszystko jak dotąd), *Per Object* (tylko obiekty z **Always**), *Auto*
+    (siatki od **Minimum Triangles** wzwyż). Na obiekcie (Object Properties → **Cluster LOD**): *Auto*,
+    *Always*, *Never*.
+  - **Camera:** kamera, względem której liczony jest błąd; domyślnie kamera sceny, także w viewporcie
+    (nawigacja nie zmienia geometrii). Osobna kamera przydaje się w animacji z ruchomą kamerą.
+  - **Cache Size:** przygotowana hierarchia zostaje w pamięci między renderami (domyślnie do 4096 MB),
+    kolejny render tej samej siatki tylko wybiera poziomy. Przygotowanie to ok. 0,5–1 s na milion
+    trójkątów na rdzeń.
+  - Na stałe pomijane: siatki z heightfieldem, z adaptive subdivision, bake. W tej wersji także
+    materiały z prawdziwym displacementem w shaderze i siatki z ponad 256 regionami różnych materiałów
+    lub atrybutów ścian. W trybie *Auto* dodatkowo siatki deformowane w animacji i edytowane w viewporcie
+    (Edit/Sculpt); *Always* je wymusza.
+  - Pod ustawieniami panel pokazuje raport ostatniej aktualizacji: ile trójkątów zostało w każdej siatce
+    i dlaczego któraś została w pełnej rozdzielczości. Te same linie trafiają do logu Cycles.
+  - Siatki są szczelne w obrębie obiektu, ale nie między osobnymi obiektami: kafle terenu z osobnych
+    obiektów mogą mieć mikroszczeliny na styku przy dużym Pixel Error.
 - **Undo sculptu na multires:** cofnięcie tuż po pociągnięciu czeka na spakowanie danych (wcześniej mogło nic
   nie cofnąć). Zmienna środowiskowa `BLENDER_SCULPT_TIMING=1` (np. `tools/blender_sculpt_timing.bat` z gałęzi
   `investigate-holes`) wypisuje w konsoli czasy undo, normalnych i buforów GPU sculptu.

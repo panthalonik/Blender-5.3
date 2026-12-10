@@ -9,6 +9,9 @@ on:
       release:
         description: "Release tag of the build to test"
         default: "build-5"
+      run_id:
+        description: "Instead of a release, test the zip artifact of this build run"
+        default: ""
       script:
         description: "Script in tests/"
         default: "hf_multi.py"
@@ -36,8 +39,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "${{ inputs.release }}" --repo ${{ github.repository }} --pattern "*.zip" --dir C:\t
-          $zip = Get-ChildItem C:\t\*.zip | Select-Object -First 1
+          if ("${{ inputs.run_id }}") {
+            gh run download "${{ inputs.run_id }}" --repo ${{ github.repository }} --pattern "blender-*" --dir C:\t
+          }
+          else {
+            gh release download "${{ inputs.release }}" --repo ${{ github.repository }} --pattern "*.zip" --dir C:\t
+          }
+          $zip = Get-ChildItem C:\t -Recurse -Filter *.zip | Where-Object Name -notlike "*-map.zip" | Select-Object -First 1
           7z x $zip.FullName -oC:\t\x -y | Out-Null
           $exe = Get-ChildItem C:\t\x -Recurse -Filter blender.exe | Select-Object -First 1
           "BLENDER=$($exe.FullName)" >> $env:GITHUB_ENV

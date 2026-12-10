@@ -1,0 +1,3076 @@
+diff --git a/intern/cycles/blender/addon/properties.py b/intern/cycles/blender/addon/properties.py
+index c26df84..cebf822 100644
+--- a/intern/cycles/blender/addon/properties.py
++++ b/intern/cycles/blender/addon/properties.py
+@@ -911,6 +911,62 @@ class CyclesRenderSettings(bpy.types.PropertyGroup):
+         default=4.0,
+     )
+ 
++    cluster_lod_mode: EnumProperty(
++        name="Cluster LOD",
++        description="Simplify dense meshes depending on their size in the image, with a hierarchy of "
++        "triangle clusters (meshlets). Detail below the pixel error is removed, which reduces memory "
++        "usage and acceleration structure build time",
++        items=(
++            ('OFF', "Off", "Render all meshes at full detail", 0),
++            ('PER_OBJECT', "Per Object", "Only simplify objects set to Always", 1),
++            ('AUTO', "Auto", "Simplify dense meshes, except objects set to Never", 2),
++        ),
++        default='OFF',
++    )
++    cluster_lod_pixel_error: FloatProperty(
++        name="Pixel Error",
++        description="Maximum deviation of simplified geometry from the original, in pixels of the "
++        "final render",
++        min=0.05, max=100.0, soft_min=0.25, soft_max=8.0,
++        default=1.0,
++    )
++    preview_cluster_lod_pixel_error: FloatProperty(
++        name="Viewport Pixel Error",
++        description="Maximum deviation of simplified geometry from the original in the viewport, "
++        "in pixels of the final render",
++        min=0.05, max=100.0, soft_min=0.25, soft_max=8.0,
++        default=2.0,
++    )
++    cluster_lod_min_triangles: IntProperty(
++        name="Minimum Triangles",
++        description="In Auto mode, only simplify meshes with at least this many triangles",
++        min=0,
++        default=200000,
++    )
++    cluster_lod_offscreen_scale: FloatProperty(
++        name="Offscreen Scale",
++        description="Multiplier for the pixel error of geometry outside of the camera view. The error "
++        "is gradually increased the further geometry is outside the camera view. Lower values provide "
++        "higher quality reflections and shadows of off screen geometry, while higher values use less memory",
++        min=1.0, soft_max=25.0,
++        default=4.0,
++    )
++    cluster_lod_camera: PointerProperty(
++        name="LOD Camera",
++        description="Camera to measure the pixel error with, the scene camera if not set. Useful to "
++        "avoid changes of the geometry in animations with a moving camera",
++        type=bpy.types.Object,
++        poll=lambda self, obj: obj.type == 'CAMERA',
++    )
++    cluster_lod_cache_size: IntProperty(
++        name="Cache Size",
++        description="Memory in megabytes to keep prepared meshes between renders and viewport updates. "
++        "Preparing a dense mesh can take a long time, 0 prepares meshes again for every render",
++        min=0, soft_max=65536,
++        default=4096,
++        subtype='NONE',
++    )
++
+     film_exposure: FloatProperty(
+         name="Exposure",
+         description="Image brightness scale",
+@@ -1887,6 +1943,19 @@ class CyclesObjectSettings(bpy.types.PropertyGroup):
+         default=False,
+     )
+ 
++    cluster_lod: EnumProperty(
++        name="Cluster LOD",
++        description="Simplify the mesh of this object depending on its size in the image",
++        items=(
++            ('AUTO', "Auto", "Simplify if the scene uses Auto mode and the mesh is dense, does not "
++             "deform and is not being edited", 0),
++            ('ALWAYS', "Always", "Simplify whenever the scene uses cluster LOD, also small and "
++             "deforming meshes", 1),
++            ('NEVER', "Never", "Always render this object at full detail", 2),
++        ),
++        default='AUTO',
++    )
++
+     @classmethod
+     def register(cls):
+         bpy.types.Object.cycles = PointerProperty(
+diff --git a/intern/cycles/blender/addon/ui.py b/intern/cycles/blender/addon/ui.py
+index fb751ef..f62ca33 100644
+--- a/intern/cycles/blender/addon/ui.py
++++ b/intern/cycles/blender/addon/ui.py
+@@ -585,6 +585,50 @@ class CYCLES_RENDER_PT_subdivision(CyclesButtonsPanel, Panel):
+         col.prop(cscene, "dicing_camera")
+ 
+ 
++class CYCLES_RENDER_PT_cluster_lod(CyclesButtonsPanel, Panel):
++    bl_label = "Cluster LOD"
++    bl_options = {'DEFAULT_CLOSED'}
++
++    def draw(self, context):
++        layout = self.layout
++        layout.use_property_split = True
++        layout.use_property_decorate = False
++
++        cscene = context.scene.cycles
++
++        layout.prop(cscene, "cluster_lod_mode", text="Mode")
++
++        col = layout.column()
++        col.active = cscene.cluster_lod_mode != 'OFF'
++        sub = col.column(align=True)
++        sub.prop(cscene, "cluster_lod_pixel_error", text="Pixel Error Render")
++        sub.prop(cscene, "preview_cluster_lod_pixel_error", text="Viewport")
++
++        sub = col.column()
++        sub.active = cscene.cluster_lod_mode == 'AUTO'
++        sub.prop(cscene, "cluster_lod_min_triangles")
++
++        col.separator()
++        col.prop(cscene, "cluster_lod_offscreen_scale", text="Offscreen Scale")
++        col.prop(cscene, "cluster_lod_camera", text="Camera")
++        col.prop(cscene, "cluster_lod_cache_size", text="Cache Size (MB)")
++
++        if cscene.cluster_lod_mode == 'OFF':
++            return
++
++        import _cycles
++        report = _cycles.cluster_lod_report() if hasattr(_cycles, "cluster_lod_report") else ""
++        if report:
++            lines = report.split("\n")
++            box = layout.box()
++            box.label(text=lines[0])
++            max_lines = 20
++            for line in lines[1:max_lines + 1]:
++                box.label(text=line, translate=False)
++            if len(lines) > max_lines + 1:
++                box.label(text="... {:d} more".format(len(lines) - max_lines - 1), translate=False)
++
++
+ class CYCLES_RENDER_PT_curves(CyclesButtonsPanel, Panel):
+     bl_label = "Curves"
+     bl_options = {'DEFAULT_CLOSED'}
+@@ -1551,6 +1595,29 @@ class CYCLES_OBJECT_PT_lightgroup(CyclesButtonsPanel, Panel):
+         sub.operator("scene.view_layer_add_lightgroup", icon='ADD', text="").name = ob.lightgroup
+ 
+ 
++class CYCLES_OBJECT_PT_cluster_lod(CyclesButtonsPanel, Panel):
++    bl_label = "Cluster LOD"
++    bl_context = "object"
++    bl_options = {'DEFAULT_CLOSED'}
++
++    @classmethod
++    def poll(cls, context):
++        ob = context.object
++        return CyclesButtonsPanel.poll(context) and ob and ob.type in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'}
++
++    def draw(self, context):
++        layout = self.layout
++        layout.use_property_split = True
++        layout.use_property_decorate = False
++
++        ob = context.object
++        cscene = context.scene.cycles
++
++        col = layout.column()
++        col.active = cscene.cluster_lod_mode != 'OFF'
++        col.prop(ob.cycles, "cluster_lod", text="Mode")
++
++
+ class CYCLES_OBJECT_PT_visibility(CyclesButtonsPanel, Panel):
+     bl_label = "Visibility"
+     bl_context = "object"
+@@ -2813,6 +2880,7 @@ classes = (
+     CYCLES_RENDER_PT_light_paths_fast_gi,
+     CYCLES_RENDER_PT_volumes,
+     CYCLES_RENDER_PT_subdivision,
++    CYCLES_RENDER_PT_cluster_lod,
+     CYCLES_RENDER_PT_curves,
+     CYCLES_RENDER_PT_curves_viewport_display,
+     CYCLES_RENDER_PT_simplify,
+@@ -2854,6 +2922,7 @@ classes = (
+     CYCLES_OBJECT_PT_shading_gi_approximation,
+     CYCLES_OBJECT_PT_shading_caustics,
+     CYCLES_OBJECT_PT_lightgroup,
++    CYCLES_OBJECT_PT_cluster_lod,
+     CYCLES_OBJECT_PT_visibility,
+     CYCLES_OBJECT_PT_visibility_ray_visibility,
+     CYCLES_OBJECT_PT_visibility_culling,
+diff --git a/intern/cycles/blender/camera.cpp b/intern/cycles/blender/camera.cpp
+index 36c46ae..3fd4b09 100644
+--- a/intern/cycles/blender/camera.cpp
++++ b/intern/cycles/blender/camera.cpp
+@@ -863,6 +863,8 @@ void BlenderSync::sync_camera(const blender::RenderData &b_render,
+   else {
+     *scene->dicing_camera = *cam;
+   }
++
++  sync_cluster_lod_camera(b_render, viewname);
+ }
+ 
+ /* See #rna_RenderEngine_camera_override_get. */
+@@ -906,6 +908,55 @@ blender::Object *BlenderSync::get_dicing_camera_object(blender::View3D *b_v3d,
+   return get_camera_object(b_v3d, b_rv3d);
+ }
+ 
++blender::Object *BlenderSync::get_cluster_lod_camera_object()
++{
++  blender::PointerRNA scene_rna_ptr = RNA_id_pointer_create(&b_scene->id);
++  blender::PointerRNA cscene = RNA_pointer_get(&scene_rna_ptr, "cycles");
++  blender::Object *b_ob =
++      RNA_pointer_get(&cscene, "cluster_lod_camera").data_as<blender::Object>();
++  if (b_ob) {
++    return b_ob;
++  }
++  /* The render camera, also in the viewport, so that the geometry does not change while
++   * navigating and matches the final render. */
++  return get_camera_object(nullptr, nullptr);
++}
++
++void BlenderSync::sync_cluster_lod_camera(const blender::RenderData &b_render,
++                                          const char *viewname)
++{
++  blender::PointerRNA scene_rna_ptr = RNA_id_pointer_create(&b_scene->id);
++  blender::PointerRNA cscene = RNA_pointer_get(&scene_rna_ptr, "cycles");
++
++  blender::Object *b_ob = get_cluster_lod_camera_object();
++  if (b_ob) {
++    BlenderCamera bcam(b_render);
++    bcam.pixelaspect.x = b_render.xasp;
++    bcam.pixelaspect.y = b_render.yasp;
++
++    blender::float4x4 b_ob_matrix;
++    blender_camera_from_object(&bcam, *b_engine, b_render, nullptr, nullptr, *b_ob, *b_data);
++    RE_engine_get_camera_model_matrix(
++        b_engine, b_ob, bcam.use_spherical_stereo, b_ob_matrix.base_ptr());
++    bcam.matrix = get_transform(b_ob_matrix);
++
++    /* Always the render resolution, so that the selection matches the final render. */
++    blender_camera_sync(scene->lod_camera,
++                        nullptr,
++                        &bcam,
++                        render_resolution_x(b_render),
++                        render_resolution_y(b_render),
++                        viewname,
++                        &cscene);
++  }
++  else {
++    *scene->lod_camera = *scene->camera;
++  }
++
++  scene->lod_camera->set_offscreen_dicing_scale(
++      max(RNA_float_get(&cscene, "cluster_lod_offscreen_scale"), 1.0f));
++}
++
+ void BlenderSync::sync_camera_motion(const blender::RenderData &b_render,
+                                      blender::Object *b_ob,
+                                      const int width,
+@@ -1197,6 +1248,8 @@ void BlenderSync::sync_view(const blender::Depsgraph *b_depsgraph,
+   else {
+     *scene->dicing_camera = *scene->camera;
+   }
++
++  sync_cluster_lod_camera(b_render_settings, "");
+ }
+ 
+ BufferParams BlenderSync::get_buffer_params(blender::View3D *b_v3d,
+diff --git a/intern/cycles/blender/geometry.cpp b/intern/cycles/blender/geometry.cpp
+index 33f8435..86b16b6 100644
+--- a/intern/cycles/blender/geometry.cpp
++++ b/intern/cycles/blender/geometry.cpp
+@@ -171,6 +171,16 @@ Geometry *BlenderSync::sync_geometry(BObjectInfo &b_ob_info,
+     sync = geometry_map.update(geom, b_key_id);
+   }
+ 
++  /* Cluster LOD request of the object, synchronize again if it changed. */
++  const int cluster_lod_request = (geom_type == Geometry::MESH) ?
++                                      object_cluster_lod_request(b_ob_info) :
++                                      0;
++  if (!sync && geom_type == Geometry::MESH &&
++      static_cast<Mesh *>(geom)->get_cluster_lod_request() != cluster_lod_request)
++  {
++    sync = true;
++  }
++
+   if (!sync) {
+     /* If transform was applied to geometry, need full update. */
+     if (object_updated && geom->transform_applied) {
+@@ -206,7 +216,7 @@ Geometry *BlenderSync::sync_geometry(BObjectInfo &b_ob_info,
+   /* Store the shaders immediately for the object attribute code. */
+   geom->set_used_shaders(used_shaders);
+ 
+-  auto sync_func = [this, geom_type, b_ob_info, geom]() mutable {
++  auto sync_func = [this, geom_type, b_ob_info, geom, cluster_lod_request]() mutable {
+     if (progress.get_cancel()) {
+       return;
+     }
+@@ -231,7 +241,7 @@ Geometry *BlenderSync::sync_geometry(BObjectInfo &b_ob_info,
+     }
+     else {
+       Mesh *mesh = static_cast<Mesh *>(geom);
+-      sync_mesh(b_ob_info, mesh);
++      sync_mesh(b_ob_info, mesh, cluster_lod_request);
+     }
+   };
+ 
+diff --git a/intern/cycles/blender/mesh.cpp b/intern/cycles/blender/mesh.cpp
+index 1c33c12..046ca2e 100644
+--- a/intern/cycles/blender/mesh.cpp
++++ b/intern/cycles/blender/mesh.cpp
+@@ -1014,7 +1014,7 @@ static void create_subd_mesh(Scene *scene,
+ 
+ /* Sync */
+ 
+-void BlenderSync::sync_mesh(BObjectInfo &b_ob_info, Mesh *mesh)
++void BlenderSync::sync_mesh(BObjectInfo &b_ob_info, Mesh *mesh, const int cluster_lod_request)
+ {
+   /* make a copy of the shaders as the caller in the main thread still need them for syncing the
+    * attributes */
+@@ -1058,6 +1058,25 @@ void BlenderSync::sync_mesh(BObjectInfo &b_ob_info, Mesh *mesh)
+                     false);
+       }
+ 
++      /* Cluster LOD, applied later in GeometryManager::device_update(). In automatic mode it is
++       * skipped for small meshes, meshes that deform (they would be prepared again for every
++       * frame) and meshes being edited in the viewport. */
++      if (cluster_lod_request != 0 &&
++          new_mesh.get_subdivision_type() == Mesh::SUBDIVISION_NONE)
++      {
++        bool use_cluster_lod = true;
++        if (cluster_lod_request == 1) {
++          const bool editing = preview && (b_ob_info.real_object->mode &
++                                           (blender::OB_MODE_EDIT | blender::OB_MODE_SCULPT));
++          use_cluster_lod = new_mesh.num_triangles() >=
++                                size_t(max(cluster_lod.min_triangles, 0)) &&
++                            !editing &&
++                            !ccl::BKE_object_is_deform_modified(b_ob_info, *b_scene, preview);
++        }
++        new_mesh.set_use_cluster_lod(use_cluster_lod);
++        new_mesh.set_cluster_lod_pixel_error(cluster_lod.pixel_error);
++      }
++
+       free_object_to_mesh(b_ob_info, const_cast<blender::Mesh &>(*b_mesh));
+     }
+ 
+@@ -1096,8 +1115,13 @@ void BlenderSync::sync_mesh(BObjectInfo &b_ob_info, Mesh *mesh)
+ 
+   mesh->set_num_subd_faces(new_mesh.get_num_subd_faces());
+ 
++  /* The request is also stored when the mesh is empty, to detect changes in sync_geometry(). */
++  mesh->set_cluster_lod_request(cluster_lod_request);
++  mesh->cluster_lod_pending = mesh->get_use_cluster_lod();
++
+   /* tag update */
+-  const bool rebuild = (mesh->triangles_is_modified()) || (mesh->subd_num_corners_is_modified()) ||
++  const bool rebuild = mesh->cluster_lod_pending || (mesh->triangles_is_modified()) ||
++                       (mesh->subd_num_corners_is_modified()) ||
+                        (mesh->subd_shader_is_modified()) || (mesh->subd_smooth_is_modified()) ||
+                        (mesh->subd_ptex_offset_is_modified()) ||
+                        (mesh->subd_start_corner_is_modified()) ||
+diff --git a/intern/cycles/blender/python.cpp b/intern/cycles/blender/python.cpp
+index 5f9f3a0..0617741 100644
+--- a/intern/cycles/blender/python.cpp
++++ b/intern/cycles/blender/python.cpp
+@@ -30,6 +30,7 @@
+ 
+ #include "DNA_screen_types.h"
+ 
++#include "scene/cluster_lod.h"
+ #include "scene/osl.h"
+ 
+ #ifdef WITH_METAL
+@@ -535,6 +536,12 @@ static PyObject *system_info_func(PyObject * /*self*/, PyObject * /*value*/)
+   return pyunicode_from_string(system_info.c_str());
+ }
+ 
++static PyObject *cluster_lod_report_func(PyObject * /*self*/, PyObject * /*value*/)
++{
++  const string report = cluster_lod_report();
++  return pyunicode_from_string(report.c_str());
++}
++
+ static bool image_parse_filepaths(PyObject *pyfilepaths, vector<string> &filepaths)
+ {
+   if (PyUnicode_Check(pyfilepaths)) {
+@@ -911,6 +918,7 @@ static PyMethodDef methods[] = {
+ #endif
+     {"available_devices", available_devices_func, METH_VARARGS, ""},
+     {"system_info", system_info_func, METH_NOARGS, ""},
++    {"cluster_lod_report", cluster_lod_report_func, METH_NOARGS, ""},
+ 
+     /* Standalone denoising */
+     {"denoise", (PyCFunction)denoise_func, METH_VARARGS | METH_KEYWORDS, ""},
+diff --git a/intern/cycles/blender/sync.cpp b/intern/cycles/blender/sync.cpp
+index 1bd30c7..5ccf0a0 100644
+--- a/intern/cycles/blender/sync.cpp
++++ b/intern/cycles/blender/sync.cpp
+@@ -17,6 +17,7 @@
+ #include "scene/background.h"
+ #include "scene/bake.h"
+ #include "scene/camera.h"
++#include "scene/cluster_lod.h"
+ #include "scene/curves.h"
+ #include "scene/film.h"
+ #include "scene/integrator.h"
+@@ -80,6 +81,7 @@ BlenderSync::BlenderSync(blender::RenderEngine &b_engine,
+   dicing_rate = preview ? RNA_float_get(&cscene, "preview_dicing_rate") :
+                           RNA_float_get(&cscene, "dicing_rate");
+   max_subdivisions = RNA_int_get(&cscene, "max_subdivisions");
++  cluster_lod = read_cluster_lod_settings();
+ }
+ 
+ BlenderSync::~BlenderSync() = default;
+@@ -116,6 +118,10 @@ void BlenderSync::sync_recalc(blender::Depsgraph &b_depsgraph,
+   blender::Object *b_dicing_camera_object = get_dicing_camera_object(b_v3d, b_rv3d);
+   bool dicing_camera_updated = false;
+ 
++  blender::Object *b_lod_camera_object = get_cluster_lod_camera_object();
++  bool lod_camera_updated = false;
++  const bool navigating = region_view3d_navigating_or_transforming(b_rv3d);
++
+   /* Iterate over all IDs in this depsgraph. */
+   blender::DEGIDIterData deg_iter_data{};
+   deg_iter_data.graph = &b_depsgraph;
+@@ -195,6 +201,23 @@ void BlenderSync::sync_recalc(blender::Depsgraph &b_depsgraph,
+               particle_system_map.set_recalc(b_ob);
+             }
+           }
++
++          /* Cluster LOD depends on the transform, select it again once the object stopped
++           * moving. */
++          if (updated_transform && !updated_geometry && cluster_lod.mode != 0) {
++            blender::ID *key = BKE_object_is_modified(*b_ob) ?
++                                   &b_ob->id :
++                                   object_get_data(*b_ob, use_adaptive_subdiv);
++            Geometry *geom = geometry_map.find(GeometryKey(key, Geometry::MESH));
++            if (geom && geom->is_mesh() && static_cast<Mesh *>(geom)->get_use_cluster_lod()) {
++              if (navigating) {
++                cluster_lod_deferred.insert(key);
++              }
++              else {
++                geometry_map.set_recalc(key);
++              }
++            }
++          }
+         }
+         /* Light */
+         else if (is_light) {
+@@ -215,6 +238,9 @@ void BlenderSync::sync_recalc(blender::Depsgraph &b_depsgraph,
+       if (b_dicing_camera_object == b_ob) {
+         dicing_camera_updated = true;
+       }
++      if (b_lod_camera_object == b_ob) {
++        lod_camera_updated = true;
++      }
+     }
+     /* Mesh */
+     else if (b_id->id_type() == blender::ID_ME) {
+@@ -241,6 +267,9 @@ void BlenderSync::sync_recalc(blender::Depsgraph &b_depsgraph,
+       if (b_dicing_camera_object && b_dicing_camera_object->data == b_id) {
+         dicing_camera_updated = true;
+       }
++      if (b_lod_camera_object && b_lod_camera_object->data == b_id) {
++        lod_camera_updated = true;
++      }
+     }
+   }
+   ITER_END;
+@@ -283,6 +312,47 @@ void BlenderSync::sync_recalc(blender::Depsgraph &b_depsgraph,
+     }
+   }
+ 
++  /* Cluster LOD: synchronize meshes again when the settings or the LOD camera changed, or when
++   * objects using it moved. While navigating or transforming in the viewport this is deferred. */
++  {
++    const ClusterLODSettings new_cluster_lod = read_cluster_lod_settings();
++    const bool lod_mode_changed = new_cluster_lod.mode != cluster_lod.mode ||
++                                  new_cluster_lod.min_triangles != cluster_lod.min_triangles;
++    const bool lod_settings_changed = !(new_cluster_lod == cluster_lod);
++    cluster_lod = new_cluster_lod;
++
++    if (lod_camera_updated && navigating) {
++      cluster_lod_camera_deferred = true;
++      lod_camera_updated = false;
++    }
++    else if (!navigating && cluster_lod_camera_deferred) {
++      cluster_lod_camera_deferred = false;
++      lod_camera_updated = true;
++    }
++
++    const bool resync_deferred = !navigating && !cluster_lod_deferred.empty();
++    if (lod_settings_changed || lod_camera_updated || resync_deferred) {
++      for (const pair<const GeometryKey, Geometry *> &iter : geometry_map.key_to_scene_data()) {
++        Geometry *geom = iter.second;
++        if (!geom->is_mesh()) {
++          continue;
++        }
++        const Mesh *mesh = static_cast<const Mesh *>(geom);
++        const bool uses_lod = mesh->get_cluster_lod_request() != 0;
++        if (lod_mode_changed || (uses_lod && (lod_settings_changed || lod_camera_updated)) ||
++            (resync_deferred &&
++             cluster_lod_deferred.count(static_cast<blender::ID *>(iter.first.id))))
++        {
++          geometry_map.set_recalc(iter.first.id);
++          has_updates_ = true;
++        }
++      }
++      if (resync_deferred) {
++        cluster_lod_deferred.clear();
++      }
++    }
++  }
++
+   if (b_v3d) {
+     const BlenderViewportParameters new_viewport_parameters(b_screen, b_v3d, use_developer_ui);
+ 
+@@ -1278,4 +1348,44 @@ DenoiseParams BlenderSync::get_denoise_params(blender::Scene &b_scene,
+   return denoising;
+ }
+ 
++/* Cluster LOD */
++
++BlenderSync::ClusterLODSettings BlenderSync::read_cluster_lod_settings()
++{
++  blender::PointerRNA scene_rna_ptr = RNA_id_pointer_create(&b_scene->id);
++  blender::PointerRNA cscene = RNA_pointer_get(&scene_rna_ptr, "cycles");
++
++  ClusterLODSettings settings;
++  settings.mode = get_enum(cscene, "cluster_lod_mode", 3, 0);
++  settings.pixel_error = preview ? RNA_float_get(&cscene, "preview_cluster_lod_pixel_error") :
++                                   RNA_float_get(&cscene, "cluster_lod_pixel_error");
++  settings.min_triangles = RNA_int_get(&cscene, "cluster_lod_min_triangles");
++  settings.offscreen_scale = RNA_float_get(&cscene, "cluster_lod_offscreen_scale");
++  settings.camera = RNA_pointer_get(&cscene, "cluster_lod_camera").data;
++
++  const int cache_mb = max(RNA_int_get(&cscene, "cluster_lod_cache_size"), 0);
++  cluster_lod_set_cache_limit(size_t(cache_mb) * 1024 * 1024);
++
++  return settings;
++}
++
++int BlenderSync::object_cluster_lod_request(BObjectInfo &b_ob_info)
++{
++  /* No cluster LOD for baking, the mesh needs to match Blender exactly. */
++  if (cluster_lod.mode == 0 || b_bake_target) {
++    return 0;
++  }
++  blender::PointerRNA b_ob_rna_ptr = RNA_id_pointer_create(&b_ob_info.real_object->id);
++  blender::PointerRNA cobject = RNA_pointer_get(&b_ob_rna_ptr, "cycles");
++  /* 0: auto, 1: always, 2: never. */
++  const int object_mode = get_enum(cobject, "cluster_lod", 3, 0);
++  if (object_mode == 2) {
++    return 0;
++  }
++  if (cluster_lod.mode == 1) {
++    return (object_mode == 1) ? 2 : 0;
++  }
++  return (object_mode == 1) ? 2 : 1;
++}
++
+ CCL_NAMESPACE_END
+diff --git a/intern/cycles/blender/sync.h b/intern/cycles/blender/sync.h
+index 3ef1e13..e3936b2 100644
+--- a/intern/cycles/blender/sync.h
++++ b/intern/cycles/blender/sync.h
+@@ -180,7 +180,7 @@ class BlenderSync {
+   void sync_volume(BObjectInfo &b_ob_info, Volume *volume);
+ 
+   /* Mesh */
+-  void sync_mesh(BObjectInfo &b_ob_info, Mesh *mesh);
++  void sync_mesh(BObjectInfo &b_ob_info, Mesh *mesh, int cluster_lod_request = 0);
+   void sync_mesh_motion(BObjectInfo &b_ob_info, Mesh *mesh, int motion_step);
+ 
+   /* Hair */
+@@ -244,6 +244,28 @@ class BlenderSync {
+   blender::Object *get_camera_object(blender::View3D *b_v3d, blender::RegionView3D *b_rv3d);
+   blender::Object *get_dicing_camera_object(blender::View3D *b_v3d, blender::RegionView3D *b_rv3d);
+ 
++  /* Cluster LOD, see scene/cluster_lod.h. */
++  struct ClusterLODSettings {
++    /* 0: off, 1: per object, 2: auto. */
++    int mode = 0;
++    float pixel_error = 1.0f;
++    int min_triangles = 0;
++    float offscreen_scale = 4.0f;
++    void *camera = nullptr;
++
++    bool operator==(const ClusterLODSettings &other) const
++    {
++      return mode == other.mode && pixel_error == other.pixel_error &&
++             min_triangles == other.min_triangles && offscreen_scale == other.offscreen_scale &&
++             camera == other.camera;
++    }
++  };
++  ClusterLODSettings read_cluster_lod_settings();
++  /* 0: none, 1: auto, 2: always, see Mesh::cluster_lod_request. */
++  int object_cluster_lod_request(BObjectInfo &b_ob_info);
++  blender::Object *get_cluster_lod_camera_object();
++  void sync_cluster_lod_camera(const blender::RenderData &b_render, const char *viewname);
++
+   /* variables */
+   blender::RenderEngine *b_engine;
+   blender::Main *b_data;
+@@ -280,6 +302,11 @@ class BlenderSync {
+   float dicing_rate;
+   int max_subdivisions;
+ 
++  ClusterLODSettings cluster_lod;
++  /* Meshes to synchronize again once the viewport stops navigating or transforming. */
++  set<blender::ID *> cluster_lod_deferred;
++  bool cluster_lod_camera_deferred = false;
++
+   struct RenderLayerInfo {
+     string name;
+     blender::Material *material_override = nullptr;
+diff --git a/intern/cycles/scene/CMakeLists.txt b/intern/cycles/scene/CMakeLists.txt
+index 6ab5e08..ea93fef 100644
+--- a/intern/cycles/scene/CMakeLists.txt
++++ b/intern/cycles/scene/CMakeLists.txt
+@@ -16,6 +16,8 @@ set(SRC
+   background.cpp
+   bake.cpp
+   camera.cpp
++  cluster_lod.cpp
++  cluster_lod_core.cpp
+   constant_fold.cpp
+   devicescene.cpp
+   film.cpp
+@@ -63,6 +65,9 @@ set(SRC_HEADERS
+   bake.h
+   background.h
+   camera.h
++  cluster_lod.h
++  cluster_lod_core.h
++  clusterlod.h
+   constant_fold.h
+   devicescene.h
+   film.h
+@@ -123,6 +128,13 @@ if(WITH_CYCLES_OSL)
+   )
+ endif()
+ 
++# Cluster LOD uses meshoptimizer, without it meshes are always rendered at full detail.
++if(TARGET bf::dependencies::optional::meshoptimizer)
++  list(APPEND LIB
++    PRIVATE bf::dependencies::optional::meshoptimizer
++  )
++endif()
++
+ include_directories(${INC})
+ include_directories(SYSTEM ${INC_SYS})
+ 
+diff --git a/intern/cycles/scene/cluster_lod.cpp b/intern/cycles/scene/cluster_lod.cpp
+new file mode 100644
+index 0000000..ec0a171
+--- /dev/null
++++ b/intern/cycles/scene/cluster_lod.cpp
+@@ -0,0 +1,555 @@
++/* SPDX-FileCopyrightText: 2026 Blender Foundation
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++#include "scene/cluster_lod.h"
++#include "scene/attribute.h"
++#include "scene/camera.h"
++#include "scene/cluster_lod_core.h"
++#include "scene/mesh.h"
++
++#include "util/log.h"
++#include "util/math.h"
++#include "util/thread.h"
++#include "util/time.h"
++
++#include <algorithm>
++#include <atomic>
++#include <cfloat>
++#include <cmath>
++#include <cstring>
++
++CCL_NAMESPACE_BEGIN
++
++namespace {
++
++/* Exact projection for this many of the nearest objects, a conservative bound for the rest. */
++constexpr size_t EXACT_INSTANCES = 8;
++
++std::atomic<size_t> g_cache_limit = size_t(4096) * 1024 * 1024;
++
++struct Report {
++  thread_mutex mutex;
++  vector<string> lines;
++  size_t num_applied = 0;
++  size_t tris_before = 0;
++  size_t tris_after = 0;
++};
++
++Report &report()
++{
++  static Report report;
++  return report;
++}
++
++bool element_is_supported(const AttributeElement element)
++{
++  return (element & (ATTR_ELEMENT_VERTEX | ATTR_ELEMENT_CORNER | ATTR_ELEMENT_FACE |
++                     ATTR_ELEMENT_MESH | ATTR_ELEMENT_OBJECT)) != 0 &&
++         (element & (ATTR_ELEMENT_VOXEL | ATTR_ELEMENT_CURVE | ATTR_ELEMENT_CURVE_KEY)) == 0;
++}
++
++/* Number of elements an attribute of the mesh is expected to have, 0 for other domains. */
++size_t expected_size(const AttributeElement element, const size_t num_verts, const size_t num_tris)
++{
++  if (element & ATTR_ELEMENT_VERTEX) {
++    return num_verts;
++  }
++  if (element & ATTR_ELEMENT_CORNER) {
++    return num_tris * 3;
++  }
++  if (element & ATTR_ELEMENT_FACE) {
++    return num_tris;
++  }
++  return 0;
++}
++
++float max_scale(const Transform &tfm)
++{
++  const float sx = len(make_float3(tfm.x.x, tfm.y.x, tfm.z.x));
++  const float sy = len(make_float3(tfm.x.y, tfm.y.y, tfm.z.y));
++  const float sz = len(make_float3(tfm.x.z, tfm.y.z, tfm.z.z));
++  return max(max(sx, sy), sz);
++}
++
++float distance_to_box(const float3 p, const float3 bmin, const float3 bmax)
++{
++  const float3 d = max(max(bmin - p, p - bmax), zero_float3());
++  return len(d);
++}
++
++/* Is the simplified version of every group detailed enough for all instances. */
++void compute_coarse_ok(const cluster_lod::Hierarchy &h,
++                       Camera *camera,
++                       const float pixel_error,
++                       const vector<Transform> &instances,
++                       const float3 local_min,
++                       const float3 local_max,
++                       std::vector<uint8_t> &r_ok)
++{
++  const size_t num_groups = h.groups.size();
++  r_ok.assign(num_groups, 0);
++
++  const Transform &cam_tfm = camera->get_matrix();
++  const float3 cam_pos = transform_get_column(&cam_tfm, 3);
++  float3 cam_dir = transform_get_column(&cam_tfm, 2);
++  cam_dir = (len_squared(cam_dir) > 0.0f) ? normalize(cam_dir) : make_float3(0.0f, 0.0f, 1.0f);
++
++  /* Sort the instances by the distance of their bounds to the camera. */
++  vector<std::pair<float, size_t>> order(instances.size());
++  for (size_t i = 0; i < instances.size(); i++) {
++    const Transform &tfm = instances[i];
++    float3 wmin = make_float3(FLT_MAX, FLT_MAX, FLT_MAX);
++    float3 wmax = make_float3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
++    for (int corner = 0; corner < 8; corner++) {
++      const float3 p = make_float3((corner & 1) ? local_max.x : local_min.x,
++                                   (corner & 2) ? local_max.y : local_min.y,
++                                   (corner & 4) ? local_max.z : local_min.z);
++      const float3 w = transform_point(&tfm, p);
++      wmin = min(wmin, w);
++      wmax = max(wmax, w);
++    }
++    float d = distance_to_box(cam_pos, wmin, wmax);
++    if (!std::isfinite(d)) {
++      d = 0.0f;
++    }
++    order[i] = {d, i};
++  }
++  std::sort(order.begin(), order.end());
++
++  const size_t num_exact = std::min(order.size(), EXACT_INSTANCES);
++
++  /* Conservative bound for the other instances: the nearest of them, with the largest scale,
++   * straight ahead of the camera where the pixel footprint is smallest. */
++  bool have_rest = order.size() > num_exact;
++  float rest_scale = 0.0f;
++  float rest_raster = 0.0f;
++  if (have_rest) {
++    for (size_t i = num_exact; i < order.size(); i++) {
++      rest_scale = max(rest_scale, max_scale(instances[order[i].second]));
++    }
++    const float rest_dist = order[num_exact].first;
++    rest_raster = (rest_dist > 0.0f) ?
++                      camera->world_to_raster_size(cam_pos + cam_dir * rest_dist) :
++                      0.0f;
++    if (!(rest_raster > 0.0f) || !std::isfinite(rest_raster) || !std::isfinite(rest_scale)) {
++      /* Too close to tell: every group stays at full detail. */
++      return;
++    }
++  }
++
++  vector<float> exact_scale(num_exact);
++  for (size_t i = 0; i < num_exact; i++) {
++    exact_scale[i] = max_scale(instances[order[i].second]);
++  }
++
++  for (size_t g = 0; g < num_groups; g++) {
++    const cluster_lod::GroupBounds &b = h.groups[g];
++    if (!(b.error < FLT_MAX)) {
++      continue;
++    }
++    const float3 center = make_float3(b.center[0], b.center[1], b.center[2]);
++
++    bool ok = true;
++    for (size_t i = 0; i < num_exact && ok; i++) {
++      const Transform &tfm = instances[order[i].second];
++      const float scale = exact_scale[i];
++      const float3 c = transform_point(&tfm, center);
++      const float r = b.radius * scale;
++      const float3 to_center = c - cam_pos;
++      const float dist = len(to_center);
++      if (!(dist > r)) {
++        /* Camera inside the bounds. */
++        ok = false;
++        break;
++      }
++      /* Nearest point of the bounds, where the pixel footprint is smallest. */
++      const float3 p = c - to_center * (r / dist);
++      const float raster = camera->world_to_raster_size(p);
++      ok = (raster > 0.0f) && (b.error * scale <= pixel_error * raster);
++    }
++    if (ok && have_rest) {
++      ok = b.error * rest_scale <= pixel_error * rest_raster;
++    }
++    r_ok[g] = ok ? 1 : 0;
++  }
++}
++
++/* Gather `count` elements of `size` bytes from `src` at the given element indices. */
++void gather(const char *src,
++            const size_t size,
++            const uint32_t *index,
++            const size_t count,
++            vector<char> &r_dst)
++{
++  r_dst.resize(count * size);
++  char *dst = r_dst.data();
++  for (size_t i = 0; i < count; i++) {
++    memcpy(dst + i * size, src + size_t(index[i]) * size, size);
++  }
++}
++
++}  // namespace
++
++const char *cluster_lod_unsupported_reason(const Mesh *mesh)
++{
++  if (mesh->get_subdivision_type() != Mesh::SUBDIVISION_NONE) {
++    return "adaptive subdivision";
++  }
++  if (mesh->has_heightfield()) {
++    return "heightfield material";
++  }
++  if (mesh->has_true_displacement()) {
++    return "material with true displacement";
++  }
++  if (mesh->num_triangles() == 0) {
++    return "no triangles";
++  }
++
++  const size_t num_verts = mesh->num_verts();
++  const size_t num_tris = mesh->num_triangles();
++  for (const Attribute &attr : mesh->attributes.attributes) {
++    if (!element_is_supported(attr.element)) {
++      return "unsupported attribute domain";
++    }
++    const size_t expected = expected_size(attr.element, num_verts, num_tris);
++    if (expected != 0 && size_t(attr.size) != expected) {
++      return "unexpected attribute size";
++    }
++    if (expected != 0 && attr.size > 0) {
++      for (int step = 0; step < attr.num_motion_steps(); step++) {
++        if (attr.data(step) == nullptr) {
++          return "missing attribute data";
++        }
++      }
++    }
++  }
++  if (mesh->get_shader().size() != num_tris || mesh->get_smooth().size() != num_tris) {
++    return "unexpected face data size";
++  }
++  return nullptr;
++}
++
++void cluster_lod_apply(Mesh *mesh,
++                       const ClusterLODParams &params,
++                       const vector<Transform> &instances,
++                       ClusterLODResult &r_result)
++{
++  const double start_time = time_dt();
++  r_result = ClusterLODResult();
++  r_result.tris_before = mesh->num_triangles();
++  r_result.tris_after = r_result.tris_before;
++
++  if (const char *reason = cluster_lod_unsupported_reason(mesh)) {
++    r_result.reason = reason;
++    return;
++  }
++  if (params.camera == nullptr) {
++    r_result.reason = "no camera";
++    return;
++  }
++  if (instances.empty()) {
++    r_result.reason = "not used by any object";
++    return;
++  }
++
++  const size_t num_verts = mesh->num_verts();
++  const size_t num_tris = mesh->num_triangles();
++  const packed_float3 *positions = mesh->get_position();
++  if (positions == nullptr) {
++    r_result.reason = "no positions";
++    return;
++  }
++
++  /* Input of the hierarchy: positions, triangles, and the data of corners and faces that must be
++   * preserved exactly. */
++  cluster_lod::BuildInput input;
++  input.num_verts = num_verts;
++  input.positions = reinterpret_cast<const float *>(positions);
++  input.position_stride = sizeof(packed_float3);
++  input.num_tris = num_tris;
++  input.triangles = mesh->get_triangles().data();
++
++  for (const Attribute &attr : mesh->attributes.attributes) {
++    const size_t size = attr.data_sizeof();
++    if (attr.size == 0 || size == 0) {
++      continue;
++    }
++    for (int step = 0; step < attr.num_motion_steps(); step++) {
++      cluster_lod::ByteStream stream;
++      stream.data = static_cast<const uint8_t *>(attr.data(step));
++      stream.stride = size;
++      stream.size = size;
++      if (attr.element & ATTR_ELEMENT_CORNER) {
++        input.corner_streams.push_back(stream);
++      }
++      else if (attr.element & ATTR_ELEMENT_FACE) {
++        input.face_streams.push_back(stream);
++      }
++    }
++  }
++  {
++    cluster_lod::ByteStream shader;
++    shader.data = reinterpret_cast<const uint8_t *>(mesh->get_shader().data());
++    shader.stride = sizeof(int);
++    shader.size = sizeof(int);
++    input.face_streams.push_back(shader);
++
++    cluster_lod::ByteStream smooth;
++    smooth.data = reinterpret_cast<const uint8_t *>(mesh->get_smooth().data());
++    smooth.stride = sizeof(bool);
++    smooth.size = sizeof(bool);
++    input.face_streams.push_back(smooth);
++  }
++
++  /* Find or build the hierarchy. */
++  uint64_t key[2];
++  cluster_lod::compute_key(input, key);
++  std::shared_ptr<const cluster_lod::Hierarchy> hierarchy = cluster_lod::cache_find(key);
++  if (hierarchy) {
++    r_result.cached = true;
++  }
++  else {
++    const cluster_lod::BuildGuard guard(num_tris);
++    /* Another thread may have built it while waiting. */
++    hierarchy = cluster_lod::cache_find(key);
++    if (hierarchy) {
++      r_result.cached = true;
++    }
++    else {
++      auto built = std::make_shared<cluster_lod::Hierarchy>();
++      const cluster_lod::BuildStatus status = cluster_lod::build_hierarchy(input, *built, nullptr);
++      if (status != cluster_lod::BuildStatus::OK) {
++        r_result.reason = cluster_lod::build_status_string(status);
++        r_result.time = time_dt() - start_time;
++        return;
++      }
++      built->key[0] = key[0];
++      built->key[1] = key[1];
++      hierarchy = built;
++      cluster_lod::cache_add(hierarchy, g_cache_limit.load());
++    }
++  }
++
++  const cluster_lod::Hierarchy &h = *hierarchy;
++  if (h.num_source_verts != num_verts || h.num_source_tris != num_tris) {
++    /* Can only happen with a hash collision. */
++    r_result.reason = "cache mismatch";
++    return;
++  }
++
++  /* Bounds of the mesh in object space. */
++  float3 local_min = make_float3(FLT_MAX, FLT_MAX, FLT_MAX);
++  float3 local_max = make_float3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
++  for (size_t v = 0; v < num_verts; v++) {
++    const float3 p = positions[v];
++    local_min = min(local_min, p);
++    local_max = max(local_max, p);
++  }
++
++  /* Select the cut. */
++  const float pixel_error = clamp(mesh->get_cluster_lod_pixel_error(), 0.01f, 1000.0f);
++  std::vector<uint8_t> coarse_ok;
++  compute_coarse_ok(h, params.camera, pixel_error, instances, local_min, local_max, coarse_ok);
++  std::vector<uint32_t> selected;
++  cluster_lod::select_clusters(h, coarse_ok, selected);
++
++  const size_t new_num_tris = cluster_lod::selected_triangles(h, selected);
++  if (new_num_tris == 0 || new_num_tris >= num_tris) {
++    r_result.reason = "full detail needed";
++    r_result.time = time_dt() - start_time;
++    return;
++  }
++
++  /* Source wedge and partition of every new triangle, with bounds checks so that a damaged
++   * hierarchy can never produce out of range indices. */
++  vector<uint32_t> tri_wedges(new_num_tris * 3);
++  vector<uint32_t> face_src(new_num_tris);
++  {
++    size_t t = 0;
++    for (const uint32_t c : selected) {
++      const cluster_lod::Cluster &cluster = h.clusters[c];
++      if (size_t(cluster.index_offset) + cluster.index_count > h.indices.size() ||
++          cluster.partition >= h.partition_triangle.size())
++      {
++        r_result.reason = "invalid hierarchy";
++        return;
++      }
++      const uint32_t face = h.partition_triangle[cluster.partition];
++      if (face >= num_tris || cluster.index_count % 3 != 0 || t + cluster.index_count / 3 > new_num_tris) {
++        r_result.reason = "invalid hierarchy";
++        return;
++      }
++      for (uint32_t i = 0; i < cluster.index_count; i += 3, t++) {
++        for (int k = 0; k < 3; k++) {
++          const uint32_t w = h.indices[cluster.index_offset + i + k];
++          if (w >= h.wedge_vertex.size() || h.wedge_vertex[w] >= num_verts ||
++              h.wedge_corner[w] >= num_tris * 3)
++          {
++            r_result.reason = "invalid hierarchy";
++            return;
++          }
++          tri_wedges[t * 3 + k] = w;
++        }
++        face_src[t] = face;
++      }
++    }
++    if (t != new_num_tris) {
++      r_result.reason = "invalid hierarchy";
++      return;
++    }
++  }
++
++  /* Compact the used vertices, in order of first use. */
++  vector<uint32_t> vertex_map(num_verts, UINT32_MAX);
++  vector<uint32_t> vertex_src;
++  vertex_src.reserve(new_num_tris);
++  vector<uint32_t> corner_src(new_num_tris * 3);
++  array<int> new_triangles(new_num_tris * 3);
++  for (size_t i = 0; i < new_num_tris * 3; i++) {
++    const uint32_t w = tri_wedges[i];
++    const uint32_t v = h.wedge_vertex[w];
++    if (vertex_map[v] == UINT32_MAX) {
++      vertex_map[v] = uint32_t(vertex_src.size());
++      vertex_src.push_back(v);
++    }
++    new_triangles[i] = int(vertex_map[v]);
++    corner_src[i] = h.wedge_corner[w];
++  }
++  tri_wedges.clear();
++  tri_wedges.shrink_to_fit();
++  vertex_map.clear();
++  vertex_map.shrink_to_fit();
++
++  const size_t new_num_verts = vertex_src.size();
++
++  /* Face data. */
++  array<int> new_shader(new_num_tris);
++  array<bool> new_smooth(new_num_tris);
++  {
++    const array<int> &shader = mesh->get_shader();
++    const array<bool> &smooth = mesh->get_smooth();
++    for (size_t t = 0; t < new_num_tris; t++) {
++      new_shader[t] = shader[face_src[t]];
++      new_smooth[t] = smooth[face_src[t]];
++    }
++  }
++
++  /* Attributes. Everything was validated above, nothing below can fail. */
++  vector<vector<char>> steps;
++  for (Attribute &attr : mesh->attributes.attributes) {
++    const uint32_t *index = nullptr;
++    size_t count = 0;
++    if (attr.element & ATTR_ELEMENT_VERTEX) {
++      index = vertex_src.data();
++      count = new_num_verts;
++    }
++    else if (attr.element & ATTR_ELEMENT_CORNER) {
++      index = corner_src.data();
++      count = new_num_tris * 3;
++    }
++    else if (attr.element & ATTR_ELEMENT_FACE) {
++      index = face_src.data();
++      count = new_num_tris;
++    }
++    else {
++      /* Per mesh or object data does not change. */
++      continue;
++    }
++
++    const size_t size = attr.data_sizeof();
++    const int num_steps = attr.num_motion_steps();
++    if (attr.size == 0 || size == 0) {
++      /* Excluded by cluster_lod_unsupported_reason(). */
++      continue;
++    }
++
++    steps.resize(num_steps);
++    for (int step = 0; step < num_steps; step++) {
++      gather(static_cast<const char *>(attr.data(step)), size, index, count, steps[step]);
++    }
++    attr.resize(count);
++    for (int step = 0; step < num_steps; step++) {
++      char *dst = static_cast<char *>(attr.data_for_write(step));
++      if (dst != nullptr) {
++        memcpy(dst, steps[step].data(), count * size);
++      }
++    }
++    attr.modified = true;
++  }
++  steps.clear();
++
++  mesh->set_triangles(new_triangles);
++  mesh->set_shader(new_shader);
++  mesh->set_smooth(new_smooth);
++
++  r_result.applied = true;
++  r_result.tris_after = new_num_tris;
++  r_result.time = time_dt() - start_time;
++}
++
++void cluster_lod_set_cache_limit(const size_t bytes)
++{
++  if (g_cache_limit.exchange(bytes) != bytes) {
++    cluster_lod::cache_trim(bytes);
++  }
++}
++
++void cluster_lod_report_begin()
++{
++  Report &r = report();
++  const thread_scoped_lock lock(r.mutex);
++  r.lines.clear();
++  r.num_applied = 0;
++  r.tris_before = 0;
++  r.tris_after = 0;
++}
++
++void cluster_lod_report_add(const string &name, const ClusterLODResult &result)
++{
++  string line;
++  if (result.applied) {
++    line = string_printf("%s: %s -> %s triangles (%.2fs%s)",
++                         name.c_str(),
++                         string_human_readable_number(result.tris_before).c_str(),
++                         string_human_readable_number(result.tris_after).c_str(),
++                         result.time,
++                         result.cached ? ", cached" : "");
++  }
++  else {
++    line = string_printf("%s: full detail, %s", name.c_str(), result.reason.c_str());
++  }
++  LOG_INFO << "Cluster LOD " << line;
++
++  Report &r = report();
++  const thread_scoped_lock lock(r.mutex);
++  r.lines.push_back(line);
++  if (result.applied) {
++    r.num_applied++;
++  }
++  r.tris_before += result.tris_before;
++  r.tris_after += result.tris_after;
++}
++
++string cluster_lod_report()
++{
++  Report &r = report();
++  const thread_scoped_lock lock(r.mutex);
++  if (r.lines.empty()) {
++    return "";
++  }
++  vector<string> lines = r.lines;
++  std::sort(lines.begin(), lines.end());
++  string text = string_printf("%zu of %zu meshes simplified, %s -> %s triangles, cache %s",
++                              r.num_applied,
++                              r.lines.size(),
++                              string_human_readable_number(r.tris_before).c_str(),
++                              string_human_readable_number(r.tris_after).c_str(),
++                              string_human_readable_size(cluster_lod::cache_bytes()).c_str());
++  for (const string &line : lines) {
++    text += "\n" + line;
++  }
++  return text;
++}
++
++CCL_NAMESPACE_END
+diff --git a/intern/cycles/scene/cluster_lod.h b/intern/cycles/scene/cluster_lod.h
+new file mode 100644
+index 0000000..035b8c9
+--- /dev/null
++++ b/intern/cycles/scene/cluster_lod.h
+@@ -0,0 +1,58 @@
++/* SPDX-FileCopyrightText: 2026 Blender Foundation
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++#pragma once
++
++/* Cluster LOD for meshes, see cluster_lod_core.h for the algorithm.
++ *
++ * Meshes with Mesh::use_cluster_lod are replaced by a view dependent selection of their
++ * triangles in GeometryManager::device_update(), at the same point where adaptive subdivision
++ * meshes are tessellated: after the mesh was synchronized from the host and before the
++ * BVH is built. The selection only depends on the LOD camera, the transforms of the objects
++ * using the mesh and the pixel error, so a mesh is only updated when it is synchronized again. */
++
++#include "util/string.h"
++#include "util/transform.h"
++#include "util/vector.h"
++
++CCL_NAMESPACE_BEGIN
++
++class Camera;
++class Mesh;
++
++struct ClusterLODParams {
++  /* Camera to measure the error in pixels with, already updated. */
++  Camera *camera = nullptr;
++};
++
++struct ClusterLODResult {
++  bool applied = false;
++  /* The hierarchy came from the cache. */
++  bool cached = false;
++  size_t tris_before = 0;
++  size_t tris_after = 0;
++  double time = 0.0;
++  /* Why the mesh kept its full detail, empty if applied. */
++  string reason;
++};
++
++/* Why the mesh can't use cluster LOD, nullptr if it can. */
++const char *cluster_lod_unsupported_reason(const Mesh *mesh);
++
++/* Replace the triangles of the mesh by the selection for the camera and the object to world
++ * transforms of all objects using the mesh. The mesh is left untouched if it can't be done. */
++void cluster_lod_apply(Mesh *mesh,
++                       const ClusterLODParams &params,
++                       const vector<Transform> &instances,
++                       ClusterLODResult &r_result);
++
++/* Memory limit for hierarchies kept between updates, 0 disables keeping them. */
++void cluster_lod_set_cache_limit(size_t bytes);
++
++/* Human readable report of the last update with cluster LOD meshes, for the user interface. */
++void cluster_lod_report_begin();
++void cluster_lod_report_add(const string &name, const ClusterLODResult &result);
++string cluster_lod_report();
++
++CCL_NAMESPACE_END
+diff --git a/intern/cycles/scene/cluster_lod_core.cpp b/intern/cycles/scene/cluster_lod_core.cpp
+new file mode 100644
+index 0000000..6c5c552
+--- /dev/null
++++ b/intern/cycles/scene/cluster_lod_core.cpp
+@@ -0,0 +1,761 @@
++/* SPDX-FileCopyrightText: 2026 Blender Foundation
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++#include "scene/cluster_lod_core.h"
++
++#include <algorithm>
++#include <cfloat>
++#include <cmath>
++#include <cstring>
++#include <list>
++#include <mutex>
++#include <unordered_map>
++
++#ifdef WITH_MESHOPTIMIZER
++#  include <meshoptimizer.h>
++#  define CLUSTERLOD_IMPLEMENTATION
++#  include "scene/clusterlod.h"
++#endif
++
++namespace ccl::cluster_lod {
++
++const char *build_status_string(const BuildStatus status)
++{
++  switch (status) {
++    case BuildStatus::OK:
++      return "ok";
++    case BuildStatus::EMPTY:
++      return "no triangles";
++    case BuildStatus::NO_MESHOPTIMIZER:
++      return "built without meshoptimizer";
++    case BuildStatus::INVALID_INDEX:
++      return "invalid triangle indices";
++    case BuildStatus::INVALID_POSITION:
++      return "invalid vertex positions";
++    case BuildStatus::TOO_MANY_PARTITIONS:
++      return "too many materials or face attribute regions";
++    case BuildStatus::TOO_LARGE:
++      return "too many triangles";
++    case BuildStatus::CANCELLED:
++      return "cancelled";
++  }
++  return "unknown";
++}
++
++size_t Hierarchy::memory_bytes() const
++{
++  return sizeof(Hierarchy) + wedge_vertex.capacity() * sizeof(uint32_t) +
++         wedge_corner.capacity() * sizeof(uint32_t) +
++         partition_triangle.capacity() * sizeof(uint32_t) +
++         groups.capacity() * sizeof(GroupBounds) + group_begin.capacity() * sizeof(uint32_t) +
++         clusters.capacity() * sizeof(Cluster) + indices.capacity() * sizeof(uint32_t);
++}
++
++/* -------------------------------------------------------------------- */
++/* Hashing. */
++
++namespace {
++
++constexpr uint64_t P1 = 0x9E3779B185EBCA87ull;
++constexpr uint64_t P2 = 0xC2B2AE3D27D4EB4Full;
++constexpr uint64_t P3 = 0x165667B19E3779F9ull;
++constexpr uint64_t P4 = 0x85EBCA77C2B2AE63ull;
++
++inline uint64_t rotl64(const uint64_t x, const int r)
++{
++  return (x << r) | (x >> (64 - r));
++}
++
++inline uint64_t fmix64(uint64_t h)
++{
++  h ^= h >> 33;
++  h *= 0xFF51AFD7ED558CCDull;
++  h ^= h >> 33;
++  h *= 0xC4CEB9FE1A85EC53ull;
++  h ^= h >> 33;
++  return h;
++}
++
++inline uint64_t read64(const uint8_t *p)
++{
++  uint64_t v;
++  memcpy(&v, p, sizeof(v));
++  return v;
++}
++
++/* Streaming 128 bit hash with four independent lanes (in the style of xxHash), fast enough to
++ * hash the full input of large meshes every time they are synchronized. */
++class Hash128 {
++ public:
++  void update(const void *data, size_t len)
++  {
++    const uint8_t *p = static_cast<const uint8_t *>(data);
++    total_ += len;
++
++    if (buf_len_ > 0) {
++      const size_t n = std::min(len, sizeof(buf_) - buf_len_);
++      memcpy(buf_ + buf_len_, p, n);
++      buf_len_ += n;
++      p += n;
++      len -= n;
++      if (buf_len_ < sizeof(buf_)) {
++        return;
++      }
++      stripe(buf_);
++      buf_len_ = 0;
++    }
++
++    while (len >= 32) {
++      stripe(p);
++      p += 32;
++      len -= 32;
++    }
++
++    if (len > 0) {
++      memcpy(buf_, p, len);
++      buf_len_ = len;
++    }
++  }
++
++  void update_u64(const uint64_t v)
++  {
++    update(&v, sizeof(v));
++  }
++
++  /* Hash `count` elements of a strided stream. */
++  void update_stream(const ByteStream &stream, const size_t count)
++  {
++    if (stream.size == 0 || count == 0) {
++      return;
++    }
++    if (stream.stride == stream.size) {
++      update(stream.data, stream.size * count);
++      return;
++    }
++    for (size_t i = 0; i < count; i++) {
++      update(stream.data + i * stream.stride, stream.size);
++    }
++  }
++
++  void finish(uint64_t r_key[2])
++  {
++    uint64_t a[4] = {acc_[0], acc_[1], acc_[2], acc_[3]};
++    /* Tail, zero padded. The total length is mixed in below, so padding is unambiguous. */
++    if (buf_len_ > 0) {
++      uint8_t tail[32] = {};
++      memcpy(tail, buf_, buf_len_);
++      for (int i = 0; i < 4; i++) {
++        a[i] = round(a[i], read64(tail + i * 8));
++      }
++    }
++    const uint64_t h = rotl64(a[0], 1) + rotl64(a[1], 7) + rotl64(a[2], 12) + rotl64(a[3], 18);
++    r_key[0] = fmix64(h ^ (total_ * P3) ^ fmix64(a[0] + a[2]));
++    r_key[1] = fmix64(rotl64(h, 29) + total_ + fmix64(a[1] ^ rotl64(a[3], 31)) * P4);
++  }
++
++ private:
++  static uint64_t round(uint64_t acc, const uint64_t input)
++  {
++    acc += input * P2;
++    acc = rotl64(acc, 31);
++    acc *= P1;
++    return acc;
++  }
++
++  void stripe(const uint8_t *p)
++  {
++    acc_[0] = round(acc_[0], read64(p + 0));
++    acc_[1] = round(acc_[1], read64(p + 8));
++    acc_[2] = round(acc_[2], read64(p + 16));
++    acc_[3] = round(acc_[3], read64(p + 24));
++  }
++
++  uint64_t acc_[4] = {P1 + P2, P2, 0, uint64_t(0) - P1};
++  uint8_t buf_[32] = {};
++  size_t buf_len_ = 0;
++  uint64_t total_ = 0;
++};
++
++/* Hash of the bytes of one element of all streams, for fast comparison of corners and faces. */
++inline uint64_t element_hash(const std::vector<ByteStream> &streams, const size_t i)
++{
++  uint64_t h = 0x27D4EB2F165667C5ull;
++  for (const ByteStream &s : streams) {
++    const uint8_t *p = s.data + i * s.stride;
++    size_t n = s.size;
++    while (n >= 8) {
++      h = fmix64(h ^ read64(p)) * P1;
++      p += 8;
++      n -= 8;
++    }
++    if (n > 0) {
++      uint64_t v = 0;
++      memcpy(&v, p, n);
++      h = fmix64(h ^ v ^ (uint64_t(n) << 56)) * P1;
++    }
++  }
++  return fmix64(h);
++}
++
++inline bool elements_equal(const std::vector<ByteStream> &streams, const size_t a, const size_t b)
++{
++  for (const ByteStream &s : streams) {
++    if (memcmp(s.data + a * s.stride, s.data + b * s.stride, s.size) != 0) {
++      return false;
++    }
++  }
++  return true;
++}
++
++}  // namespace
++
++void compute_key(const BuildInput &input, uint64_t r_key[2])
++{
++  Hash128 hash;
++  hash.update_u64(HIERARCHY_VERSION);
++  hash.update_u64(CLUSTER_MAX_TRIANGLES);
++  hash.update_u64(input.min_partition_triangles);
++  hash.update_u64(input.num_verts);
++  hash.update_u64(input.num_tris);
++  hash.update_u64(input.corner_streams.size());
++  hash.update_u64(input.face_streams.size());
++
++  ByteStream positions;
++  positions.data = reinterpret_cast<const uint8_t *>(input.positions);
++  positions.stride = input.position_stride;
++  positions.size = 3 * sizeof(float);
++  hash.update_stream(positions, input.num_verts);
++
++  hash.update(input.triangles, input.num_tris * 3 * sizeof(int));
++
++  for (const ByteStream &s : input.corner_streams) {
++    hash.update_u64(s.size);
++    hash.update_stream(s, input.num_tris * 3);
++  }
++  for (const ByteStream &s : input.face_streams) {
++    hash.update_u64(s.size);
++    hash.update_stream(s, input.num_tris);
++  }
++
++  hash.finish(r_key);
++}
++
++/* -------------------------------------------------------------------- */
++/* Building. */
++
++namespace {
++
++/* Assign a wedge to every corner. Wedges of a vertex are numbered consecutively, so the result
++ * only depends on the input. */
++void build_wedges(const BuildInput &input,
++                  Hierarchy &h,
++                  std::vector<uint32_t> &r_corner_wedge)
++{
++  const size_t num_corners = input.num_tris * 3;
++  r_corner_wedge.resize(num_corners);
++
++  if (input.corner_streams.empty()) {
++    /* One wedge per vertex. */
++    h.wedge_vertex.resize(input.num_verts);
++    h.wedge_corner.assign(input.num_verts, UINT32_MAX);
++    for (size_t v = 0; v < input.num_verts; v++) {
++      h.wedge_vertex[v] = uint32_t(v);
++    }
++    for (size_t c = 0; c < num_corners; c++) {
++      const uint32_t v = uint32_t(input.triangles[c]);
++      r_corner_wedge[c] = v;
++      if (h.wedge_corner[v] == UINT32_MAX) {
++        h.wedge_corner[v] = uint32_t(c);
++      }
++    }
++    return;
++  }
++
++  /* Corners of every vertex. */
++  std::vector<uint32_t> offset(input.num_verts + 1, 0);
++  for (size_t c = 0; c < num_corners; c++) {
++    offset[size_t(input.triangles[c]) + 1]++;
++  }
++  for (size_t v = 0; v < input.num_verts; v++) {
++    offset[v + 1] += offset[v];
++  }
++  std::vector<uint32_t> corners(num_corners);
++  {
++    std::vector<uint32_t> fill(offset.begin(), offset.end() - 1);
++    for (size_t c = 0; c < num_corners; c++) {
++      corners[fill[size_t(input.triangles[c])]++] = uint32_t(c);
++    }
++  }
++
++  h.wedge_vertex.clear();
++  h.wedge_corner.clear();
++  h.wedge_vertex.reserve(input.num_verts + input.num_verts / 4);
++  h.wedge_corner.reserve(input.num_verts + input.num_verts / 4);
++
++  struct LocalWedge {
++    uint64_t hash;
++    uint32_t corner;
++    uint32_t wedge;
++  };
++  std::vector<LocalWedge> local;
++
++  for (size_t v = 0; v < input.num_verts; v++) {
++    local.clear();
++    for (uint32_t i = offset[v]; i < offset[v + 1]; i++) {
++      const uint32_t c = corners[i];
++      const uint64_t hc = element_hash(input.corner_streams, c);
++      uint32_t wedge = UINT32_MAX;
++      for (const LocalWedge &lw : local) {
++        if (lw.hash == hc && elements_equal(input.corner_streams, lw.corner, c)) {
++          wedge = lw.wedge;
++          break;
++        }
++      }
++      if (wedge == UINT32_MAX) {
++        wedge = uint32_t(h.wedge_vertex.size());
++        h.wedge_vertex.push_back(uint32_t(v));
++        h.wedge_corner.push_back(c);
++        local.push_back({hc, c, wedge});
++      }
++      r_corner_wedge[c] = wedge;
++    }
++  }
++}
++
++/* Assign a partition to every triangle. Returns false if there are too many. */
++bool build_partitions(const BuildInput &input,
++                      Hierarchy &h,
++                      std::vector<uint32_t> &r_tri_partition)
++{
++  r_tri_partition.assign(input.num_tris, 0);
++  h.partition_triangle.clear();
++
++  if (input.face_streams.empty()) {
++    h.partition_triangle.push_back(0);
++    return true;
++  }
++
++  std::unordered_map<uint64_t, std::vector<uint32_t>> by_hash;
++  for (size_t t = 0; t < input.num_tris; t++) {
++    const uint64_t ht = element_hash(input.face_streams, t);
++    std::vector<uint32_t> &candidates = by_hash[ht];
++    uint32_t partition = UINT32_MAX;
++    for (const uint32_t p : candidates) {
++      if (elements_equal(input.face_streams, h.partition_triangle[p], t)) {
++        partition = p;
++        break;
++      }
++    }
++    if (partition == UINT32_MAX) {
++      if (h.partition_triangle.size() >= input.max_partitions) {
++        return false;
++      }
++      partition = uint32_t(h.partition_triangle.size());
++      h.partition_triangle.push_back(uint32_t(t));
++      candidates.push_back(partition);
++    }
++    r_tri_partition[t] = partition;
++  }
++  return true;
++}
++
++void add_static_partition(Hierarchy &h,
++                          const uint32_t partition,
++                          const std::vector<uint32_t> &tris,
++                          const std::vector<uint32_t> &corner_wedge)
++{
++  const uint32_t group = uint32_t(h.groups.size());
++  GroupBounds bounds = {{0.0f, 0.0f, 0.0f}, 0.0f, FLT_MAX};
++  h.groups.push_back(bounds);
++  h.group_begin.push_back(uint32_t(h.clusters.size()));
++
++  Cluster cluster;
++  cluster.index_offset = uint32_t(h.indices.size());
++  cluster.index_count = uint32_t(tris.size() * 3);
++  cluster.refined = -1;
++  cluster.partition = partition;
++  for (const uint32_t t : tris) {
++    h.indices.push_back(corner_wedge[size_t(t) * 3 + 0]);
++    h.indices.push_back(corner_wedge[size_t(t) * 3 + 1]);
++    h.indices.push_back(corner_wedge[size_t(t) * 3 + 2]);
++  }
++  h.clusters.push_back(cluster);
++  (void)group;
++}
++
++}  // namespace
++
++BuildStatus build_hierarchy(const BuildInput &input,
++                            Hierarchy &h,
++                            const std::function<bool()> &cancel)
++{
++  h = Hierarchy();
++  h.num_source_verts = input.num_verts;
++  h.num_source_tris = input.num_tris;
++
++  if (input.num_tris == 0 || input.num_verts == 0) {
++    return BuildStatus::EMPTY;
++  }
++
++#ifndef WITH_MESHOPTIMIZER
++  (void)cancel;
++  return BuildStatus::NO_MESHOPTIMIZER;
++#else
++  /* Indices of all levels must fit in 32 bits; the hierarchy has about twice the triangles. */
++  if (input.num_verts >= (size_t(1) << 31) || input.num_tris >= (size_t(1) << 28)) {
++    return BuildStatus::TOO_LARGE;
++  }
++
++  /* Validate the input, meshoptimizer does not handle invalid data. */
++  for (size_t c = 0; c < input.num_tris * 3; c++) {
++    const int v = input.triangles[c];
++    if (v < 0 || size_t(v) >= input.num_verts) {
++      return BuildStatus::INVALID_INDEX;
++    }
++  }
++  for (size_t v = 0; v < input.num_verts; v++) {
++    const float *p = reinterpret_cast<const float *>(
++        reinterpret_cast<const uint8_t *>(input.positions) + v * input.position_stride);
++    if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2])) {
++      return BuildStatus::INVALID_POSITION;
++    }
++  }
++
++  std::vector<uint32_t> tri_partition;
++  if (!build_partitions(input, h, tri_partition)) {
++    h = Hierarchy();
++    return BuildStatus::TOO_MANY_PARTITIONS;
++  }
++
++  std::vector<uint32_t> corner_wedge;
++  build_wedges(input, h, corner_wedge);
++
++  if (cancel && cancel()) {
++    h = Hierarchy();
++    return BuildStatus::CANCELLED;
++  }
++
++  const size_t num_partitions = h.partition_triangle.size();
++  const size_t num_wedges = h.wedge_vertex.size();
++
++  /* Triangles of every partition. */
++  std::vector<std::vector<uint32_t>> partition_tris(num_partitions);
++  {
++    std::vector<size_t> counts(num_partitions, 0);
++    for (size_t t = 0; t < input.num_tris; t++) {
++      counts[tri_partition[t]]++;
++    }
++    for (size_t p = 0; p < num_partitions; p++) {
++      partition_tris[p].reserve(counts[p]);
++    }
++    for (size_t t = 0; t < input.num_tris; t++) {
++      partition_tris[tri_partition[t]].push_back(uint32_t(t));
++    }
++  }
++
++  /* Vertices shared between partitions must not move, so that partitions keep meeting. */
++  std::vector<uint8_t> vertex_shared;
++  if (num_partitions > 1) {
++    std::vector<uint32_t> vertex_partition(input.num_verts, UINT32_MAX);
++    vertex_shared.assign(input.num_verts, 0);
++    for (size_t t = 0; t < input.num_tris; t++) {
++      for (int k = 0; k < 3; k++) {
++        const size_t v = size_t(input.triangles[t * 3 + k]);
++        if (vertex_partition[v] == UINT32_MAX) {
++          vertex_partition[v] = tri_partition[t];
++        }
++        else if (vertex_partition[v] != tri_partition[t]) {
++          vertex_shared[v] = 1;
++        }
++      }
++    }
++  }
++
++  h.indices.reserve(input.num_tris * 3 * 2);
++
++  clodConfig config = clodDefaultConfigRT(CLUSTER_MAX_TRIANGLES);
++  /* Keep attribute seams and locked vertices exactly: permissive and sloppy simplification may
++   * collapse across them. Groups that can't be simplified further remain at their level. */
++  config.simplify_permissive = false;
++  config.simplify_fallback_permissive = false;
++  config.simplify_fallback_sloppy = false;
++  /* Triangle order within clusters is irrelevant here, Cycles builds its own BVH. */
++  config.optimize_clusters = false;
++  config.optimize_bounds = false;
++
++  std::vector<uint32_t> global_to_local(num_wedges, UINT32_MAX);
++  std::vector<uint32_t> local_to_global;
++  std::vector<float> local_positions;
++  std::vector<uint32_t> local_indices;
++  std::vector<uint8_t> local_locks;
++
++  for (size_t p = 0; p < num_partitions; p++) {
++    if (cancel && cancel()) {
++      h = Hierarchy();
++      return BuildStatus::CANCELLED;
++    }
++
++    const std::vector<uint32_t> &tris = partition_tris[p];
++    if (tris.size() < std::max(input.min_partition_triangles, CLUSTER_MAX_TRIANGLES)) {
++      add_static_partition(h, uint32_t(p), tris, corner_wedge);
++      continue;
++    }
++
++    /* Local wedge buffer of the partition. */
++    local_to_global.clear();
++    local_positions.clear();
++    local_indices.resize(tris.size() * 3);
++    for (size_t i = 0; i < tris.size(); i++) {
++      for (int k = 0; k < 3; k++) {
++        const uint32_t w = corner_wedge[size_t(tris[i]) * 3 + k];
++        if (global_to_local[w] == UINT32_MAX) {
++          global_to_local[w] = uint32_t(local_to_global.size());
++          local_to_global.push_back(w);
++          const float *pos = reinterpret_cast<const float *>(
++              reinterpret_cast<const uint8_t *>(input.positions) +
++              size_t(h.wedge_vertex[w]) * input.position_stride);
++          local_positions.push_back(pos[0]);
++          local_positions.push_back(pos[1]);
++          local_positions.push_back(pos[2]);
++        }
++        local_indices[i * 3 + k] = global_to_local[w];
++      }
++    }
++    local_locks.assign(local_to_global.size(), 0);
++    if (!vertex_shared.empty()) {
++      for (size_t l = 0; l < local_to_global.size(); l++) {
++        if (vertex_shared[h.wedge_vertex[local_to_global[l]]]) {
++          local_locks[l] = meshopt_SimplifyVertex_Lock;
++        }
++      }
++    }
++
++    clodMesh mesh = {};
++    mesh.indices = local_indices.data();
++    mesh.index_count = local_indices.size();
++    mesh.vertex_count = local_to_global.size();
++    mesh.vertex_positions = local_positions.data();
++    mesh.vertex_positions_stride = 3 * sizeof(float);
++    mesh.vertex_lock = local_locks.data();
++
++    bool overflow = false;
++    clodBuild(config,
++              mesh,
++              [&](const clodGroup group, const clodCluster *clusters, const size_t cluster_count) {
++                const int group_id = int(h.groups.size());
++                GroupBounds bounds;
++                bounds.center[0] = group.simplified.center[0];
++                bounds.center[1] = group.simplified.center[1];
++                bounds.center[2] = group.simplified.center[2];
++                bounds.radius = group.simplified.radius;
++                bounds.error = group.simplified.error;
++                h.groups.push_back(bounds);
++                h.group_begin.push_back(uint32_t(h.clusters.size()));
++
++                for (size_t i = 0; i < cluster_count; i++) {
++                  const clodCluster &src = clusters[i];
++                  if (h.indices.size() + src.index_count >= size_t(UINT32_MAX)) {
++                    overflow = true;
++                    continue;
++                  }
++                  Cluster cluster;
++                  cluster.index_offset = uint32_t(h.indices.size());
++                  cluster.index_count = uint32_t(src.index_count);
++                  cluster.refined = src.refined;
++                  cluster.partition = uint32_t(p);
++                  for (size_t j = 0; j < src.index_count; j++) {
++                    h.indices.push_back(local_to_global[src.indices[j]]);
++                  }
++                  h.clusters.push_back(cluster);
++                }
++                return group_id;
++              });
++
++    /* Reset the local map for the next partition. */
++    for (const uint32_t w : local_to_global) {
++      global_to_local[w] = UINT32_MAX;
++    }
++
++    if (overflow) {
++      h = Hierarchy();
++      return BuildStatus::TOO_LARGE;
++    }
++  }
++
++  h.group_begin.push_back(uint32_t(h.clusters.size()));
++
++  /* Release over-allocation, the hierarchy may be cached for a long time. */
++  h.indices.shrink_to_fit();
++  h.clusters.shrink_to_fit();
++  h.groups.shrink_to_fit();
++  h.group_begin.shrink_to_fit();
++  h.wedge_vertex.shrink_to_fit();
++  h.wedge_corner.shrink_to_fit();
++
++  return BuildStatus::OK;
++#endif
++}
++
++/* -------------------------------------------------------------------- */
++/* Selection. */
++
++void select_clusters(const Hierarchy &h,
++                     std::vector<uint8_t> &coarse_ok,
++                     std::vector<uint32_t> &r_clusters)
++{
++  r_clusters.clear();
++  const size_t num_groups = h.groups.size();
++  coarse_ok.resize(num_groups, 0);
++
++  /* A group whose simplified version is acceptable requires the simplified versions of all
++   * finer groups it was made from to be acceptable as well. Groups are stored finer first, so a
++   * single pass makes the flags monotonic, which guarantees that every part of the mesh is
++   * covered by exactly one level. */
++  for (size_t g = 0; g < num_groups; g++) {
++    if (!(h.groups[g].error < FLT_MAX)) {
++      coarse_ok[g] = 0;
++    }
++    if (!coarse_ok[g]) {
++      continue;
++    }
++    for (uint32_t c = h.group_begin[g]; c < h.group_begin[g + 1]; c++) {
++      const int32_t refined = h.clusters[c].refined;
++      if (refined >= 0 && (size_t(refined) >= g || !coarse_ok[refined])) {
++        coarse_ok[g] = 0;
++        break;
++      }
++    }
++  }
++
++  for (size_t g = 0; g < num_groups; g++) {
++    if (coarse_ok[g]) {
++      /* The simplified version of this group is used instead of its clusters. */
++      continue;
++    }
++    for (uint32_t c = h.group_begin[g]; c < h.group_begin[g + 1]; c++) {
++      const int32_t refined = h.clusters[c].refined;
++      if (refined < 0 || coarse_ok[refined]) {
++        r_clusters.push_back(c);
++      }
++    }
++  }
++}
++
++size_t selected_triangles(const Hierarchy &h, const std::vector<uint32_t> &clusters)
++{
++  size_t num = 0;
++  for (const uint32_t c : clusters) {
++    num += h.clusters[c].index_count / 3;
++  }
++  return num;
++}
++
++/* -------------------------------------------------------------------- */
++/* Cache. */
++
++namespace {
++
++struct Cache {
++  std::mutex mutex;
++  std::list<std::shared_ptr<const Hierarchy>> entries; /* Most recently used first. */
++  size_t bytes = 0;
++
++  void trim(const size_t limit)
++  {
++    while (bytes > limit && !entries.empty()) {
++      bytes -= entries.back()->memory_bytes();
++      entries.pop_back();
++    }
++  }
++};
++
++Cache &cache()
++{
++  static Cache cache;
++  return cache;
++}
++
++std::mutex &large_build_mutex()
++{
++  static std::mutex mutex;
++  return mutex;
++}
++
++/* Builds of meshes with more triangles run one at a time. */
++constexpr size_t LARGE_BUILD_TRIANGLES = 2000000;
++
++}  // namespace
++
++std::shared_ptr<const Hierarchy> cache_find(const uint64_t key[2])
++{
++  Cache &c = cache();
++  const std::lock_guard<std::mutex> lock(c.mutex);
++  for (auto it = c.entries.begin(); it != c.entries.end(); ++it) {
++    if ((*it)->key[0] == key[0] && (*it)->key[1] == key[1]) {
++      std::shared_ptr<const Hierarchy> h = *it;
++      c.entries.splice(c.entries.begin(), c.entries, it);
++      return h;
++    }
++  }
++  return nullptr;
++}
++
++void cache_add(const std::shared_ptr<const Hierarchy> &hierarchy, const size_t limit_bytes)
++{
++  if (!hierarchy) {
++    return;
++  }
++  Cache &c = cache();
++  const std::lock_guard<std::mutex> lock(c.mutex);
++  for (auto it = c.entries.begin(); it != c.entries.end(); ++it) {
++    if ((*it)->key[0] == hierarchy->key[0] && (*it)->key[1] == hierarchy->key[1]) {
++      c.bytes -= (*it)->memory_bytes();
++      c.entries.erase(it);
++      break;
++    }
++  }
++  const size_t size = hierarchy->memory_bytes();
++  if (size > limit_bytes) {
++    c.trim(limit_bytes);
++    return;
++  }
++  c.entries.push_front(hierarchy);
++  c.bytes += size;
++  c.trim(limit_bytes);
++}
++
++void cache_trim(const size_t limit_bytes)
++{
++  Cache &c = cache();
++  const std::lock_guard<std::mutex> lock(c.mutex);
++  c.trim(limit_bytes);
++}
++
++void cache_clear()
++{
++  cache_trim(0);
++}
++
++size_t cache_bytes()
++{
++  Cache &c = cache();
++  const std::lock_guard<std::mutex> lock(c.mutex);
++  return c.bytes;
++}
++
++BuildGuard::BuildGuard(const size_t num_tris) : large_(num_tris >= LARGE_BUILD_TRIANGLES)
++{
++  if (large_) {
++    large_build_mutex().lock();
++  }
++}
++
++BuildGuard::~BuildGuard()
++{
++  if (large_) {
++    large_build_mutex().unlock();
++  }
++}
++
++}  // namespace ccl::cluster_lod
+diff --git a/intern/cycles/scene/cluster_lod_core.h b/intern/cycles/scene/cluster_lod_core.h
+new file mode 100644
+index 0000000..8a216f2
+--- /dev/null
++++ b/intern/cycles/scene/cluster_lod_core.h
+@@ -0,0 +1,167 @@
++/* SPDX-FileCopyrightText: 2026 Blender Foundation
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++#pragma once
++
++/* Cluster LOD: view dependent simplification of dense triangle meshes.
++ *
++ * A mesh is split into clusters of triangles that are merged and simplified into a hierarchy
++ * (a DAG of cluster groups, as in Nanite), with meshoptimizer's `clusterlod.h`. For a camera,
++ * a cut through the hierarchy is selected such that the geometric error of every part of the
++ * mesh projected to the image is below a threshold in pixels. The selected triangles form a
++ * watertight mesh that only uses the original vertices of the mesh, so all vertex attributes
++ * remain valid.
++ *
++ * This file has no dependencies on the rest of Cycles, so it can be tested in isolation.
++ *
++ * Corner attributes (UV maps, colors, custom normals) are handled with "wedges": a wedge is a
++ * unique combination of a vertex and the values of all corner attributes. Simplification runs on
++ * wedges, and meshoptimizer keeps the seams between wedges of the same vertex intact.
++ *
++ * Face attributes (shader, smooth, other face domain attributes) are handled by splitting the
++ * mesh into partitions of triangles with equal face values. Every partition is simplified on its
++ * own, with the vertices on the borders between partitions locked, so that the selected
++ * triangles of neighboring partitions still meet without cracks. */
++
++#include <atomic>
++#include <cstddef>
++#include <cstdint>
++#include <functional>
++#include <memory>
++#include <string>
++#include <vector>
++
++namespace ccl::cluster_lod {
++
++/* Bump when the hierarchy changes for the same input, to invalidate cached hierarchies. */
++constexpr uint32_t HIERARCHY_VERSION = 1;
++
++/* Maximum number of triangles in a cluster. */
++constexpr size_t CLUSTER_MAX_TRIANGLES = 128;
++
++/* Per element data used to tell elements apart, `size` bytes at `data + i * stride`. */
++struct ByteStream {
++  const uint8_t *data = nullptr;
++  size_t stride = 0;
++  size_t size = 0;
++};
++
++struct BuildInput {
++  size_t num_verts = 0;
++  /* Three floats per vertex, `position_stride` bytes apart. */
++  const float *positions = nullptr;
++  size_t position_stride = 3 * sizeof(float);
++
++  size_t num_tris = 0;
++  /* Three vertex indices per triangle. */
++  const int *triangles = nullptr;
++
++  /* Data of every corner (num_tris * 3 elements) that must match for corners to share a wedge. */
++  std::vector<ByteStream> corner_streams;
++  /* Data of every triangle that must match for triangles to share a partition. */
++  std::vector<ByteStream> face_streams;
++
++  /* Partitions with fewer triangles are not simplified (always at full detail). */
++  size_t min_partition_triangles = 256;
++  /* More partitions than this make the mesh unsupported. */
++  size_t max_partitions = 256;
++};
++
++enum class BuildStatus {
++  OK,
++  EMPTY,
++  NO_MESHOPTIMIZER,
++  INVALID_INDEX,
++  INVALID_POSITION,
++  TOO_MANY_PARTITIONS,
++  TOO_LARGE,
++  CANCELLED,
++};
++
++const char *build_status_string(BuildStatus status);
++
++/* Bounds of the simplified version of a group of clusters, in the coordinate space of the mesh.
++ * The error is the maximum geometric deviation of the simplified version from the original,
++ * FLT_MAX for groups that can't be simplified further. */
++struct GroupBounds {
++  float center[3];
++  float radius;
++  float error;
++};
++
++struct Cluster {
++  /* Range in Hierarchy::indices (three wedge indices per triangle). */
++  uint32_t index_offset;
++  uint32_t index_count;
++  /* Group that produced this cluster by simplification, -1 for original triangles. */
++  int32_t refined;
++  uint32_t partition;
++};
++
++struct Hierarchy {
++  /* Identity of the input, see compute_key(), set by the caller. */
++  uint64_t key[2] = {0, 0};
++
++  size_t num_source_verts = 0;
++  size_t num_source_tris = 0;
++
++  /* Vertex and a representative corner of every wedge. */
++  std::vector<uint32_t> wedge_vertex;
++  std::vector<uint32_t> wedge_corner;
++
++  /* A representative triangle of every partition, for its face data. */
++  std::vector<uint32_t> partition_triangle;
++
++  /* Groups in the order they were created, finer groups first. The clusters of group g are
++   * clusters[group_begin[g]] to clusters[group_begin[g + 1] - 1]. */
++  std::vector<GroupBounds> groups;
++  std::vector<uint32_t> group_begin;
++  std::vector<Cluster> clusters;
++  std::vector<uint32_t> indices;
++
++  size_t memory_bytes() const;
++};
++
++/* Identity of the input of build_hierarchy() (positions, triangles, corner and face streams). */
++void compute_key(const BuildInput &input, uint64_t r_key[2]);
++
++/* Build the cluster hierarchy. `cancel` is polled between partitions. Thread safe, but uses a lot
++ * of temporary memory for large meshes, see BuildGuard. */
++BuildStatus build_hierarchy(const BuildInput &input,
++                            Hierarchy &hierarchy,
++                            const std::function<bool()> &cancel);
++
++/* Select the cut through the hierarchy. `coarse_ok[g]` tells if the simplified version of
++ * group g is detailed enough. The values are made monotonic over the hierarchy before the
++ * selection, which guarantees a valid cut (no cracks, no overlaps) for any input.
++ * Returns the indices of the selected clusters. */
++void select_clusters(const Hierarchy &hierarchy,
++                     std::vector<uint8_t> &coarse_ok,
++                     std::vector<uint32_t> &r_clusters);
++
++/* Number of triangles of the selected clusters. */
++size_t selected_triangles(const Hierarchy &hierarchy, const std::vector<uint32_t> &clusters);
++
++/* Cache of hierarchies by key, shared by all sessions in the process. Least recently used
++ * hierarchies are freed when the total size exceeds the limit. */
++std::shared_ptr<const Hierarchy> cache_find(const uint64_t key[2]);
++void cache_add(const std::shared_ptr<const Hierarchy> &hierarchy, size_t limit_bytes);
++void cache_trim(size_t limit_bytes);
++void cache_clear();
++size_t cache_bytes();
++
++/* Limits the number of large hierarchy builds running at the same time, to bound the peak
++ * memory usage when many large meshes are prepared in parallel. */
++class BuildGuard {
++ public:
++  explicit BuildGuard(size_t num_tris);
++  ~BuildGuard();
++  BuildGuard(const BuildGuard &) = delete;
++  BuildGuard &operator=(const BuildGuard &) = delete;
++
++ private:
++  bool large_;
++};
++
++}  // namespace ccl::cluster_lod
+diff --git a/intern/cycles/scene/clusterlod.h b/intern/cycles/scene/clusterlod.h
+new file mode 100644
+index 0000000..7cb4668
+--- /dev/null
++++ b/intern/cycles/scene/clusterlod.h
+@@ -0,0 +1,709 @@
++/* clusterlod.h from meshoptimizer v1.1 (demo/clusterlod.h), https://github.com/zeux/meshoptimizer
++ * Unmodified, distributed under the MIT license (see the end of this file). */
++
++/**
++ * clusterlod - a small "library"/example built on top of meshoptimizer to generate cluster LOD hierarchies
++ * This is intended to either be used as is, or as a reference for implementing similar functionality in your engine.
++ *
++ * To use this code, you need to have one source file which includes meshoptimizer.h and defines CLUSTERLOD_IMPLEMENTATION
++ * before including this file. Other source files in your project can just include this file and use the provided functions.
++ *
++ * Copyright (C) 2016-2026, by Arseny Kapoulkine (arseny.kapoulkine@gmail.com)
++ * This code is distributed under the MIT License. See notice at the end of this file.
++ */
++#pragma once
++
++#include <stddef.h>
++
++struct clodConfig
++{
++	// configuration of each cluster; maps to meshopt_buildMeshlets* parameters
++	size_t max_vertices;
++	size_t min_triangles;
++	size_t max_triangles;
++
++	// partitioning setup; maps to meshopt_partitionClusters parameters (plus optional partition sorting)
++	// note: partition size is the target size, not maximum; actual partitions may be up to 1/3 larger (e.g. target 24 results in maximum 32)
++	bool partition_spatial;
++	bool partition_sort;
++	size_t partition_size;
++
++	// clusterization setup; maps to meshopt_buildMeshletsSpatial / meshopt_buildMeshletsFlex
++	bool cluster_spatial;
++	float cluster_fill_weight;
++	float cluster_split_factor;
++
++	// every level aims to reduce the number of triangles by ratio, and considers clusters that don't reach the threshold stuck
++	float simplify_ratio;
++	float simplify_threshold;
++
++	// to compute the error of simplified clusters, we use the formula that combines previous accumulated error as follows:
++	// max(previous_error * simplify_error_merge_previous, current_error) + current_error * simplify_error_merge_additive
++	float simplify_error_merge_previous;
++	float simplify_error_merge_additive;
++
++	// amplify the error of clusters that go through sloppy simplification to account for appearance degradation
++	float simplify_error_factor_sloppy;
++
++	// experimental: limit error by edge length, aiming to remove subpixel triangles even if the attribute error is high
++	float simplify_error_edge_limit;
++
++	// use permissive simplification instead of regular simplification (make sure to use attribute_protect_mask if this is set!)
++	bool simplify_permissive;
++
++	// use permissive or sloppy simplification but only if regular simplification gets stuck
++	bool simplify_fallback_permissive;
++	bool simplify_fallback_sloppy;
++
++	// use regularization during simplification to make triangle density more uniform, at some cost to overall triangle count; recommended for deformable objects
++	bool simplify_regularize;
++
++	// should clodCluster::bounds be computed based on the geometry of each cluster
++	bool optimize_bounds;
++
++	// should clodCluster::indices be optimized for locality; helps with rasterization performance and ray tracing performance in fast-build modes
++	bool optimize_clusters;
++	int optimize_clusters_level;
++};
++
++struct clodMesh
++{
++	// input triangle indices
++	const unsigned int* indices;
++	size_t index_count;
++
++	// total vertex count
++	size_t vertex_count;
++
++	// input vertex positions; must be 3 floats per vertex
++	const float* vertex_positions;
++	size_t vertex_positions_stride;
++
++	// input vertex attributes; used for attribute-aware simplification and permissive simplification
++	const float* vertex_attributes;
++	size_t vertex_attributes_stride;
++
++	// input vertex locks; allows to preserve additional seams (when not using attribute_protect_mask) or lock vertices via meshopt_SimplifyVertex_* flags
++	const unsigned char* vertex_lock;
++
++	// attribute weights for attribute-aware simplification; maps to meshopt_simplifyWithAttributes parameters
++	const float* attribute_weights;
++	size_t attribute_count;
++
++	// attribute mask to flag attribute discontinuities for permissive simplification; mask (1<<K) corresponds to attribute K
++	unsigned int attribute_protect_mask;
++};
++
++// To compute approximate (perspective) projection error of a cluster in screen space (0..1; multiply by screen height to get pixels):
++// - camera_proj is projection[1][1], or cot(fovy/2); camera_znear is *positive* near plane distance
++// - for simplicity, we ignore perspective distortion and use rotationally invariant projection size estimation
++// - return: bounds.error / max(distance(bounds.center, camera_position) - bounds.radius, camera_znear) * (camera_proj * 0.5f)
++struct clodBounds
++{
++	// sphere bounds, in mesh coordinate space
++	float center[3];
++	float radius;
++
++	// combined simplification error, in mesh coordinate space
++	float error;
++};
++
++struct clodCluster
++{
++	// index of more refined group (with more triangles) that produced this cluster during simplification, or -1 for original geometry
++	int refined;
++
++	// cluster bounds; should only be used for culling, as bounds.error is not monotonic across DAG
++	clodBounds bounds;
++
++	// cluster indices; refer to the original mesh vertex buffer
++	const unsigned int* indices;
++	size_t index_count;
++
++	// cluster vertex count; indices[] has vertex_count unique entries
++	size_t vertex_count;
++};
++
++struct clodGroup
++{
++	// DAG level the group was generated at
++	int depth;
++
++	// simplified group bounds (reflects error for clusters with clodCluster::refined == group id; error is FLT_MAX for terminal groups)
++	// cluster should be rendered if:
++	// 1. clodGroup::simplified for the group it's in is over error threshold
++	// 2. cluster.refined is -1 *or* clodGroup::simplified for groups[cluster.refined].simplified is at or under error threshold
++	clodBounds simplified;
++};
++
++// gets called for each group in sequence
++// returned value gets saved for clusters emitted from this group (clodCluster::refined)
++typedef int (*clodOutput)(void* output_context, clodGroup group, const clodCluster* clusters, size_t cluster_count);
++
++#ifdef __cplusplus
++extern "C"
++{
++#endif
++
++// default configuration optimized for rasterization / raytracing
++clodConfig clodDefaultConfig(size_t max_triangles);
++clodConfig clodDefaultConfigRT(size_t max_triangles);
++
++// build cluster LOD hierarchy, calling output callbacks as new clusters and groups are generated
++// returns the total number of clusters produced
++size_t clodBuild(clodConfig config, clodMesh mesh, void* output_context, clodOutput output_callback);
++
++// extract meshlet-local indices from cluster indices produced by clodBuild
++// fills triangles[] and vertices[] such that vertices[triangles[i]] == indices[i]
++// returns number of unique vertices (which will be equal to clodCluster::vertex_count)
++size_t clodLocalIndices(unsigned int* vertices, unsigned char* triangles, const unsigned int* indices, size_t index_count);
++
++#ifdef __cplusplus
++} // extern "C"
++
++template <typename Output>
++size_t clodBuild(clodConfig config, clodMesh mesh, Output output)
++{
++	struct Call
++	{
++		static int output(void* output_context, clodGroup group, const clodCluster* clusters, size_t cluster_count)
++		{
++			return (*static_cast<Output*>(output_context))(group, clusters, cluster_count);
++		}
++	};
++
++	return clodBuild(config, mesh, &output, &Call::output);
++}
++#endif
++
++#ifdef CLUSTERLOD_IMPLEMENTATION
++// For reference, see the original Nanite paper:
++// Brian Karis. Nanite: A Deep Dive. 2021
++#include <float.h>
++#include <math.h>
++#include <string.h>
++
++#include <algorithm>
++#include <vector>
++
++namespace clod
++{
++
++struct Cluster
++{
++	size_t vertices;
++	std::vector<unsigned int> indices;
++
++	int group;
++	int refined;
++
++	clodBounds bounds;
++};
++
++static clodBounds boundsCompute(const clodMesh& mesh, const std::vector<unsigned int>& indices, float error)
++{
++	meshopt_Bounds bounds = meshopt_computeClusterBounds(&indices[0], indices.size(), mesh.vertex_positions, mesh.vertex_count, mesh.vertex_positions_stride);
++
++	clodBounds result;
++	result.center[0] = bounds.center[0];
++	result.center[1] = bounds.center[1];
++	result.center[2] = bounds.center[2];
++	result.radius = bounds.radius;
++	result.error = error;
++	return result;
++}
++
++static clodBounds boundsMerge(const std::vector<Cluster>& clusters, const std::vector<int>& group)
++{
++	std::vector<clodBounds> bounds(group.size());
++	for (size_t j = 0; j < group.size(); ++j)
++		bounds[j] = clusters[group[j]].bounds;
++
++	meshopt_Bounds merged = meshopt_computeSphereBounds(&bounds[0].center[0], bounds.size(), sizeof(clodBounds), &bounds[0].radius, sizeof(clodBounds));
++
++	clodBounds result = {};
++	result.center[0] = merged.center[0];
++	result.center[1] = merged.center[1];
++	result.center[2] = merged.center[2];
++	result.radius = merged.radius;
++
++	// merged bounds error must be conservative wrt cluster errors
++	result.error = 0.f;
++	for (size_t j = 0; j < group.size(); ++j)
++		result.error = std::max(result.error, clusters[group[j]].bounds.error);
++
++	return result;
++}
++
++static std::vector<Cluster> clusterize(const clodConfig& config, const clodMesh& mesh, const unsigned int* indices, size_t index_count)
++{
++	size_t max_meshlets = meshopt_buildMeshletsBound(index_count, config.max_vertices, config.min_triangles);
++
++	std::vector<meshopt_Meshlet> meshlets(max_meshlets);
++	std::vector<unsigned int> meshlet_vertices(index_count);
++
++#if MESHOPTIMIZER_VERSION < 1000
++	std::vector<unsigned char> meshlet_triangles(index_count + max_meshlets * 3); // account for 4b alignment
++#else
++	std::vector<unsigned char> meshlet_triangles(index_count);
++#endif
++
++	if (config.cluster_spatial)
++		meshlets.resize(meshopt_buildMeshletsSpatial(meshlets.data(), meshlet_vertices.data(), meshlet_triangles.data(), indices, index_count,
++		    mesh.vertex_positions, mesh.vertex_count, mesh.vertex_positions_stride,
++		    config.max_vertices, config.min_triangles, config.max_triangles, config.cluster_fill_weight));
++	else
++		meshlets.resize(meshopt_buildMeshletsFlex(meshlets.data(), meshlet_vertices.data(), meshlet_triangles.data(), indices, index_count,
++		    mesh.vertex_positions, mesh.vertex_count, mesh.vertex_positions_stride,
++		    config.max_vertices, config.min_triangles, config.max_triangles, 0.f, config.cluster_split_factor));
++
++	std::vector<Cluster> clusters(meshlets.size());
++
++	for (size_t i = 0; i < meshlets.size(); ++i)
++	{
++		const meshopt_Meshlet& meshlet = meshlets[i];
++
++#if MESHOPTIMIZER_VERSION < 1010
++		if (config.optimize_clusters)
++			meshopt_optimizeMeshlet(&meshlet_vertices[meshlet.vertex_offset], &meshlet_triangles[meshlet.triangle_offset], meshlet.triangle_count, meshlet.vertex_count);
++#else
++		if (config.optimize_clusters)
++			meshopt_optimizeMeshletLevel(&meshlet_vertices[meshlet.vertex_offset], meshlet.vertex_count, &meshlet_triangles[meshlet.triangle_offset], meshlet.triangle_count, config.optimize_clusters_level);
++#endif
++
++		clusters[i].vertices = meshlet.vertex_count;
++
++		// note: we discard meshlet-local indices; they can be recovered by the caller using clodLocalIndices
++		clusters[i].indices.resize(meshlet.triangle_count * 3);
++		for (size_t j = 0; j < meshlet.triangle_count * 3; ++j)
++			clusters[i].indices[j] = meshlet_vertices[meshlet.vertex_offset + meshlet_triangles[meshlet.triangle_offset + j]];
++
++		clusters[i].group = -1;
++		clusters[i].refined = -1;
++	}
++
++	return clusters;
++}
++
++static std::vector<std::vector<int> > partition(const clodConfig& config, const clodMesh& mesh, const std::vector<Cluster>& clusters, const std::vector<int>& pending, const std::vector<unsigned int>& remap)
++{
++	if (pending.size() <= config.partition_size)
++		return {pending};
++
++	std::vector<unsigned int> cluster_indices;
++	std::vector<unsigned int> cluster_counts(pending.size());
++
++	// copy cluster index data into a flat array for partitioning
++	size_t total_index_count = 0;
++	for (size_t i = 0; i < pending.size(); ++i)
++		total_index_count += clusters[pending[i]].indices.size();
++
++	cluster_indices.reserve(total_index_count);
++
++	for (size_t i = 0; i < pending.size(); ++i)
++	{
++		const Cluster& cluster = clusters[pending[i]];
++
++		cluster_counts[i] = unsigned(cluster.indices.size());
++
++		for (size_t j = 0; j < cluster.indices.size(); ++j)
++			cluster_indices.push_back(remap[cluster.indices[j]]);
++	}
++
++	// partition clusters into groups; the output is a partition id per cluster
++	std::vector<unsigned int> cluster_part(pending.size());
++	size_t partition_count = meshopt_partitionClusters(&cluster_part[0], &cluster_indices[0], cluster_indices.size(), &cluster_counts[0], cluster_counts.size(),
++	    config.partition_spatial ? mesh.vertex_positions : NULL, remap.size(), mesh.vertex_positions_stride, config.partition_size);
++
++	// preallocate partitions for worst case
++	std::vector<std::vector<int> > partitions(partition_count);
++	for (size_t i = 0; i < partition_count; ++i)
++		partitions[i].reserve(config.partition_size + config.partition_size / 3);
++
++	std::vector<unsigned int> partition_remap;
++
++	if (config.partition_sort)
++	{
++		// compute partition points for sorting; any representative point will do, we use last cluster center for simplicity
++		std::vector<float> partition_point(partition_count * 3);
++		for (size_t i = 0; i < pending.size(); ++i)
++			memcpy(&partition_point[cluster_part[i] * 3], clusters[pending[i]].bounds.center, sizeof(float) * 3);
++
++		// sort partitions spatially; the output is a remap table from old index (partition id) to new index
++		partition_remap.resize(partition_count);
++		meshopt_spatialSortRemap(partition_remap.data(), partition_point.data(), partition_count, sizeof(float) * 3);
++	}
++
++	// distribute clusters into partitions, applying spatial order if requested
++	for (size_t i = 0; i < pending.size(); ++i)
++		partitions[partition_remap.empty() ? cluster_part[i] : partition_remap[cluster_part[i]]].push_back(pending[i]);
++
++	return partitions;
++}
++
++static void lockBoundary(std::vector<unsigned char>& locks, const std::vector<std::vector<int> >& groups, const std::vector<Cluster>& clusters, const std::vector<unsigned int>& remap, const unsigned char* vertex_lock)
++{
++	// for each remapped vertex, use bit 7 as temporary storage to indicate that the vertex has been used by a different group previously
++	for (size_t i = 0; i < locks.size(); ++i)
++		locks[i] &= ~((1 << 0) | (1 << 7));
++
++	for (size_t i = 0; i < groups.size(); ++i)
++	{
++		// mark all remapped vertices as locked if seen by a prior group
++		for (size_t j = 0; j < groups[i].size(); ++j)
++		{
++			const Cluster& cluster = clusters[groups[i][j]];
++
++			for (size_t k = 0; k < cluster.indices.size(); ++k)
++			{
++				unsigned int v = cluster.indices[k];
++				unsigned int r = remap[v];
++
++				locks[r] |= locks[r] >> 7;
++			}
++		}
++
++		// mark all remapped vertices as seen
++		for (size_t j = 0; j < groups[i].size(); ++j)
++		{
++			const Cluster& cluster = clusters[groups[i][j]];
++
++			for (size_t k = 0; k < cluster.indices.size(); ++k)
++			{
++				unsigned int v = cluster.indices[k];
++				unsigned int r = remap[v];
++
++				locks[r] |= 1 << 7;
++			}
++		}
++	}
++
++	for (size_t i = 0; i < locks.size(); ++i)
++	{
++		unsigned int r = remap[i];
++
++		// consistently lock all vertices with the same position; keep protect bit if set
++		locks[i] = (locks[r] & 1) | (locks[i] & meshopt_SimplifyVertex_Protect);
++
++		if (vertex_lock)
++			locks[i] |= vertex_lock[i];
++	}
++}
++
++struct SloppyVertex
++{
++	float x, y, z;
++	unsigned int id;
++};
++
++static void simplifyFallback(std::vector<unsigned int>& lod, const clodMesh& mesh, const std::vector<unsigned int>& indices, const std::vector<unsigned char>& locks, size_t target_count, float* error)
++{
++	std::vector<SloppyVertex> subset(indices.size());
++	std::vector<unsigned char> subset_locks(indices.size());
++
++	lod.resize(indices.size());
++
++	size_t positions_stride = mesh.vertex_positions_stride / sizeof(float);
++
++	// deindex the mesh subset to avoid calling simplifySloppy on the entire vertex buffer (which is prohibitively expensive without sparsity)
++	for (size_t i = 0; i < indices.size(); ++i)
++	{
++		unsigned int v = indices[i];
++		assert(v < mesh.vertex_count);
++
++		subset[i].x = mesh.vertex_positions[v * positions_stride + 0];
++		subset[i].y = mesh.vertex_positions[v * positions_stride + 1];
++		subset[i].z = mesh.vertex_positions[v * positions_stride + 2];
++		subset[i].id = v;
++
++		subset_locks[i] = locks[v];
++		lod[i] = unsigned(i);
++	}
++
++	lod.resize(meshopt_simplifySloppy(&lod[0], &lod[0], lod.size(), &subset[0].x, subset.size(), sizeof(SloppyVertex), subset_locks.data(), target_count, FLT_MAX, error));
++
++	// convert error to absolute
++	*error *= meshopt_simplifyScale(&subset[0].x, subset.size(), sizeof(SloppyVertex));
++
++	// restore original vertex indices
++	for (size_t i = 0; i < lod.size(); ++i)
++		lod[i] = subset[lod[i]].id;
++}
++
++static std::vector<unsigned int> simplify(const clodConfig& config, const clodMesh& mesh, const std::vector<unsigned int>& indices, const std::vector<unsigned char>& locks, size_t target_count, float* error)
++{
++	if (target_count > indices.size())
++		return indices;
++
++	std::vector<unsigned int> lod(indices.size());
++
++	unsigned int options = meshopt_SimplifySparse | meshopt_SimplifyErrorAbsolute | (config.simplify_permissive ? meshopt_SimplifyPermissive : 0) | (config.simplify_regularize ? meshopt_SimplifyRegularize : 0);
++
++	lod.resize(meshopt_simplifyWithAttributes(&lod[0], &indices[0], indices.size(),
++	    mesh.vertex_positions, mesh.vertex_count, mesh.vertex_positions_stride,
++	    mesh.vertex_attributes, mesh.vertex_attributes_stride, mesh.attribute_weights, mesh.attribute_count,
++	    &locks[0], target_count, FLT_MAX, options, error));
++
++	if (lod.size() > target_count && config.simplify_fallback_permissive && !config.simplify_permissive)
++		lod.resize(meshopt_simplifyWithAttributes(&lod[0], &indices[0], indices.size(),
++		    mesh.vertex_positions, mesh.vertex_count, mesh.vertex_positions_stride,
++		    mesh.vertex_attributes, mesh.vertex_attributes_stride, mesh.attribute_weights, mesh.attribute_count,
++		    &locks[0], target_count, FLT_MAX, options | meshopt_SimplifyPermissive, error));
++
++	// while it's possible to call simplifySloppy directly, it doesn't support sparsity or absolute error, so we need to do some extra work
++	if (lod.size() > target_count && config.simplify_fallback_sloppy)
++	{
++		simplifyFallback(lod, mesh, indices, locks, target_count, error);
++		*error *= config.simplify_error_factor_sloppy; // scale error up to account for appearance degradation
++	}
++
++	// optionally limit error by edge length, aiming to remove subpixel triangles even if the attribute error is high
++	if (config.simplify_error_edge_limit > 0)
++	{
++		float max_edge_sq = 0;
++
++		for (size_t i = 0; i < indices.size(); i += 3)
++		{
++			unsigned int a = indices[i + 0], b = indices[i + 1], c = indices[i + 2];
++			assert(a < mesh.vertex_count && b < mesh.vertex_count && c < mesh.vertex_count);
++
++			const float* va = &mesh.vertex_positions[a * (mesh.vertex_positions_stride / sizeof(float))];
++			const float* vb = &mesh.vertex_positions[b * (mesh.vertex_positions_stride / sizeof(float))];
++			const float* vc = &mesh.vertex_positions[c * (mesh.vertex_positions_stride / sizeof(float))];
++
++			// compute squared edge lengths
++			float eab = (va[0] - vb[0]) * (va[0] - vb[0]) + (va[1] - vb[1]) * (va[1] - vb[1]) + (va[2] - vb[2]) * (va[2] - vb[2]);
++			float eac = (va[0] - vc[0]) * (va[0] - vc[0]) + (va[1] - vc[1]) * (va[1] - vc[1]) + (va[2] - vc[2]) * (va[2] - vc[2]);
++			float ebc = (vb[0] - vc[0]) * (vb[0] - vc[0]) + (vb[1] - vc[1]) * (vb[1] - vc[1]) + (vb[2] - vc[2]) * (vb[2] - vc[2]);
++
++			float emax = std::max(std::max(eab, eac), ebc);
++			float emin = std::min(std::min(eab, eac), ebc);
++
++			// we prefer using min edge length to reduce the number of triangles <1px thick, but need some stopgap for thin and long triangles like wires
++			max_edge_sq = std::max(max_edge_sq, std::max(emin, emax / 4));
++		}
++
++		// adjust the error to limit it for dense clusters based on edge lengths
++		*error = std::min(*error, sqrtf(max_edge_sq) * config.simplify_error_edge_limit);
++	}
++
++	return lod;
++}
++
++static int outputGroup(const clodConfig& config, const clodMesh& mesh, const std::vector<Cluster>& clusters, const std::vector<int>& group, const clodBounds& simplified, int depth, void* output_context, clodOutput output_callback)
++{
++	std::vector<clodCluster> group_clusters(group.size());
++
++	for (size_t i = 0; i < group.size(); ++i)
++	{
++		const Cluster& cluster = clusters[group[i]];
++		clodCluster& result = group_clusters[i];
++
++		result.refined = cluster.refined;
++		result.bounds = (config.optimize_bounds && cluster.refined != -1) ? boundsCompute(mesh, cluster.indices, cluster.bounds.error) : cluster.bounds;
++		result.indices = cluster.indices.data();
++		result.index_count = cluster.indices.size();
++		result.vertex_count = cluster.vertices;
++	}
++
++	return output_callback ? output_callback(output_context, {depth, simplified}, group_clusters.data(), group_clusters.size()) : -1;
++}
++
++} // namespace clod
++
++clodConfig clodDefaultConfig(size_t max_triangles)
++{
++	assert(max_triangles >= 4 && max_triangles <= 256);
++
++	clodConfig config = {};
++	config.max_vertices = max_triangles;
++	config.min_triangles = max_triangles / 3;
++	config.max_triangles = max_triangles;
++
++#if MESHOPTIMIZER_VERSION < 1000
++	config.min_triangles &= ~3; // account for 4b alignment
++#endif
++
++	config.partition_spatial = true;
++	config.partition_size = 16;
++
++	config.cluster_spatial = false;
++	config.cluster_split_factor = 2.0f;
++
++	config.optimize_clusters = true;
++	config.optimize_clusters_level = 1;
++
++	config.simplify_ratio = 0.5f;
++	config.simplify_threshold = 0.85f;
++	config.simplify_error_merge_previous = 1.0f;
++	config.simplify_error_factor_sloppy = 2.0f;
++	config.simplify_permissive = true;
++	config.simplify_fallback_permissive = false; // note: by default we run in permissive mode, but it's also possible to disable that and use it only as a fallback
++	config.simplify_fallback_sloppy = true;
++
++	return config;
++}
++
++clodConfig clodDefaultConfigRT(size_t max_triangles)
++{
++	clodConfig config = clodDefaultConfig(max_triangles);
++
++	// for ray tracing, we may want smaller clusters when that improves BVH quality further; for maximum ray tracing performance this could be reduced even further
++	config.min_triangles = max_triangles / 4;
++
++	// by default, we use larger max_vertices for RT; the vertex count is not important for ray tracing performance, and this helps improve cluster utilization
++	config.max_vertices = std::min(size_t(256), max_triangles * 2);
++
++	config.cluster_spatial = true;
++	config.cluster_fill_weight = 0.5f;
++
++	return config;
++}
++
++size_t clodBuild(clodConfig config, clodMesh mesh, void* output_context, clodOutput output_callback)
++{
++	using namespace clod;
++
++	assert(mesh.vertex_attributes_stride % sizeof(float) == 0);
++	assert(mesh.attribute_count * sizeof(float) <= mesh.vertex_attributes_stride);
++	assert(mesh.attribute_protect_mask < (1u << (mesh.vertex_attributes_stride / sizeof(float))));
++
++	std::vector<unsigned char> locks(mesh.vertex_count);
++
++	// for cluster connectivity, we need a position-only remap that maps vertices with the same position to the same index
++	std::vector<unsigned int> remap(mesh.vertex_count);
++	meshopt_generatePositionRemap(&remap[0], mesh.vertex_positions, mesh.vertex_count, mesh.vertex_positions_stride);
++
++	// set up protect bits on UV seams for permissive mode
++	if (mesh.attribute_protect_mask)
++	{
++		size_t max_attributes = mesh.vertex_attributes_stride / sizeof(float);
++
++		for (size_t i = 0; i < mesh.vertex_count; ++i)
++		{
++			unsigned int r = remap[i]; // canonical vertex with the same position
++
++			for (size_t j = 0; j < max_attributes; ++j)
++				if (r != i && (mesh.attribute_protect_mask & (1u << j)) && mesh.vertex_attributes[i * max_attributes + j] != mesh.vertex_attributes[r * max_attributes + j])
++					locks[i] |= meshopt_SimplifyVertex_Protect;
++		}
++	}
++
++	// initial clusterization splits the original mesh
++	std::vector<Cluster> clusters = clusterize(config, mesh, mesh.indices, mesh.index_count);
++
++	// compute initial precise bounds; subsequent bounds will be using group-merged bounds
++	for (Cluster& cluster : clusters)
++		cluster.bounds = boundsCompute(mesh, cluster.indices, 0.f);
++
++	std::vector<int> pending(clusters.size());
++	for (size_t i = 0; i < clusters.size(); ++i)
++		pending[i] = int(i);
++
++	int depth = 0;
++
++	// merge and simplify clusters until we can't merge anymore
++	while (pending.size() > 1)
++	{
++		std::vector<std::vector<int> > groups = partition(config, mesh, clusters, pending, remap);
++
++		pending.clear();
++
++		// mark boundaries between groups with a lock bit to avoid gaps in simplified result
++		lockBoundary(locks, groups, clusters, remap, mesh.vertex_lock);
++
++		// every group needs to be simplified now
++		for (size_t i = 0; i < groups.size(); ++i)
++		{
++			std::vector<unsigned int> merged;
++			merged.reserve(groups[i].size() * config.max_triangles * 3);
++			for (size_t j = 0; j < groups[i].size(); ++j)
++				merged.insert(merged.end(), clusters[groups[i][j]].indices.begin(), clusters[groups[i][j]].indices.end());
++
++			size_t target_size = size_t((merged.size() / 3) * config.simplify_ratio) * 3;
++
++			// enforce bounds and error monotonicity
++			// note: it is incorrect to use the precise bounds of the merged or simplified mesh, because this may violate monotonicity
++			clodBounds bounds = boundsMerge(clusters, groups[i]);
++
++			float error = 0.f;
++			std::vector<unsigned int> simplified = simplify(config, mesh, merged, locks, target_size, &error);
++			if (simplified.size() > merged.size() * config.simplify_threshold)
++			{
++				bounds.error = FLT_MAX; // terminal group, won't simplify further
++				outputGroup(config, mesh, clusters, groups[i], bounds, depth, output_context, output_callback);
++				continue; // simplification is stuck; abandon the merge
++			}
++
++			// enforce error monotonicity (with an optional hierarchical factor to separate transitions more)
++			bounds.error = std::max(bounds.error * config.simplify_error_merge_previous, error) + error * config.simplify_error_merge_additive;
++
++			// output the new group with all clusters; the resulting id will be recorded in new clusters as clodCluster::refined
++			int refined = outputGroup(config, mesh, clusters, groups[i], bounds, depth, output_context, output_callback);
++
++			// discard clusters from the group - they won't be used anymore
++			for (size_t j = 0; j < groups[i].size(); ++j)
++				clusters[groups[i][j]].indices = std::vector<unsigned int>();
++
++			std::vector<Cluster> split = clusterize(config, mesh, simplified.data(), simplified.size());
++
++			for (Cluster& cluster : split)
++			{
++				cluster.refined = refined;
++
++				// update cluster group bounds to the group-merged bounds; this ensures that we compute the group bounds for whatever group this cluster will be part of conservatively
++				cluster.bounds = bounds;
++
++				// enqueue new cluster for further processing
++				clusters.push_back(std::move(cluster));
++				pending.push_back(int(clusters.size()) - 1);
++			}
++		}
++
++		depth++;
++	}
++
++	if (pending.size())
++	{
++		assert(pending.size() == 1);
++		const Cluster& cluster = clusters[pending[0]];
++
++		clodBounds bounds = cluster.bounds;
++		bounds.error = FLT_MAX; // terminal group, won't simplify further
++
++		outputGroup(config, mesh, clusters, pending, bounds, depth, output_context, output_callback);
++	}
++
++	return clusters.size();
++}
++
++size_t clodLocalIndices(unsigned int* vertices, unsigned char* triangles, const unsigned int* indices, size_t index_count)
++{
++	return meshopt_extractMeshletIndices(vertices, triangles, indices, index_count);
++}
++#endif
++
++/**
++ * Copyright (c) 2016-2026 Arseny Kapoulkine
++ *
++ * Permission is hereby granted, free of charge, to any person
++ * obtaining a copy of this software and associated documentation
++ * files (the "Software"), to deal in the Software without
++ * restriction, including without limitation the rights to use,
++ * copy, modify, merge, publish, distribute, sublicense, and/or sell
++ * copies of the Software, and to permit persons to whom the
++ * Software is furnished to do so, subject to the following
++ * conditions:
++ *
++ * The above copyright notice and this permission notice shall be
++ * included in all copies or substantial portions of the Software.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
++ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
++ * OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
++ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
++ * HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
++ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
++ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
++ * OTHER DEALINGS IN THE SOFTWARE.
++ */
+diff --git a/intern/cycles/scene/geometry.cpp b/intern/cycles/scene/geometry.cpp
+index d305b45..fd9c89c 100644
+--- a/intern/cycles/scene/geometry.cpp
++++ b/intern/cycles/scene/geometry.cpp
+@@ -8,6 +8,7 @@
+ 
+ #include "scene/attribute.h"
+ #include "scene/camera.h"
++#include "scene/cluster_lod.h"
+ #include "scene/geometry.h"
+ #include "scene/hair.h"
+ #include "scene/light.h"
+@@ -2090,6 +2091,29 @@ void GeometryManager::device_update(Device *device,
+     dicing_camera->update(scene);
+   }
+ 
++  /* Cluster LOD: camera and the transforms of the objects using each mesh. */
++  Camera *lod_camera = scene->lod_camera;
++  std::unordered_map<const Geometry *, vector<Transform>> cluster_lod_instances;
++  bool need_cluster_lod = false;
++  for (Geometry *geom : scene->geometry) {
++    if (geom->is_mesh() && geom->is_modified() && static_cast<Mesh *>(geom)->cluster_lod_pending)
++    {
++      need_cluster_lod = true;
++      break;
++    }
++  }
++  if (need_cluster_lod) {
++    lod_camera->set_screen_size(lod_camera->get_full_width(), lod_camera->get_full_height());
++    lod_camera->update(scene);
++    for (Object *object : scene->objects) {
++      Geometry *geom = object->get_geometry();
++      if (geom && geom->is_mesh() && static_cast<Mesh *>(geom)->cluster_lod_pending) {
++        cluster_lod_instances[geom].push_back(object->get_tfm());
++      }
++    }
++    cluster_lod_report_begin();
++  }
++
+   size_t i = 0;
+   thread_mutex status_mutex;
+   parallel_for_each(scene->geometry.begin(), scene->geometry.end(), [&](Geometry *geom) {
+@@ -2132,6 +2156,23 @@ void GeometryManager::device_update(Device *device,
+       mesh->tessellate(subd_params);
+     }
+ 
++    if (mesh->cluster_lod_pending) {
++      mesh->cluster_lod_pending = false;
++      {
++        const thread_scoped_lock status_lock(status_mutex);
++        progress.set_status("Updating Mesh", "Cluster LOD " + mesh->name.string());
++      }
++      ClusterLODParams lod_params;
++      lod_params.camera = lod_camera;
++      const auto it = cluster_lod_instances.find(mesh);
++      ClusterLODResult lod_result;
++      cluster_lod_apply(mesh,
++                        lod_params,
++                        (it != cluster_lod_instances.end()) ? it->second : vector<Transform>(),
++                        lod_result);
++      cluster_lod_report_add(mesh->name.string(), lod_result);
++    }
++
+     /* Apply tangents for generated and UVs (if any need them) or remove if not needed */
+     mesh->update_tangents(scene, true);
+     if (!mesh->has_true_displacement()) {
+diff --git a/intern/cycles/scene/mesh.cpp b/intern/cycles/scene/mesh.cpp
+index b62f314..4c4f4d6 100644
+--- a/intern/cycles/scene/mesh.cpp
++++ b/intern/cycles/scene/mesh.cpp
+@@ -320,6 +320,10 @@ NODE_DEFINE(Mesh)
+   SOCKET_INT(subd_max_level, "Max Subdivision Level", 1);
+   SOCKET_TRANSFORM(subd_objecttoworld, "Subdivision Object Transform", transform_identity());
+ 
++  SOCKET_BOOLEAN(use_cluster_lod, "Use Cluster LOD", false);
++  SOCKET_FLOAT(cluster_lod_pixel_error, "Cluster LOD Pixel Error", 1.0f);
++  SOCKET_INT(cluster_lod_request, "Cluster LOD Request", 0);
++
+   return type;
+ }
+ 
+diff --git a/intern/cycles/scene/mesh.h b/intern/cycles/scene/mesh.h
+index 3af5690..d8fb8c2 100644
+--- a/intern/cycles/scene/mesh.h
++++ b/intern/cycles/scene/mesh.h
+@@ -166,8 +166,18 @@ class Mesh : public Geometry {
+   NODE_SOCKET_API(int, subd_max_level)
+   NODE_SOCKET_API(Transform, subd_objecttoworld)
+ 
++  /* Cluster LOD, see cluster_lod.h. The request is what the host asked for (0: none, 1: auto,
++   * 2: always), use_cluster_lod whether it is used for this mesh. */
++  NODE_SOCKET_API(bool, use_cluster_lod)
++  NODE_SOCKET_API(float, cluster_lod_pixel_error)
++  NODE_SOCKET_API(int, cluster_lod_request)
++
+   AttributeSet subd_attributes;
+ 
++  /* Set by the host when the mesh was synchronized with use_cluster_lod, the triangles are then
++   * replaced by the cluster LOD selection in GeometryManager::device_update(). */
++  bool cluster_lod_pending = false;
++
+   /* BVH */
+   size_t face_offset;
+   size_t corner_offset;
+diff --git a/intern/cycles/scene/scene.cpp b/intern/cycles/scene/scene.cpp
+index fe56ce4..211386d 100644
+--- a/intern/cycles/scene/scene.cpp
++++ b/intern/cycles/scene/scene.cpp
+@@ -72,6 +72,7 @@ Scene ::Scene(const SceneParams &params_, Device *device)
+   /* Create nodes after managers, since create_node() can tag the managers. */
+   camera = create_node<Camera>();
+   dicing_camera = create_node<Camera>();
++  lod_camera = create_node<Camera>();
+   lookup_tables = make_unique<LookupTables>();
+   film = create_node<Film>();
+   background = create_node<Background>();
+@@ -125,6 +126,7 @@ void Scene::free_memory(bool final)
+ 
+     camera = nullptr;
+     dicing_camera = nullptr;
++    lod_camera = nullptr;
+     integrator = nullptr;
+     scene_attribute = nullptr;
+     film = nullptr;
+@@ -507,6 +509,7 @@ void Scene::reset()
+   /* ensure all objects are updated */
+   camera->tag_modified();
+   dicing_camera->tag_modified();
++  lod_camera->tag_modified();
+   film->tag_modified();
+   background->tag_modified();
+ 
+diff --git a/intern/cycles/scene/scene.h b/intern/cycles/scene/scene.h
+index 4fae2b1..b028d40 100644
+--- a/intern/cycles/scene/scene.h
++++ b/intern/cycles/scene/scene.h
+@@ -144,6 +144,8 @@ class Scene : public NodeOwner {
+ 
+   Camera *camera;
+   Camera *dicing_camera;
++  /* Camera to measure the error of cluster LOD meshes with, see cluster_lod.h. */
++  Camera *lod_camera;
+   Film *film;
+   Background *background;
+   Integrator *integrator;
