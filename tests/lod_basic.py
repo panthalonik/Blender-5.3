@@ -236,7 +236,7 @@ def case_crevices():
     la, lb = a[:, :3].mean(axis=1), b[:, :3].mean(axis=1)
     dark = opaque & (la > 0.2) & (lb < 0.5 * la)
     frac = float(dark.sum()) / max(int(opaque.sum()), 1)
-    check(frac < 0.001, f"crevices: pixels much darker than full detail {dark.sum()} ({frac:.5f})")
+    check(frac < 0.0004, f"crevices: pixels much darker than full detail {dark.sum()} ({frac:.5f})")
     holes = int(((a[:, 3] > 0.99) & (b[:, 3] < 0.5)).sum())
     check(holes < 20, f"crevices: holes {holes}")
     t = tris_of(rep, "Rock")
