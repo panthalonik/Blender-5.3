@@ -107,7 +107,11 @@ referencyjna kończy się pół teksela wcześniej).
   końcu stosu efektów compositora (tuż przed wyjściem), wyłączenie go usuwa. Twoich efektów i drzewek nie
   rusza. W viewporcie działa przez compositor viewportu (Viewport Shading → Compositor: Camera/Always,
   włączane automatycznie). Bez progu jasności (Cutoff 0) kilka procent Bloom Power daje naturalną poświatę;
-  glare włączasz przez Glare Power. Rozmiary są względem kadru kamery. Zmiana suwaków tylko przerysowuje
+  glare włączasz przez Glare Power. Rozmiary są względem kadru kamery. **Highlight Limit** (domyślnie 1000) miękko
+  ogranicza jasność, która rozlewa się w bloom i glare: słońce (10^4–10^6) daje wtedy umiarkowaną poświatę
+  zamiast plamy na pół kadru, a zwykłe światła się nie zmieniają; 0 wyłącza limit. Efekty liczone są
+  w pełnej precyzji float (wcześniej w half float bardzo jasne światło przepełniało się i dawało kanciaste
+  plamy) i z gładkimi filtrami, więc poświata jest okrągła i nie skacze przy ruchu kamery. Zmiana suwaków tylko przerysowuje
   (nowa opcja `NO_DEG_UPDATE` dla `bpy.props`), więc nie restartuje renderu Cycles w viewporcie.
 - **Fizyczny obiektyw w Cycles.** Camera Properties → panel **Physical Lens** (zaznacz w nagłówku,
   presety w menu obok). Promienie kamery przechodzą przez soczewki prawdziwych konstrukcji z patentów
