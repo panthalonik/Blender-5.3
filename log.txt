@@ -1,0 +1,16 @@
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_sun.py:41: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+PASS highlight limit property exists
+00:01.453  render           | Saved: 'C:\t\out\sun_limited.png'
+Traceback (most recent call last):
+  File "D:\a\Blender-5.3\Blender-5.3\tests\postfx_sun.py", line 79, in <module>
+    a = render(sc, "sun_limited")
+  File "D:\a\Blender-5.3\Blender-5.3\tests\postfx_sun.py", line 71, in render
+    return px.reshape(img.size[1], img.size[0], 4)[..., :3]
+                      ^^^^^^^^
+ReferenceError: StructRNA of type Image has been removed
+
+Error: script failed, file: 'tests/postfx_sun.py', exiting.
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-10 19:20:31)
+
+Blender quit
