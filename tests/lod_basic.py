@@ -189,7 +189,9 @@ def case_crevices():
     sc = new_scene(res=(480, 270), samples=32)
     sc.render.film_transparent = True
     sun = bpy.data.objects["Sun"]
-    sun.rotation_euler = (math.radians(70), 0, math.radians(20))
+    sun.rotation_euler = (math.radians(65), 0, math.radians(20))
+    sun.data.energy = 5
+    sc.world.color = (0.8, 0.85, 0.9)
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=8, radius=1)
     ob = bpy.context.object
     ob.name = ob.data.name = "Rock"
@@ -198,13 +200,16 @@ def case_crevices():
     me.vertices.foreach_get("co", co)
     co = co.reshape(-1, 3)
     n = co / np.linalg.norm(co, axis=1, keepdims=True)
-    # Terraces (sharp steps in height) and thin cracks.
+    # Layers with sharp ledges, cracks and rough, noisy surface like a scan or a sculpt.
+    rng = np.random.default_rng(3)
     z = n[:, 2]
-    steps = np.floor(z * 7) / 7
-    r = 1.0 + 0.12 * (z - steps) * 7 * 0.3
-    crack = np.abs(np.sin(n[:, 0] * 40 + n[:, 1] * 13)) < 0.08
-    r = r - 0.05 * crack + 0.01 * np.sin(n[:, 0] * 90) * np.cos(n[:, 1] * 70)
-    co = n * r[:, None] * np.array([1.6, 1.2, 0.6])
+    saw = (z * 9) - np.floor(z * 9)
+    r = 1.0 + 0.07 * saw
+    crack = np.abs(np.sin(n[:, 0] * 37 + n[:, 1] * 11 + z * 5)) < 0.06
+    r = r - 0.04 * crack
+    r = r + 0.012 * np.sin(n[:, 0] * 150) * np.cos(n[:, 1] * 130)
+    r = r + rng.normal(0.0, 0.004, len(r))
+    co = n * r[:, None] * np.array([1.6, 1.2, 0.7])
     me.vertices.foreach_set("co", co.ravel())
     me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), bool))
     me.update()
