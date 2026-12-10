@@ -1,0 +1,16 @@
+=== crevices
+D:\a\Blender-5.3\Blender-5.3\tests\lod_basic.py:217: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:05.797  render           | Saved: 'C:\t\out\crevices_ref.png'
+00:08.250  render           | Saved: 'C:\t\out\crevices_lod.png'
+--- crevices
+1 of 1 meshes simplified, 327,680 -> 129,706 triangles, cache 8.83M
+Rock: 327,680 -> 129,706 triangles (0.50s)
+PASS crevices: pixels much darker than full detail 43 (0.00098)
+PASS crevices: holes 0
+PASS crevices: simplified (327680.0, 129706.0)
+
+0 failure(s)
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-10 15:14:34)
+
+Blender quit
