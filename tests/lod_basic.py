@@ -234,9 +234,12 @@ def case_crevices():
     a, b = load_rgba(ref), load_rgba(lod)
     opaque = (a[:, 3] > 0.99) & (b[:, 3] > 0.99)
     la, lb = a[:, :3].mean(axis=1), b[:, :3].mean(axis=1)
-    dark = opaque & (la > 0.2) & (lb < 0.5 * la)
-    frac = float(dark.sum()) / max(int(opaque.sum()), 1)
-    check(frac < 0.0004, f"crevices: pixels much darker than full detail {dark.sum()} ({frac:.5f})")
+    # Sampling noise and small geometric differences darken some pixels and brighten others
+    # equally, black spots only darken: compare both directions.
+    darker = int((opaque & (la > 0.2) & (lb < 0.5 * la)).sum())
+    brighter = int((opaque & (lb > 0.2) & (la < 0.5 * lb)).sum())
+    check(darker <= 1.5 * brighter + 10,
+          f"crevices: pixels much darker than full detail {darker}, much brighter {brighter}")
     holes = int(((a[:, 3] > 0.99) & (b[:, 3] < 0.5)).sum())
     check(holes < 20, f"crevices: holes {holes}")
     t = tris_of(rep, "Rock")
