@@ -128,7 +128,9 @@ referencyjna kończy się pół teksela wcześniej).
   sculpty, nałożony displacement z modyfikatora) są dzielone na klastry do 128 trójkątów, z których
   meshoptimizer buduje hierarchię uproszczeń (jak Nanite). Przy każdej synchronizacji z każdej części siatki
   brany jest najgrubszy poziom, którego błąd w obrazie jest mniejszy niż **Pixel Error** (domyślnie 1 px
-  w renderze, 2 px w viewporcie); poza kadrem błąd rośnie z **Offscreen Scale**. Wybrane trójkąty tworzą
+  w renderze, 2 px w viewporcie) i którego trójkąty mają średnio najwyżej **Triangle Size** (domyślnie
+  2 px w renderze, 4 px w viewporcie; to drugie kryterium zachowuje cieniowanie drobnych nierówności,
+  które sam błąd geometryczny by wygładził); poza kadrem oba progi rosną z **Offscreen Scale**. Wybrane trójkąty tworzą
   szczelną siatkę z oryginalnych wierzchołków, więc UV, kolory, normalne i motion blur zostają poprawne,
   a szwy UV, granice materiałów i flat/smooth są zachowane. Nic nie jest wycinane: odbicia i cienie widzą
   całą siatkę. Zysk: mniej pamięci na karcie i szybsze budowanie BVH; działa na CPU, CUDA i OptiX, bez

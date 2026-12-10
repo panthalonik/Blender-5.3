@@ -79,6 +79,8 @@ def dense_sphere(name, subdivisions=8, location=(0, 0, 0), radius=1.0, material=
     ob = bpy.context.object
     ob.name = name
     me = ob.data
+    # The report of Cycles lists meshes by the name of their data.
+    me.name = name
     # Bumpy surface so that simplification has something to do.
     co = np.empty(len(me.vertices) * 3, np.float32)
     me.vertices.foreach_get("co", co)
@@ -171,7 +173,7 @@ def case_dense():
     sc = new_scene()
     dense_sphere("Dense", 8, material=checker_material("m", (0.8, 0.3, 0.2, 1)))
     add_camera(sc, (0, -9, 2))
-    rep = compare("dense", sc)
+    rep = compare("dense", sc, max_mean=0.01, max_bad=0.005)
     t = tris_of(rep, "Dense")
     check(t is not None and t[1] < t[0] * 0.5, f"dense: simplified {t}")
 
@@ -354,6 +356,7 @@ def case_settings():
     t2 = tris_of(report(), "Settings")
     check(t2 is not None, f"settings: per object mode with Always {t2}")
     sc.cycles.cluster_lod_pixel_error = 8.0
+    sc.cycles.cluster_lod_triangle_size = 16.0
     render(sc, os.path.join(out, "settings_3.png"))
     t3 = tris_of(report(), "Settings")
     check(t2 is not None and t3 is not None and t3[1] < t2[1], f"settings: larger error, fewer triangles {t2} {t3}")
@@ -362,6 +365,7 @@ def case_settings():
     sc.camera = bpy.data.objects["Camera"]
     sc.cycles.cluster_lod_camera = far
     sc.cycles.cluster_lod_pixel_error = 1.0
+    sc.cycles.cluster_lod_triangle_size = 2.0
     render(sc, os.path.join(out, "settings_4.png"))
     t4 = tris_of(report(), "Settings")
     check(t2 is not None and t4 is not None and t4[1] < t2[1], f"settings: far LOD camera {t2} {t4}")
