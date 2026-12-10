@@ -9,7 +9,7 @@ import numpy as np
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 out = os.path.abspath(argv[0] if argv else "out")
-ALL_CASES = ["dense", "materials", "instances", "excluded", "motion", "cameras", "empty",
+ALL_CASES = ["crevices", "dense", "materials", "instances", "excluded", "motion", "cameras", "empty",
              "cache", "persistent", "settings"]
 cases = argv[1].split(",") if len(argv) > 1 and argv[1] else ALL_CASES
 os.makedirs(out, exist_ok=True)
@@ -26,7 +26,13 @@ def check(cond, msg):
 
 
 def report():
-    return _cycles.cluster_lod_report() if hasattr(_cycles, "cluster_lod_report") else ""
+    if not hasattr(_cycles, "cluster_lod_report"):
+        return ""
+    try:
+        return _cycles.cluster_lod_report(True)
+    except TypeError:
+        # Builds before the summary only report.
+        return _cycles.cluster_lod_report()
 
 
 def new_scene(res=(320, 180), samples=16):
@@ -130,6 +136,14 @@ def render(sc, path):
     return dt
 
 
+def load_rgba(path):
+    img = bpy.data.images.load(path)
+    px = np.empty(img.size[0] * img.size[1] * 4, np.float32)
+    img.pixels.foreach_get(px)
+    bpy.data.images.remove(img)
+    return px.reshape(-1, 4)
+
+
 def load_pixels(path):
     img = bpy.data.images.load(path)
     px = np.empty(img.size[0] * img.size[1] * 4, np.float32)
@@ -167,6 +181,61 @@ def tris_of(rep, name):
             except ValueError:
                 return None
     return None
+
+
+def case_crevices():
+    """Layered rock with sharp ledges and cracks: simplified triangles must not get the normals of
+    the removed detail, which rendered as black spots."""
+    sc = new_scene(res=(480, 270), samples=32)
+    sc.render.film_transparent = True
+    sun = bpy.data.objects["Sun"]
+    sun.rotation_euler = (math.radians(70), 0, math.radians(20))
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=8, radius=1)
+    ob = bpy.context.object
+    ob.name = ob.data.name = "Rock"
+    me = ob.data
+    co = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    n = co / np.linalg.norm(co, axis=1, keepdims=True)
+    # Terraces (sharp steps in height) and thin cracks.
+    z = n[:, 2]
+    steps = np.floor(z * 7) / 7
+    r = 1.0 + 0.12 * (z - steps) * 7 * 0.3
+    crack = np.abs(np.sin(n[:, 0] * 40 + n[:, 1] * 13)) < 0.08
+    r = r - 0.05 * crack + 0.01 * np.sin(n[:, 0] * 90) * np.cos(n[:, 1] * 70)
+    co = n * r[:, None] * np.array([1.6, 1.2, 0.6])
+    me.vertices.foreach_set("co", co.ravel())
+    me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), bool))
+    me.update()
+    m = bpy.data.materials.new("white")
+    m.use_nodes = True
+    m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.8, 0.8, 0.8, 1)
+    me.materials.append(m)
+    # Copies at increasing distance, like the scattered rocks.
+    for i in range(1, 12):
+        c = bpy.data.objects.new(f"Rock.{i:03d}", me)
+        c.location = ((i % 3) * 4 - 4, (i // 3) * 6 + 3, 0)
+        sc.collection.objects.link(c)
+    add_camera(sc, (0, -7, 2.5), target=(0, 6, 0), lens=35)
+    sc.cycles.cluster_lod_mode = 'OFF'
+    ref = os.path.join(out, "crevices_ref.png")
+    render(sc, ref)
+    sc.cycles.cluster_lod_mode = 'AUTO'
+    lod = os.path.join(out, "crevices_lod.png")
+    render(sc, lod)
+    rep = report()
+    print(f"--- crevices\n{rep}", flush=True)
+    a, b = load_rgba(ref), load_rgba(lod)
+    opaque = (a[:, 3] > 0.99) & (b[:, 3] > 0.99)
+    la, lb = a[:, :3].mean(axis=1), b[:, :3].mean(axis=1)
+    dark = opaque & (la > 0.2) & (lb < 0.5 * la)
+    frac = float(dark.sum()) / max(int(opaque.sum()), 1)
+    check(frac < 0.001, f"crevices: pixels much darker than full detail {dark.sum()} ({frac:.5f})")
+    holes = int(((a[:, 3] > 0.99) & (b[:, 3] < 0.5)).sum())
+    check(holes < 20, f"crevices: holes {holes}")
+    t = tris_of(rep, "Rock")
+    check(t is not None and t[1] < t[0], f"crevices: simplified {t}")
 
 
 def case_dense():

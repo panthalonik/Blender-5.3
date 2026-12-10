@@ -100,10 +100,10 @@ index c26df84..064f9dd 100644
      def register(cls):
          bpy.types.Object.cycles = PointerProperty(
 diff --git a/intern/cycles/blender/addon/ui.py b/intern/cycles/blender/addon/ui.py
-index fb751ef..84a21b9 100644
+index fb751ef..3892a57 100644
 --- a/intern/cycles/blender/addon/ui.py
 +++ b/intern/cycles/blender/addon/ui.py
-@@ -585,6 +585,53 @@ class CYCLES_RENDER_PT_subdivision(CyclesButtonsPanel, Panel):
+@@ -585,6 +585,46 @@ class CYCLES_RENDER_PT_subdivision(CyclesButtonsPanel, Panel):
          col.prop(cscene, "dicing_camera")
  
  
@@ -144,20 +144,13 @@ index fb751ef..84a21b9 100644
 +        import _cycles
 +        report = _cycles.cluster_lod_report() if hasattr(_cycles, "cluster_lod_report") else ""
 +        if report:
-+            lines = report.split("\n")
-+            box = layout.box()
-+            box.label(text=lines[0])
-+            max_lines = 20
-+            for line in lines[1:max_lines + 1]:
-+                box.label(text=line, translate=False)
-+            if len(lines) > max_lines + 1:
-+                box.label(text="... {:d} more".format(len(lines) - max_lines - 1), translate=False)
++            layout.label(text=report, translate=False)
 +
 +
  class CYCLES_RENDER_PT_curves(CyclesButtonsPanel, Panel):
      bl_label = "Curves"
      bl_options = {'DEFAULT_CLOSED'}
-@@ -1551,6 +1598,29 @@ class CYCLES_OBJECT_PT_lightgroup(CyclesButtonsPanel, Panel):
+@@ -1551,6 +1591,29 @@ class CYCLES_OBJECT_PT_lightgroup(CyclesButtonsPanel, Panel):
          sub.operator("scene.view_layer_add_lightgroup", icon='ADD', text="").name = ob.lightgroup
  
  
@@ -187,7 +180,7 @@ index fb751ef..84a21b9 100644
  class CYCLES_OBJECT_PT_visibility(CyclesButtonsPanel, Panel):
      bl_label = "Visibility"
      bl_context = "object"
-@@ -2813,6 +2883,7 @@ classes = (
+@@ -2813,6 +2876,7 @@ classes = (
      CYCLES_RENDER_PT_light_paths_fast_gi,
      CYCLES_RENDER_PT_volumes,
      CYCLES_RENDER_PT_subdivision,
@@ -195,7 +188,7 @@ index fb751ef..84a21b9 100644
      CYCLES_RENDER_PT_curves,
      CYCLES_RENDER_PT_curves_viewport_display,
      CYCLES_RENDER_PT_simplify,
-@@ -2854,6 +2925,7 @@ classes = (
+@@ -2854,6 +2918,7 @@ classes = (
      CYCLES_OBJECT_PT_shading_gi_approximation,
      CYCLES_OBJECT_PT_shading_caustics,
      CYCLES_OBJECT_PT_lightgroup,
@@ -376,7 +369,7 @@ index 1c33c12..c6be49f 100644
                         (mesh->subd_ptex_offset_is_modified()) ||
                         (mesh->subd_start_corner_is_modified()) ||
 diff --git a/intern/cycles/blender/python.cpp b/intern/cycles/blender/python.cpp
-index 5f9f3a0..0617741 100644
+index 5f9f3a0..04c9949 100644
 --- a/intern/cycles/blender/python.cpp
 +++ b/intern/cycles/blender/python.cpp
 @@ -30,6 +30,7 @@
@@ -387,24 +380,28 @@ index 5f9f3a0..0617741 100644
  #include "scene/osl.h"
  
  #ifdef WITH_METAL
-@@ -535,6 +536,12 @@ static PyObject *system_info_func(PyObject * /*self*/, PyObject * /*value*/)
+@@ -535,6 +536,16 @@ static PyObject *system_info_func(PyObject * /*self*/, PyObject * /*value*/)
    return pyunicode_from_string(system_info.c_str());
  }
  
-+static PyObject *cluster_lod_report_func(PyObject * /*self*/, PyObject * /*value*/)
++static PyObject *cluster_lod_report_func(PyObject * /*self*/, PyObject *args)
 +{
-+  const string report = cluster_lod_report();
++  int details = 0;
++  if (!PyArg_ParseTuple(args, "|p", &details)) {
++    return nullptr;
++  }
++  const string report = cluster_lod_report(details != 0);
 +  return pyunicode_from_string(report.c_str());
 +}
 +
  static bool image_parse_filepaths(PyObject *pyfilepaths, vector<string> &filepaths)
  {
    if (PyUnicode_Check(pyfilepaths)) {
-@@ -911,6 +918,7 @@ static PyMethodDef methods[] = {
+@@ -911,6 +922,7 @@ static PyMethodDef methods[] = {
  #endif
      {"available_devices", available_devices_func, METH_VARARGS, ""},
      {"system_info", system_info_func, METH_NOARGS, ""},
-+    {"cluster_lod_report", cluster_lod_report_func, METH_NOARGS, ""},
++    {"cluster_lod_report", cluster_lod_report_func, METH_VARARGS, ""},
  
      /* Standalone denoising */
      {"denoise", (PyCFunction)denoise_func, METH_VARARGS | METH_KEYWORDS, ""},
@@ -674,10 +671,10 @@ index 6ab5e08..ea93fef 100644
  
 diff --git a/intern/cycles/scene/cluster_lod.cpp b/intern/cycles/scene/cluster_lod.cpp
 new file mode 100644
-index 0000000..1970b1f
+index 0000000..c644dd3
 --- /dev/null
 +++ b/intern/cycles/scene/cluster_lod.cpp
-@@ -0,0 +1,560 @@
+@@ -0,0 +1,704 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Foundation
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -698,6 +695,7 @@ index 0000000..1970b1f
 +#include <cfloat>
 +#include <cmath>
 +#include <cstring>
++#include <unordered_map>
 +
 +CCL_NAMESPACE_BEGIN
 +
@@ -711,6 +709,7 @@ index 0000000..1970b1f
 +struct Report {
 +  thread_mutex mutex;
 +  vector<string> lines;
++  size_t num_meshes = 0;
 +  size_t num_applied = 0;
 +  size_t tris_before = 0;
 +  size_t tris_after = 0;
@@ -869,6 +868,140 @@ index 0000000..1970b1f
 +  char *dst = r_dst.data();
 +  for (size_t i = 0; i < count; i++) {
 +    memcpy(dst + i * size, src + size_t(index[i]) * size, size);
++  }
++}
++
++/* Normals of the original mesh describe detail that simplified triangles no longer have, and can
++ * point far away from them or even into the surface, which renders as black spots. Normals of
++ * vertices used by simplified triangles are computed again from the triangles around them.
++ * Vertices only used by original triangles keep their normals, including custom normals. Corner
++ * normals are averaged over the corners of a vertex that had the same normal, which keeps sharp
++ * edges. Motion steps are computed from the positions of their step. */
++void recompute_simplified_normals(Mesh *mesh, const vector<uint8_t> &tri_simplified)
++{
++  const size_t num_verts = mesh->num_verts();
++  const size_t num_tris = mesh->num_triangles();
++  const array<int> &tris = mesh->get_triangles();
++  const Attribute *attr_P = mesh->attributes.find(ATTR_STD_POSITION);
++  if (attr_P == nullptr || tri_simplified.size() != num_tris) {
++    return;
++  }
++
++  Attribute *attr_vN = mesh->attributes.find(ATTR_STD_VERTEX_NORMAL);
++  Attribute *attr_cN = mesh->attributes.find(ATTR_STD_CORNER_NORMAL);
++  if (attr_vN && (attr_vN->data_sizeof() != sizeof(packed_normal) || attr_vN->size != num_verts))
++  {
++    attr_vN = nullptr;
++  }
++  if (attr_cN &&
++      (attr_cN->data_sizeof() != sizeof(packed_normal) || attr_cN->size != num_tris * 3))
++  {
++    attr_cN = nullptr;
++  }
++  if (attr_vN == nullptr && attr_cN == nullptr) {
++    return;
++  }
++
++  vector<uint8_t> vertex_simplified(num_verts, 0);
++  bool any = false;
++  for (size_t t = 0; t < num_tris; t++) {
++    if (tri_simplified[t]) {
++      vertex_simplified[tris[t * 3 + 0]] = 1;
++      vertex_simplified[tris[t * 3 + 1]] = 1;
++      vertex_simplified[tris[t * 3 + 2]] = 1;
++      any = true;
++    }
++  }
++  if (!any) {
++    return;
++  }
++
++  /* Corners of a vertex with the same original corner normal form one group. */
++  vector<uint32_t> corner_group;
++  size_t num_groups = 0;
++  if (attr_cN) {
++    const packed_normal *cN = attr_cN->data<packed_normal>(0);
++    corner_group.assign(num_tris * 3, UINT32_MAX);
++    std::unordered_map<uint64_t, uint32_t> groups;
++    for (size_t c = 0; c < num_tris * 3; c++) {
++      const int v = tris[c];
++      if (!vertex_simplified[v]) {
++        continue;
++      }
++      const uint64_t key = (uint64_t(uint32_t(v)) << 32) | uint64_t(cN[c].value);
++      const auto it = groups.emplace(key, uint32_t(groups.size())).first;
++      corner_group[c] = it->second;
++    }
++    num_groups = groups.size();
++  }
++
++  const float sign = mesh->transform_negative_scaled ? -1.0f : 1.0f;
++  vector<float3> vertex_sum;
++  vector<float3> group_sum;
++
++  for (int step = 0; step < attr_P->num_motion_steps(); step++) {
++    const bool write_vN = attr_vN && step < attr_vN->num_motion_steps();
++    const bool write_cN = attr_cN && step < attr_cN->num_motion_steps();
++    if (!write_vN && !write_cN) {
++      continue;
++    }
++    const packed_float3 *P = attr_P->data<packed_float3>(step);
++    if (P == nullptr) {
++      continue;
++    }
++    if (write_vN) {
++      vertex_sum.assign(num_verts, zero_float3());
++    }
++    if (write_cN) {
++      group_sum.assign(num_groups, zero_float3());
++    }
++
++    for (size_t t = 0; t < num_tris; t++) {
++      const int v0 = tris[t * 3 + 0];
++      const int v1 = tris[t * 3 + 1];
++      const int v2 = tris[t * 3 + 2];
++      if (!(vertex_simplified[v0] || vertex_simplified[v1] || vertex_simplified[v2])) {
++        continue;
++      }
++      /* Area weighted. */
++      const float3 p0 = P[v0];
++      const float3 n = cross(float3(P[v1]) - p0, float3(P[v2]) - p0);
++      if (!isfinite_safe(n)) {
++        continue;
++      }
++      for (int k = 0; k < 3; k++) {
++        const int v = tris[t * 3 + k];
++        if (!vertex_simplified[v]) {
++          continue;
++        }
++        if (write_vN) {
++          vertex_sum[v] += n;
++        }
++        if (write_cN) {
++          group_sum[corner_group[t * 3 + k]] += n;
++        }
++      }
++    }
++
++    if (write_vN) {
++      packed_normal *vN = attr_vN->data_for_write<packed_normal>(step);
++      for (size_t v = 0; v < num_verts; v++) {
++        if (vertex_simplified[v] && len_squared(vertex_sum[v]) > 0.0f) {
++          vN[v] = packed_normal(sign * normalize(vertex_sum[v]));
++        }
++      }
++      attr_vN->modified = true;
++    }
++    if (write_cN) {
++      packed_normal *cN = attr_cN->data_for_write<packed_normal>(step);
++      for (size_t c = 0; c < num_tris * 3; c++) {
++        const uint32_t g = corner_group[c];
++        if (g != UINT32_MAX && len_squared(group_sum[g]) > 0.0f) {
++          cN[c] = packed_normal(sign * normalize(group_sum[g]));
++        }
++      }
++      attr_cN->modified = true;
++    }
 +  }
 +}
 +
@@ -1050,6 +1183,7 @@ index 0000000..1970b1f
 +   * hierarchy can never produce out of range indices. */
 +  vector<uint32_t> tri_wedges(new_num_tris * 3);
 +  vector<uint32_t> face_src(new_num_tris);
++  vector<uint8_t> tri_simplified(new_num_tris);
 +  {
 +    size_t t = 0;
 +    for (const uint32_t c : selected) {
@@ -1077,6 +1211,7 @@ index 0000000..1970b1f
 +          tri_wedges[t * 3 + k] = w;
 +        }
 +        face_src[t] = face;
++        tri_simplified[t] = (cluster.refined >= 0) ? 1 : 0;
 +      }
 +    }
 +    if (t != new_num_tris) {
@@ -1168,6 +1303,8 @@ index 0000000..1970b1f
 +  mesh->set_shader(new_shader);
 +  mesh->set_smooth(new_smooth);
 +
++  recompute_simplified_normals(mesh, tri_simplified);
++
 +  r_result.applied = true;
 +  r_result.tris_after = new_num_tris;
 +  r_result.time = time_dt() - start_time;
@@ -1185,6 +1322,7 @@ index 0000000..1970b1f
 +  Report &r = report();
 +  const thread_scoped_lock lock(r.mutex);
 +  r.lines.clear();
++  r.num_meshes = 0;
 +  r.num_applied = 0;
 +  r.tris_before = 0;
 +  r.tris_after = 0;
@@ -1209,6 +1347,7 @@ index 0000000..1970b1f
 +  Report &r = report();
 +  const thread_scoped_lock lock(r.mutex);
 +  r.lines.push_back(line);
++  r.num_meshes++;
 +  if (result.applied) {
 +    r.num_applied++;
 +  }
@@ -1216,23 +1355,25 @@ index 0000000..1970b1f
 +  r.tris_after += result.tris_after;
 +}
 +
-+string cluster_lod_report()
++string cluster_lod_report(const bool details)
 +{
 +  Report &r = report();
 +  const thread_scoped_lock lock(r.mutex);
-+  if (r.lines.empty()) {
++  if (r.num_meshes == 0) {
 +    return "";
 +  }
-+  vector<string> lines = r.lines;
-+  std::sort(lines.begin(), lines.end());
 +  string text = string_printf("%zu of %zu meshes simplified, %s -> %s triangles, cache %s",
 +                              r.num_applied,
-+                              r.lines.size(),
++                              r.num_meshes,
 +                              string_human_readable_number(r.tris_before).c_str(),
 +                              string_human_readable_number(r.tris_after).c_str(),
 +                              string_human_readable_size(cluster_lod::cache_bytes()).c_str());
-+  for (const string &line : lines) {
-+    text += "\n" + line;
++  if (details) {
++    vector<string> lines = r.lines;
++    std::sort(lines.begin(), lines.end());
++    for (const string &line : lines) {
++      text += "\n" + line;
++    }
 +  }
 +  return text;
 +}
@@ -1240,10 +1381,10 @@ index 0000000..1970b1f
 +CCL_NAMESPACE_END
 diff --git a/intern/cycles/scene/cluster_lod.h b/intern/cycles/scene/cluster_lod.h
 new file mode 100644
-index 0000000..035b8c9
+index 0000000..5447afe
 --- /dev/null
 +++ b/intern/cycles/scene/cluster_lod.h
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,59 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Foundation
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -1296,10 +1437,11 @@ index 0000000..035b8c9
 +/* Memory limit for hierarchies kept between updates, 0 disables keeping them. */
 +void cluster_lod_set_cache_limit(size_t bytes);
 +
-+/* Human readable report of the last update with cluster LOD meshes, for the user interface. */
++/* Report of the last update with cluster LOD meshes: a summary line for the user interface, with
++ * details a line per mesh (for tests, the same lines are logged). */
 +void cluster_lod_report_begin();
 +void cluster_lod_report_add(const string &name, const ClusterLODResult &result);
-+string cluster_lod_report();
++string cluster_lod_report(bool details = false);
 +
 +CCL_NAMESPACE_END
 diff --git a/intern/cycles/scene/cluster_lod_core.cpp b/intern/cycles/scene/cluster_lod_core.cpp

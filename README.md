@@ -131,7 +131,9 @@ referencyjna kończy się pół teksela wcześniej).
   w renderze, 2 px w viewporcie) i którego trójkąty mają średnio najwyżej **Triangle Size** (domyślnie
   2 px w renderze, 4 px w viewporcie; to drugie kryterium zachowuje cieniowanie drobnych nierówności,
   które sam błąd geometryczny by wygładził); poza kadrem oba progi rosną z **Offscreen Scale**. Wybrane trójkąty tworzą
-  szczelną siatkę z oryginalnych wierzchołków, więc UV, kolory, normalne i motion blur zostają poprawne,
+  szczelną siatkę z oryginalnych wierzchołków, więc UV, kolory i motion blur zostają poprawne; normalne
+  wierzchołków uproszczonych fragmentów są liczone na nowo z uproszczonych trójkątów (z zachowaniem ostrych
+  krawędzi), a fragmenty w pełnej rozdzielczości zachowują oryginalne, także custom normals,
   a szwy UV, granice materiałów i flat/smooth są zachowane. Nic nie jest wycinane: odbicia i cienie widzą
   całą siatkę. Zysk: mniej pamięci na karcie i szybsze budowanie BVH; działa na CPU, CUDA i OptiX, bez
   zmian w kernelu.
@@ -147,8 +149,8 @@ referencyjna kończy się pół teksela wcześniej).
     materiały z prawdziwym displacementem w shaderze i siatki z ponad 256 regionami różnych materiałów
     lub atrybutów ścian. W trybie *Auto* dodatkowo siatki deformowane w animacji i edytowane w viewporcie
     (Edit/Sculpt); *Always* je wymusza.
-  - Pod ustawieniami panel pokazuje raport ostatniej aktualizacji: ile trójkątów zostało w każdej siatce
-    i dlaczego któraś została w pełnej rozdzielczości. Te same linie trafiają do logu Cycles.
+  - Pod ustawieniami panel pokazuje podsumowanie ostatniej aktualizacji (ile siatek uproszczono, liczba
+    trójkątów przed i po, rozmiar cache). Szczegóły dla każdej siatki trafiają do logu Cycles.
   - Siatki są szczelne w obrębie obiektu, ale nie między osobnymi obiektami: kafle terenu z osobnych
     obiektów mogą mieć mikroszczeliny na styku przy dużym Pixel Error.
 - **Undo sculptu na multires:** cofnięcie tuż po pociągnięciu czeka na spakowanie danych (wcześniej mogło nic
