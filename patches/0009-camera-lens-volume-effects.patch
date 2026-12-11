@@ -86,10 +86,10 @@ index 65a270b..6bef2eb 100644
        kg, state, &isect, render_buffer, hit);
 diff --git a/intern/cycles/kernel/integrator/post_volume.h b/intern/cycles/kernel/integrator/post_volume.h
 new file mode 100644
-index 0000000..5a74f5f
+index 0000000..104d778
 --- /dev/null
 +++ b/intern/cycles/kernel/integrator/post_volume.h
-@@ -0,0 +1,253 @@
+@@ -0,0 +1,254 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -301,7 +301,8 @@ index 0000000..5a74f5f
 +  /* Camera rays start at the clip start: the volume starts at the camera. */
 +  float skipped = 0.0f;
 +  if (kernel_data.cam.type == CAMERA_PERSPECTIVE) {
-+    const float3 forward = normalize(transform_get_column(&kernel_data.cam.cameratoworld, 2));
++    const Transform tfm = kernel_data.cam.cameratoworld;
++    const float3 forward = normalize(make_float3(tfm.x.z, tfm.y.z, tfm.z.z));
 +    const float c = dot(Dn, forward);
 +    if (c > 1e-4f) {
 +      skipped = kernel_data.cam.nearclip / c;
