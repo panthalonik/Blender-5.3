@@ -1,5 +1,5 @@
 diff --git a/intern/cycles/blender/camera.cpp b/intern/cycles/blender/camera.cpp
-index 3fd4b09..6ba6732 100644
+index 3fd4b09..ca3ade0 100644
 --- a/intern/cycles/blender/camera.cpp
 +++ b/intern/cycles/blender/camera.cpp
 @@ -19,6 +19,7 @@
@@ -10,7 +10,7 @@ index 3fd4b09..6ba6732 100644
  
  CCL_NAMESPACE_BEGIN
  
-@@ -603,6 +604,33 @@ class BlenderCameraParamQuery : public OSLCameraParamQuery {
+@@ -603,6 +604,34 @@ class BlenderCameraParamQuery : public OSLCameraParamQuery {
    }
  };
  
@@ -26,6 +26,7 @@ index 3fd4b09..6ba6732 100644
 +  cam->set_post_fog_env_contribution(p.fog_env_contribution);
 +  cam->set_post_fog_base_color(
 +      make_float3(p.fog_base_color.x, p.fog_base_color.y, p.fog_base_color.z));
++  cam->set_post_fog_env_tint(make_float3(p.fog_env_tint.x, p.fog_env_tint.y, p.fog_env_tint.z));
 +  cam->set_post_fog_clear_distance(p.fog_clear_distance);
 +  cam->set_post_fog_clear_fade(p.fog_clear_fade);
 +  cam->set_post_fog_clear_amount(p.fog_clear_amount);
@@ -44,7 +45,7 @@ index 3fd4b09..6ba6732 100644
  static void blender_camera_sync(Camera *cam,
                                  Scene *scene,
                                  BlenderCamera *bcam,
-@@ -848,6 +876,7 @@ void BlenderSync::sync_camera(const blender::RenderData &b_render,
+@@ -848,6 +877,7 @@ void BlenderSync::sync_camera(const blender::RenderData &b_render,
    /* sync */
    Camera *cam = scene->camera;
    blender_camera_sync(cam, scene, &bcam, width, height, viewname, &cscene);
@@ -52,7 +53,7 @@ index 3fd4b09..6ba6732 100644
  
    /* dicing camera */
    b_ob = RNA_pointer_get(&cscene, "dicing_camera").data_as<blender::Object>();
-@@ -1232,6 +1261,7 @@ void BlenderSync::sync_view(const blender::Depsgraph *b_depsgraph,
+@@ -1232,6 +1262,7 @@ void BlenderSync::sync_view(const blender::Depsgraph *b_depsgraph,
    blender::PointerRNA scene_rna_ptr = RNA_id_pointer_create(&b_scene->id);
    blender::PointerRNA cscene = RNA_pointer_get(&scene_rna_ptr, "cycles");
    blender_camera_sync(scene->camera, scene, &bcam, width, height, "", &cscene);
@@ -556,7 +557,7 @@ index 3feface..33d3a90 100644
    /* Potentially specialized data members. */
  #define KERNEL_STRUCT_BEGIN(name, parent) name parent;
 diff --git a/intern/cycles/scene/camera.cpp b/intern/cycles/scene/camera.cpp
-index 2fec1e6..f3dd704 100644
+index 2fec1e6..1f8dc90 100644
 --- a/intern/cycles/scene/camera.cpp
 +++ b/intern/cycles/scene/camera.cpp
 @@ -6,6 +6,7 @@
@@ -567,7 +568,7 @@ index 2fec1e6..f3dd704 100644
  #include "scene/mesh.h"
  #include "scene/object.h"
  #include "scene/osl.h"
-@@ -87,6 +88,26 @@ NODE_DEFINE(Camera)
+@@ -87,6 +88,27 @@ NODE_DEFINE(Camera)
    SOCKET_FLOAT(lens_vignetting, "Lens Vignetting", 1.0f);
    SOCKET_BOOLEAN(lens_dispersion, "Lens Dispersion", false);
  
@@ -577,6 +578,7 @@ index 2fec1e6..f3dd704 100644
 +  SOCKET_FLOAT(post_fog_half_density_height, "Post Fog Half Density Height", 0.0f);
 +  SOCKET_FLOAT(post_fog_env_contribution, "Post Fog Environment Contribution", 1.0f);
 +  SOCKET_COLOR(post_fog_base_color, "Post Fog Base Color", one_float3());
++  SOCKET_COLOR(post_fog_env_tint, "Post Fog Environment Tint", one_float3());
 +  SOCKET_FLOAT(post_fog_clear_distance, "Post Fog Clear Distance", 0.0f);
 +  SOCKET_FLOAT(post_fog_clear_fade, "Post Fog Clear Fade", 15.0f);
 +  SOCKET_FLOAT(post_fog_clear_amount, "Post Fog Clear Amount", 0.95f);
@@ -594,7 +596,7 @@ index 2fec1e6..f3dd704 100644
    static NodeEnum type_enum;
    type_enum.insert("perspective", CAMERA_PERSPECTIVE);
    type_enum.insert("orthograph", CAMERA_ORTHOGRAPHIC);
-@@ -250,6 +271,22 @@ void Camera::update(Scene *scene)
+@@ -250,6 +272,23 @@ void Camera::update(Scene *scene)
      return;
    }
  
@@ -603,7 +605,8 @@ index 2fec1e6..f3dd704 100644
 +      post_fog_base_level_is_modified() || post_fog_half_density_height_is_modified() ||
 +      post_fog_env_contribution_is_modified() || post_fog_base_color_is_modified() ||
 +      post_light_beams_is_modified() || post_beam_density_is_modified() ||
-+      post_medium_radius_is_modified() || post_fog_clear_distance_is_modified() ||
++      post_medium_radius_is_modified() || post_fog_env_tint_is_modified() ||
++      post_fog_clear_distance_is_modified() ||
 +      post_fog_clear_fade_is_modified() || post_fog_clear_amount_is_modified() ||
 +      post_fog_clear_depth_is_modified() || post_fog_sun_glow_is_modified() ||
 +      post_fog_forward_glow_is_modified() || post_ground_fog_is_modified() ||
@@ -618,10 +621,10 @@ index 2fec1e6..f3dd704 100644
      if (scene->update_stats) {
        scene->update_stats->camera.times.add_entry({"update", time});
 diff --git a/intern/cycles/scene/camera.h b/intern/cycles/scene/camera.h
-index e4cda04..487c37a 100644
+index e4cda04..ee52f39 100644
 --- a/intern/cycles/scene/camera.h
 +++ b/intern/cycles/scene/camera.h
-@@ -122,6 +122,27 @@ class Camera : public Node {
+@@ -122,6 +122,28 @@ class Camera : public Node {
    NODE_SOCKET_API(float, lens_bokeh_rim)
    NODE_SOCKET_API(float, lens_vignetting)
    NODE_SOCKET_API(bool, lens_dispersion)
@@ -633,6 +636,7 @@ index e4cda04..487c37a 100644
 +  NODE_SOCKET_API(float, post_fog_half_density_height)
 +  NODE_SOCKET_API(float, post_fog_env_contribution)
 +  NODE_SOCKET_API(float3, post_fog_base_color)
++  NODE_SOCKET_API(float3, post_fog_env_tint)
 +  NODE_SOCKET_API(float, post_fog_clear_distance)
 +  NODE_SOCKET_API(float, post_fog_clear_fade)
 +  NODE_SOCKET_API(float, post_fog_clear_amount)
@@ -650,7 +654,7 @@ index e4cda04..487c37a 100644
    vector<float> lens_table;
    vector<float> lens_table_key;
 diff --git a/intern/cycles/scene/light.cpp b/intern/cycles/scene/light.cpp
-index 8ebfb7a..e0897ce 100644
+index 8ebfb7a..30c0c5c 100644
 --- a/intern/cycles/scene/light.cpp
 +++ b/intern/cycles/scene/light.cpp
 @@ -2,9 +2,13 @@
@@ -716,7 +720,7 @@ index 8ebfb7a..e0897ce 100644
  /* Light */
  
  NODE_ABSTRACT_DEFINE(Light)
-@@ -1450,6 +1496,180 @@ void LightManager::device_update_lights(DeviceScene *dscene, Scene *scene)
+@@ -1450,6 +1496,181 @@ void LightManager::device_update_lights(DeviceScene *dscene, Scene *scene)
    dscene->lights.copy_to_device();
  }
  
@@ -796,11 +800,12 @@ index 8ebfb7a..e0897ce 100644
 +        band[(i % (bins * sub)) / sub] += c / float(4 * sub);
 +      }
 +      /* Soften along the azimuth (circular binomial filter). */
++      const float3 tint = max(cam->get_post_fog_env_tint(), zero_float3()) * env;
 +      for (int i = 0; i < bins; i++) {
 +        const float3 c = (band[(i + bins - 2) % bins] + band[(i + 2) % bins]) * (1.0f / 16.0f) +
 +                         (band[(i + bins - 1) % bins] + band[(i + 1) % bins]) * (4.0f / 16.0f) +
 +                         band[i] * (6.0f / 16.0f);
-+        kpv->env_band[i] = make_float4(c.x * env, c.y * env, c.z * env, 0.0f);
++        kpv->env_band[i] = make_float4(c.x * tint.x, c.y * tint.y, c.z * tint.z, 0.0f);
 +      }
 +      kpv->use_env_band = 1;
 +    }
@@ -897,7 +902,7 @@ index 8ebfb7a..e0897ce 100644
  void LightManager::device_update(Device *device,
                                   DeviceScene *dscene,
                                   Scene *scene,
-@@ -1475,6 +1695,11 @@ void LightManager::device_update(Device *device,
+@@ -1475,6 +1696,11 @@ void LightManager::device_update(Device *device,
      return;
    }
  
@@ -926,7 +931,7 @@ index 0af75c9..5304f34 100644
                                    DeviceScene *dscene,
                                    Scene *scene,
 diff --git a/scripts/startup/bl_ui/properties_data_camera.py b/scripts/startup/bl_ui/properties_data_camera.py
-index 4257e8b..140e7a8 100644
+index 4257e8b..749842e 100644
 --- a/scripts/startup/bl_ui/properties_data_camera.py
 +++ b/scripts/startup/bl_ui/properties_data_camera.py
 @@ -4,7 +4,7 @@
@@ -955,7 +960,7 @@ index 4257e8b..140e7a8 100644
  class CameraPostFXSettings(bpy.types.PropertyGroup):
      """Camera bloom and glare (custom build). Keep defaults in sync with PostFXParams (C++)."""
  
-@@ -786,6 +793,156 @@ class CameraPostFXSettings(bpy.types.PropertyGroup):
+@@ -786,6 +793,162 @@ class CameraPostFXSettings(bpy.types.PropertyGroup):
          options=_POSTFX_OPTIONS,
      )
  
@@ -1028,6 +1033,12 @@ index 4257e8b..140e7a8 100644
 +    fog_base_color: FloatVectorProperty(
 +        name="Fog Base Color",
 +        description="Color of the fog",
++        default=(1.0, 1.0, 1.0), min=0.0, soft_max=1.0, size=3, subtype='COLOR',
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    fog_env_tint: FloatVectorProperty(
++        name="Environment Tint",
++        description="Tint of the sky color taken by the fog (Environment)",
 +        default=(1.0, 1.0, 1.0), min=0.0, soft_max=1.0, size=3, subtype='COLOR',
 +        options=_POSTFX_VOLUME_OPTIONS,
 +    )
@@ -1112,7 +1123,7 @@ index 4257e8b..140e7a8 100644
  
  class DATA_PT_camera_postfx(CameraButtonsPanel, Panel):
      bl_label = "Bloom & Glare"
-@@ -842,6 +999,96 @@ class DATA_PT_camera_postfx(CameraButtonsPanel, Panel):
+@@ -842,6 +1005,97 @@ class DATA_PT_camera_postfx(CameraButtonsPanel, Panel):
                      break
  
  
@@ -1170,6 +1181,7 @@ index 4257e8b..140e7a8 100644
 +        sub.prop(fx, "fog_base_level", text="Base Level")
 +        sub.prop(fx, "fog_half_density_height", text="Half Density Height")
 +        sub.prop(fx, "fog_env_contribution", text="Environment")
++        sub.prop(fx, "fog_env_tint", text="Environment Tint")
 +        sub.prop(fx, "fog_base_color", text="Base Color")
 +
 +        col = layout.column()
@@ -1209,7 +1221,7 @@ index 4257e8b..140e7a8 100644
  class CAMERA_OT_postfx_reinsert(bpy.types.Operator):
      """Add the Camera Bloom & Glare effect again at the end of the compositor effects"""
      bl_idname = "camera.postfx_reinsert"
-@@ -896,6 +1143,8 @@ classes = (
+@@ -896,6 +1150,8 @@ classes = (
      DATA_PT_camera_display,
      DATA_PT_camera_display_composition_guides,
      DATA_PT_camera_postfx,
@@ -1417,10 +1429,10 @@ index c4bcb44..5abbf05 100644
  COMPUTE_SOURCE("compositor_camera_postfx_combine.glsl")
  DO_STATIC_COMPILATION()
 diff --git a/source/blender/gpu/GPU_postfx.hh b/source/blender/gpu/GPU_postfx.hh
-index 5b6705e..8377a65 100644
+index 5b6705e..091ad50 100644
 --- a/source/blender/gpu/GPU_postfx.hh
 +++ b/source/blender/gpu/GPU_postfx.hh
-@@ -51,12 +51,62 @@ struct PostFXParams {
+@@ -51,12 +51,64 @@ struct PostFXParams {
    /** Smallest / largest bloom radius (and spike length scale), fraction of the film size. */
    float spread_start = 0.0005f;
    float spread_end = 0.25f;
@@ -1451,6 +1463,8 @@ index 5b6705e..8377a65 100644
 +   * direction of each ray (like aerial perspective). */
 +  float fog_env_contribution = 1.0f;
 +  float3 fog_base_color = float3(1.0f);
++  /** Tint of the sky color taken by the fog (Environment). */
++  float3 fog_env_tint = float3(1.0f);
 +  /** Clear zone: (almost) no fog up to this distance from the camera, 0 = off. */
 +  float fog_clear_distance = 0.0f;
 +  /** Distance over which the fog comes back to its full density. */
@@ -1483,7 +1497,7 @@ index 5b6705e..8377a65 100644
  /** Spike decay length = GLARE_LENGTH * spread_end * film. */
  constexpr float GLARE_LENGTH = 0.08f;
  
-@@ -107,6 +157,22 @@ inline void fractions(const PostFXParams &p, float &r_bloom, float &r_glare)
+@@ -107,6 +159,22 @@ inline void fractions(const PostFXParams &p, float &r_bloom, float &r_glare)
    r_glare = fg;
  }
  
@@ -1590,7 +1604,7 @@ index c4dac81..66a41f5 100644
      for (int i = k0; i <= k1; i++) {
        const int2 level_size = level(i).domain().data_size;
 diff --git a/source/blender/render/intern/postfx.cc b/source/blender/render/intern/postfx.cc
-index 07838c5..32a941c 100644
+index 07838c5..b789954 100644
 --- a/source/blender/render/intern/postfx.cc
 +++ b/source/blender/render/intern/postfx.cc
 @@ -15,6 +15,7 @@
@@ -1601,7 +1615,7 @@ index 07838c5..32a941c 100644
  #include "BLI_math_vector_types.hh"
  #include "BLI_task.hh"
  
-@@ -81,6 +82,45 @@ PostFXParams RE_postfx_params_from_camera(const Object *camera)
+@@ -81,6 +82,49 @@ PostFXParams RE_postfx_params_from_camera(const Object *camera)
    get_float("spectral_shift", p.spectral_shift);
    get_float("spread_start", p.spread_start);
    get_float("spread_end", p.spread_end);
@@ -1632,22 +1646,26 @@ index 07838c5..32a941c 100644
 +  get_float("ground_fog_extinction_distance", p.ground_fog_extinction_distance);
 +  get_float("ground_fog_base_level", p.ground_fog_base_level);
 +  get_float("ground_fog_half_density_height", p.ground_fog_half_density_height);
-+  if (const IDProperty *prop = IDP_GetPropertyFromGroup(group, "fog_base_color")) {
-+    if (prop->type == IDP_ARRAY && prop->len >= 3) {
-+      for (int c = 0; c < 3; c++) {
-+        if (prop->subtype == IDP_FLOAT) {
-+          p.fog_base_color[c] = static_cast<const float *>(IDP_array_voidp_get(prop))[c];
-+        }
-+        else if (prop->subtype == IDP_DOUBLE) {
-+          p.fog_base_color[c] = float(static_cast<const double *>(IDP_array_voidp_get(prop))[c]);
++  auto get_color = [&](const char *name, float3 &r_value) {
++    if (const IDProperty *prop = IDP_GetPropertyFromGroup(group, name)) {
++      if (prop->type == IDP_ARRAY && prop->len >= 3) {
++        for (int c = 0; c < 3; c++) {
++          if (prop->subtype == IDP_FLOAT) {
++            r_value[c] = static_cast<const float *>(IDP_array_voidp_get(prop))[c];
++          }
++          else if (prop->subtype == IDP_DOUBLE) {
++            r_value[c] = float(static_cast<const double *>(IDP_array_voidp_get(prop))[c]);
++          }
 +        }
 +      }
 +    }
-+  }
++  };
++  get_color("fog_base_color", p.fog_base_color);
++  get_color("fog_env_tint", p.fog_env_tint);
    p.glare_rays = std::clamp(p.glare_rays, 1, 8);
    p.spread_start = std::max(p.spread_start, 0.0f);
    p.spread_end = std::max(p.spread_end, 0.0f);
-@@ -266,7 +306,77 @@ Img blur5(const Img &in, const int axis)
+@@ -266,7 +310,77 @@ Img blur5(const Img &in, const int axis)
    return out;
  }
  
@@ -1726,7 +1744,7 @@ index 07838c5..32a941c 100644
  {
    const int2 k = postfx::bloom_levels(s.w, s.h, film, p);
    const int k0 = k.x, k1 = k.y;
-@@ -276,6 +386,9 @@ Img bloom(const Img &s, const float film, const PostFXParams &p)
+@@ -276,6 +390,9 @@ Img bloom(const Img &s, const float film, const PostFXParams &p)
    for (int i = 0; i < k1; i++) {
      levels.append(downsample(levels.last()));
    }
@@ -1736,7 +1754,7 @@ index 07838c5..32a941c 100644
    Vector<Img> blurred(k1 + 1);
    for (int i = k0; i <= k1; i++) {
      blurred[i] = blur5(blur5(levels[i], 0), 1);
-@@ -396,7 +509,13 @@ void RE_postfx_apply_cpu(float *rgba, const int width, const int height, const f
+@@ -396,7 +513,13 @@ void RE_postfx_apply_cpu(float *rgba, const int width, const int height, const f
    Img img(width, height);
    std::memcpy(img.px.data(), rgba, sizeof(float) * 4 * size_t(width) * size_t(height));
    const Img s = source(img, p.cutoff, p.highlight_limit);
@@ -1751,7 +1769,7 @@ index 07838c5..32a941c 100644
    const Img g = fg > 0.0f ? glare(s, film, p) : Img();
  
    threading::parallel_for(IndexRange(height), 8, [&](const IndexRange rows) {
-@@ -413,6 +532,13 @@ void RE_postfx_apply_cpu(float *rgba, const int width, const int height, const f
+@@ -413,6 +536,13 @@ void RE_postfx_apply_cpu(float *rgba, const int width, const int height, const f
            const float4 gv = g.at(x, int(y));
            rgb += fg * (float3(gv.x, gv.y, gv.z) - float3(sv.x, sv.y, sv.z));
          }
