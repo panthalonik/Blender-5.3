@@ -86,10 +86,10 @@ index 65a270b..6bef2eb 100644
        kg, state, &isect, render_buffer, hit);
 diff --git a/intern/cycles/kernel/integrator/post_volume.h b/intern/cycles/kernel/integrator/post_volume.h
 new file mode 100644
-index 0000000..9c48892
+index 0000000..5a74f5f
 --- /dev/null
 +++ b/intern/cycles/kernel/integrator/post_volume.h
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,253 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -297,7 +297,21 @@ index 0000000..9c48892
 +    return;
 +  }
 +  const float3 Dn = D / d_len;
-+  const float s = fminf(t_hit * d_len, pv->radius);
++
++  /* Camera rays start at the clip start: the volume starts at the camera. */
++  float skipped = 0.0f;
++  if (kernel_data.cam.type == CAMERA_PERSPECTIVE) {
++    const float3 forward = normalize(transform_get_column(&kernel_data.cam.cameratoworld, 2));
++    const float c = dot(Dn, forward);
++    if (c > 1e-4f) {
++      skipped = kernel_data.cam.nearclip / c;
++    }
++  }
++  else if (kernel_data.cam.type == CAMERA_PANORAMA) {
++    skipped = kernel_data.cam.nearclip;
++  }
++  const float3 P0 = P - Dn * skipped;
++  const float s = fminf(t_hit * d_len + skipped, pv->radius);
 +  if (!(s > 0.0f)) {
 +    return;
 +  }
@@ -305,7 +319,7 @@ index 0000000..9c48892
 +  float3 L = zero_float3();
 +  float transmittance = 1.0f;
 +  if (pv->use_fog) {
-+    const float tau = post_volume_fog_optical_depth(pv, P, Dn, s);
++    const float tau = post_volume_fog_optical_depth(pv, P0, Dn, s);
 +    const float fog = post_volume_one_minus_exp(tau);
 +    transmittance = 1.0f - fog;
 +    L += make_float3(pv->fog_color.x, pv->fog_color.y, pv->fog_color.z) * fog;
@@ -316,7 +330,7 @@ index 0000000..9c48892
 +    const float rotation = hash_uint_to_float(INTEGRATOR_STATE(state, path, render_pixel_index));
 +    const float offset = fractf(rotation +
 +                                0.61803398875f * float(INTEGRATOR_STATE(state, path, sample)));
-+    L += post_volume_beams(pv, P, Dn, s, offset);
++    L += post_volume_beams(pv, P0, Dn, s, offset);
 +  }
 +
 +  const Spectrum throughput = INTEGRATOR_STATE(state, path, throughput);

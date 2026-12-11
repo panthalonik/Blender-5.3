@@ -120,6 +120,8 @@ def sparkles(suppression):
                                               location=(rng.uniform(-1.6, 1.6), 9.5, rng.uniform(0.1, 0.8)))
         bpy.context.object.data.materials.append(m)
     cam.data.postfx.sparkle_suppression = suppression
+    # Even spread over the radii: the glow of unsuppressed sparkles is then easy to measure.
+    cam.data.postfx.bloom_falloff = 1.0
     return render(sc, f"sparkles_{suppression:.0f}")
 
 

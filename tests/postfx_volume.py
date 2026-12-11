@@ -63,6 +63,11 @@ def build(world_color=(0.0, 0.0, 0.0), cam_z=0.0, wall=5.0, samples=16):
         sc.render.compositor_device = 'CPU'
     w = bpy.data.worlds.new("w")
     w.color = world_color
+    w.use_nodes = True
+    bg = next((n for n in w.node_tree.nodes if n.type == 'BACKGROUND'), None)
+    if bg is not None:
+        bg.inputs["Color"].default_value = (*world_color, 1.0)
+        bg.inputs["Strength"].default_value = 1.0
     sc.world = w
     if wall is not None:
         # A black wall facing the camera, much larger than the view.
@@ -82,10 +87,18 @@ def build(world_color=(0.0, 0.0, 0.0), cam_z=0.0, wall=5.0, samples=16):
     return sc, cam
 
 
-def render(sc, name):
+def render(sc, name, preview=False):
     path = os.path.join(out, name + ".exr")
     sc.render.filepath = path
     bpy.ops.render.render(write_still=True)
+    if preview:
+        # A PNG to look at (the EXR files are not kept with the results).
+        settings = sc.render.image_settings
+        settings.file_format = 'PNG'
+        settings.color_depth = '8'
+        bpy.data.images["Render Result"].save_render(os.path.join(out, name + ".png"), scene=sc)
+        settings.file_format = 'OPEN_EXR'
+        settings.color_depth = '32'
     img = bpy.data.images.load(path)
     w, h = img.size
     px = np.empty(w * h * 4, np.float32)
@@ -116,17 +129,17 @@ fx.fog_half_density_height = 0.0
 fx.fog_env_contribution = 0.0
 fx.fog_base_color = (1.0, 1.0, 1.0)
 fx.medium_radius = 100.0
-a = center(render(sc, "fog_uniform"))
+a = center(render(sc, "fog_uniform", True))
 expected = 1.0 - math.exp(-0.5)
 print(f"fog uniform: {a}, expected {expected:.4f}", flush=True)
-check(np.all(np.abs(a - expected) < 0.01), "fog: uniform fog matches 1 - exp(-d / D)")
+check(np.all(np.abs(a - expected) < 0.004), "fog: uniform fog matches 1 - exp(-d / D)")
 
 # The medium radius ends the fog.
 fx.medium_radius = 2.0
 a = center(render(sc, "fog_radius"))
 expected = 1.0 - math.exp(-0.2)
 print(f"fog radius 2: {a}, expected {expected:.4f}", flush=True)
-check(np.all(np.abs(a - expected) < 0.01), "fog: limited to the medium radius")
+check(np.all(np.abs(a - expected) < 0.004), "fog: limited to the medium radius")
 
 # Fog off, or post effects disabled: nothing.
 fx.medium_radius = 100.0
@@ -147,10 +160,10 @@ fx.fog_extinction_distance = 10.0
 fx.fog_base_level = 0.0
 fx.fog_half_density_height = 1.0
 fx.fog_env_contribution = 0.0
-a = center(render(sc, "fog_height"))
+a = center(render(sc, "fog_height", True))
 expected = 1.0 - math.exp(-0.5 / 8.0)
 print(f"fog height: {a}, expected {expected:.4f}", flush=True)
-check(np.all(np.abs(a - expected) < 0.004), "fog: density halves with height")
+check(np.all(np.abs(a - expected) < 0.002), "fog: density halves with height")
 
 # Below the base level the density is full.
 fx.fog_base_level = 5.0
@@ -164,7 +177,7 @@ fx = cam.data.postfx
 fx.fog = True
 fx.fog_extinction_distance = 10.0
 fx.fog_env_contribution = 1.0
-a = center(render(sc, "fog_env"))
+a = center(render(sc, "fog_env", True))
 expected = (1.0 - math.exp(-0.5)) * np.array([0.2, 0.4, 0.8])
 print(f"fog environment: {a}, expected {expected}", flush=True)
 check(np.all(np.abs(a - expected) < 0.01), "fog: environment contribution uses the world color")
@@ -202,7 +215,7 @@ def row_profile(a):
 
 for kind in ('SPOT', 'AREA'):
     sc, cam = beams_scene(kind)
-    on = render(sc, f"beams_{kind.lower()}")
+    on = render(sc, f"beams_{kind.lower()}", True)
     prof = row_profile(on)
     w = len(prof)
     # Half width of the view at the light's depth (6): 6 * 18 / 50.
@@ -247,7 +260,7 @@ def flare_scene(intensity):
 sc, cam, sun = flare_scene(0.0)
 no_flare = render(sc, "flare_off")
 sc, cam, sun = flare_scene(2.0)
-flare = render(sc, "flare_on")
+flare = render(sc, "flare_on", True)
 h, w = flare.shape[:2]
 uv = world_to_camera_view(sc, cam, sun)
 sx, sy = uv.x * w, uv.y * h
@@ -271,6 +284,44 @@ print(f"flare: change in a corner {diff:.5f}", flush=True)
 sc, cam, sun = flare_scene(0.0)
 again = render(sc, "flare_off_again")
 check(float(np.abs(again - no_flare).max()) < 1e-5, "flare: deterministic")
+
+# --- Showcase (a picture to look at, no checks) -----------------------------------------------------
+sc, cam = build(world_color=(0.25, 0.35, 0.6), cam_z=1.6, wall=None, samples=64)
+sc.render.resolution_x, sc.render.resolution_y = 960, 540
+sc.view_settings.view_transform = 'AgX'
+cam.rotation_euler = (math.radians(86), 0, 0)
+fx = cam.data.postfx
+fx.bloom_power = 5.0
+fx.lens_flare = 1.0
+fx.fog = True
+fx.fog_extinction_distance = 40.0
+fx.fog_half_density_height = 2.0
+fx.fog_env_contribution = 1.0
+fx.light_beams = True
+fx.beam_density = 0.3
+ground = bpy.data.materials.new("ground")
+ground.use_nodes = True
+ground.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.4, 0.4, 0.4, 1)
+bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, 0))
+bpy.context.object.data.materials.append(ground)
+for i in range(-4, 5):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(i * 2.2, 8 + abs(i) * 3, 0.5 + 0.4 * (i % 3)))
+    bpy.context.object.data.materials.append(ground)
+for x, kind in ((-3.0, 'SPOT'), (3.0, 'AREA')):
+    ld = bpy.data.lights.new(kind, kind)
+    ld.energy = 3000.0
+    if kind == 'SPOT':
+        ld.spot_size = math.radians(35)
+        ld.spot_blend = 0.3
+    else:
+        ld.size = 1.0
+        ld.spread = math.radians(25)
+    ob = bpy.data.objects.new(kind, ld)
+    sc.collection.objects.link(ob)
+    ob.location = (x, 10, 5)
+bpy.ops.mesh.primitive_uv_sphere_add(radius=1.5, location=(-25, 120, 14))
+bpy.context.object.data.materials.append(emission_material(2000.0, (1.0, 0.8, 0.55)))
+render(sc, "showcase", True)
 
 print(f"\n{len(failures)} failure(s)")
 for f in failures:
