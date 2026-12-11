@@ -131,11 +131,12 @@ if hasattr(bpy.types.Camera, "postfx"):
     sat_without = int((without_s[lower].min(axis=2) > 0.9).sum())
     print(f"sparkle glow pixels: suppressed {sat_with}, not suppressed {sat_without}", flush=True)
     check(sat_with < 0.5 * sat_without, "sparkles: suppression keeps sparkle glow tight")
+    # Above the sun there are no sparkles: its glow must be as in the render of the sun alone.
     upper = slice(0, int(with_s.shape[0] * 0.45))
     sun_with = int((with_s[upper].min(axis=2) > 0.9).sum())
-    sun_without = int((without_s[upper].min(axis=2) > 0.9).sum())
-    print(f"sun glow pixels: suppressed {sun_with}, not suppressed {sun_without}", flush=True)
-    check(sun_with > 0.5 * sun_without, "sparkles: the sun keeps its glow")
+    sun_alone = int((a[upper].min(axis=2) > 0.9).sum())
+    print(f"sun glow pixels: with suppressed sparkles {sun_with}, sun alone {sun_alone}", flush=True)
+    check(abs(sun_with - sun_alone) <= 0.3 * sun_alone + 20, "sparkles: the sun keeps its glow")
 
 print(f"\n{len(failures)} failure(s)")
 for f in failures:
