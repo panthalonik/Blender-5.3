@@ -1,5 +1,5 @@
 diff --git a/intern/cycles/blender/camera.cpp b/intern/cycles/blender/camera.cpp
-index 3fd4b09..b0db545 100644
+index 3fd4b09..6ba6732 100644
 --- a/intern/cycles/blender/camera.cpp
 +++ b/intern/cycles/blender/camera.cpp
 @@ -19,6 +19,7 @@
@@ -10,7 +10,7 @@ index 3fd4b09..b0db545 100644
  
  CCL_NAMESPACE_BEGIN
  
-@@ -603,6 +604,23 @@ class BlenderCameraParamQuery : public OSLCameraParamQuery {
+@@ -603,6 +604,33 @@ class BlenderCameraParamQuery : public OSLCameraParamQuery {
    }
  };
  
@@ -26,6 +26,16 @@ index 3fd4b09..b0db545 100644
 +  cam->set_post_fog_env_contribution(p.fog_env_contribution);
 +  cam->set_post_fog_base_color(
 +      make_float3(p.fog_base_color.x, p.fog_base_color.y, p.fog_base_color.z));
++  cam->set_post_fog_clear_distance(p.fog_clear_distance);
++  cam->set_post_fog_clear_fade(p.fog_clear_fade);
++  cam->set_post_fog_clear_amount(p.fog_clear_amount);
++  cam->set_post_fog_clear_depth(p.fog_clear_depth);
++  cam->set_post_fog_sun_glow(p.fog_sun_glow);
++  cam->set_post_fog_forward_glow(p.fog_forward_glow);
++  cam->set_post_ground_fog(p.enabled && p.ground_fog);
++  cam->set_post_ground_fog_extinction_distance(p.ground_fog_extinction_distance);
++  cam->set_post_ground_fog_base_level(p.ground_fog_base_level);
++  cam->set_post_ground_fog_half_density_height(p.ground_fog_half_density_height);
 +  cam->set_post_light_beams(p.enabled && p.light_beams);
 +  cam->set_post_beam_density(p.beam_density);
 +  cam->set_post_medium_radius(p.medium_radius);
@@ -34,7 +44,7 @@ index 3fd4b09..b0db545 100644
  static void blender_camera_sync(Camera *cam,
                                  Scene *scene,
                                  BlenderCamera *bcam,
-@@ -848,6 +866,7 @@ void BlenderSync::sync_camera(const blender::RenderData &b_render,
+@@ -848,6 +876,7 @@ void BlenderSync::sync_camera(const blender::RenderData &b_render,
    /* sync */
    Camera *cam = scene->camera;
    blender_camera_sync(cam, scene, &bcam, width, height, viewname, &cscene);
@@ -42,7 +52,7 @@ index 3fd4b09..b0db545 100644
  
    /* dicing camera */
    b_ob = RNA_pointer_get(&cscene, "dicing_camera").data_as<blender::Object>();
-@@ -1232,6 +1251,7 @@ void BlenderSync::sync_view(const blender::Depsgraph *b_depsgraph,
+@@ -1232,6 +1261,7 @@ void BlenderSync::sync_view(const blender::Depsgraph *b_depsgraph,
    blender::PointerRNA scene_rna_ptr = RNA_id_pointer_create(&b_scene->id);
    blender::PointerRNA cscene = RNA_pointer_get(&scene_rna_ptr, "cycles");
    blender_camera_sync(scene->camera, scene, &bcam, width, height, "", &cscene);
@@ -86,10 +96,10 @@ index 65a270b..6bef2eb 100644
        kg, state, &isect, render_buffer, hit);
 diff --git a/intern/cycles/kernel/integrator/post_volume.h b/intern/cycles/kernel/integrator/post_volume.h
 new file mode 100644
-index 0000000..104d778
+index 0000000..cc2fdda
 --- /dev/null
 +++ b/intern/cycles/kernel/integrator/post_volume.h
-@@ -0,0 +1,254 @@
+@@ -0,0 +1,366 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -117,19 +127,24 @@ index 0000000..104d778
 +  return (x < 1e-3f) ? x * (1.0f - 0.5f * x) : 1.0f - expf(-x);
 +}
 +
-+/* Optical depth of the fog along P + D * t for t in [0, s]. The density is fog_sigma at and below
-+ * the base level (Z) and halves every 1 / fog_falloff * ln(2) above it. */
-+ccl_device float post_volume_fog_optical_depth(ccl_constant KernelPostVolume *pv,
-+                                               const float3 P,
-+                                               const float3 D,
-+                                               const float s)
++/* Optical depth of one fog layer along P + D * t for t in [a, b]. The extinction is sigma at and
++ * below the base level (Z) and halves every ln(2) / k above it (k = 0: uniform). */
++ccl_device float post_volume_layer_tau(const float sigma,
++                                       const float base,
++                                       const float k,
++                                       const float3 P,
++                                       const float3 D,
++                                       const float a,
++                                       const float b)
 +{
-+  const float sigma = pv->fog_sigma;
-+  const float k = pv->fog_falloff;
-+  if (k <= 0.0f) {
-+    return sigma * s;
++  if (!(b > a) || sigma <= 0.0f) {
++    return 0.0f;
 +  }
-+  const float z0 = P.z - pv->fog_base;
++  if (k <= 0.0f) {
++    return sigma * (b - a);
++  }
++  const float s = b - a;
++  const float z0 = P.z + D.z * a - base;
 +  const float dz = D.z;
 +
 +  /* Split [0, s] into the part below the base level and the part above it. */
@@ -172,6 +187,104 @@ index 0000000..104d778
 +    tau += sigma * fmaxf(integral, 0.0f);
 +  }
 +  return tau;
++}
++
++/* Extinction of all fog layers at height z. */
++ccl_device float post_volume_fog_sigma(ccl_constant KernelPostVolume *pv, const float z)
++{
++  float sigma = 0.0f;
++  if (pv->fog_sigma > 0.0f) {
++    const float h = z - pv->fog_base;
++    sigma += pv->fog_sigma * ((h > 0.0f && pv->fog_falloff > 0.0f) ? expf(-pv->fog_falloff * h) :
++                                                                       1.0f);
++  }
++  if (pv->ground_sigma > 0.0f) {
++    const float h = z - pv->ground_base;
++    sigma += pv->ground_sigma *
++             ((h > 0.0f && pv->ground_falloff > 0.0f) ? expf(-pv->ground_falloff * h) : 1.0f);
++  }
++  return sigma;
++}
++
++/* Optical depth of all fog layers over [a, b]. */
++ccl_device float post_volume_fog_tau_range(ccl_constant KernelPostVolume *pv,
++                                           const float3 P,
++                                           const float3 D,
++                                           const float a,
++                                           const float b)
++{
++  return post_volume_layer_tau(pv->fog_sigma, pv->fog_base, pv->fog_falloff, P, D, a, b) +
++         post_volume_layer_tau(pv->ground_sigma, pv->ground_base, pv->ground_falloff, P, D, a, b);
++}
++
++/* Optical depth of the fog along P + D * t for t in [0, s], with the clear zone: `t_start` and
++ * `t_end` are the clear zone distances along this ray. */
++ccl_device float post_volume_fog_optical_depth(ccl_constant KernelPostVolume *pv,
++                                               const float3 P,
++                                               const float3 D,
++                                               const float s,
++                                               const float t_start,
++                                               const float t_end)
++{
++  const float amount = pv->clear_amount;
++  if (!(amount > 0.0f) || !(t_end > 0.0f)) {
++    return post_volume_fog_tau_range(pv, P, D, 0.0f, s);
++  }
++  const float t0 = fminf(fmaxf(t_start, 0.0f), s);
++  const float t1 = fminf(fmaxf(t_end, t0), s);
++  /* Inside: what the clearing leaves. */
++  float tau = (1.0f - amount) * post_volume_fog_tau_range(pv, P, D, 0.0f, t0);
++  /* Fade: the density comes back smoothly (midpoint rule, the density changes slowly). */
++  if (t1 > t0) {
++    const int n = 16;
++    const float dt = (t1 - t0) / float(n);
++    const float full = fmaxf(t_end - t_start, 1e-6f);
++    float sum = 0.0f;
++    for (int i = 0; i < n; i++) {
++      const float t = t0 + (float(i) + 0.5f) * dt;
++      const float w = 1.0f - amount * (1.0f - smoothstepf((t - t_start) / full));
++      sum += w * post_volume_fog_sigma(pv, P.z + D.z * t);
++    }
++    tau += sum * dt;
++  }
++  /* Outside: the full fog. */
++  tau += post_volume_fog_tau_range(pv, P, D, t1, s);
++  return tau;
++}
++
++/* Fog color seen along D: the base color and the sky just above the horizon in this direction
++ * (both weighted by the environment share), plus the sun glow. */
++ccl_device float3 post_volume_fog_color(ccl_constant KernelPostVolume *pv, const float3 D)
++{
++  float3 color = make_float3(pv->fog_color.x, pv->fog_color.y, pv->fog_color.z);
++  if (pv->use_env_band) {
++    /* Azimuth as in the equirectangular mapping of the world: u = (pi - atan2(y, x)) / (2 pi). */
++    const float u = (M_PI_F - atan2f(D.y, D.x)) * (0.5f * M_1_PI_F);
++    const float x = u * float(POST_VOLUME_ENV_BINS) - 0.5f;
++    const float xf = floorf(x);
++    const float f = x - xf;
++    int i0 = int(xf) % POST_VOLUME_ENV_BINS;
++    if (i0 < 0) {
++      i0 += POST_VOLUME_ENV_BINS;
++    }
++    const int i1 = (i0 + 1) % POST_VOLUME_ENV_BINS;
++    const float4 c0 = pv->env_band[i0];
++    const float4 c1 = pv->env_band[i1];
++    color += make_float3(c0.x + (c1.x - c0.x) * f,
++                         c0.y + (c1.y - c0.y) * f,
++                         c0.z + (c1.z - c0.z) * f);
++  }
++  const float3 sun_rgb = make_float3(pv->sun_rgb.x, pv->sun_rgb.y, pv->sun_rgb.z);
++  if (!is_zero(sun_rgb)) {
++    /* Henyey-Greenstein phase towards the sun. */
++    const float3 sun_dir = make_float3(pv->sun_dir.x, pv->sun_dir.y, pv->sun_dir.z);
++    const float g = pv->sun_g;
++    const float cos_t = dot(D, sun_dir);
++    const float denom = fmaxf(1.0f + g * g - 2.0f * g * cos_t, 1e-6f);
++    const float phase = (1.0f - g * g) / (4.0f * M_PI_F * denom * sqrtf(denom));
++    color += sun_rgb * phase;
++  }
++  return color;
 +}
 +
 +/* Flux density (power per area) of a beam light at X, in Blender's light units. */
@@ -320,10 +433,19 @@ index 0000000..104d778
 +  float3 L = zero_float3();
 +  float transmittance = 1.0f;
 +  if (pv->use_fog) {
-+    const float tau = post_volume_fog_optical_depth(pv, P0, Dn, s);
++    /* Clear zone distances along this ray. */
++    float t_start = pv->clear_start, t_end = pv->clear_end;
++    if (pv->clear_depth) {
++      const Transform tfm = kernel_data.cam.cameratoworld;
++      const float3 forward = normalize(make_float3(tfm.x.z, tfm.y.z, tfm.z.z));
++      const float c = fmaxf(dot(Dn, forward), 1e-3f);
++      t_start /= c;
++      t_end /= c;
++    }
++    const float tau = post_volume_fog_optical_depth(pv, P0, Dn, s, t_start, t_end);
 +    const float fog = post_volume_one_minus_exp(tau);
 +    transmittance = 1.0f - fog;
-+    L += make_float3(pv->fog_color.x, pv->fog_color.y, pv->fog_color.z) * fog;
++    L += post_volume_fog_color(pv, Dn) * fog;
 +  }
 +  if (pv->num_beams > 0) {
 +    /* Golden ratio sequence over the samples, rotated per pixel: the beams converge after a few
@@ -345,10 +467,10 @@ index 0000000..104d778
 +
 +CCL_NAMESPACE_END
 diff --git a/intern/cycles/kernel/types.h b/intern/cycles/kernel/types.h
-index 3feface..33bca1b 100644
+index 3feface..33d3a90 100644
 --- a/intern/cycles/kernel/types.h
 +++ b/intern/cycles/kernel/types.h
-@@ -1411,6 +1411,55 @@ struct KernelSceneTime {
+@@ -1411,6 +1411,76 @@ struct KernelSceneTime {
    float frame;
  };
  
@@ -383,6 +505,8 @@ index 3feface..33bca1b 100644
 +};
 +static_assert_align(KernelPostVolumeBeam, 16);
 +
++#define POST_VOLUME_ENV_BINS 64
++
 +struct KernelPostVolume {
 +  int use_fog;
 +  int num_beams;
@@ -394,9 +518,28 @@ index 3feface..33bca1b 100644
 +  float fog_falloff;
 +  /* Scattering coefficient of the beams medium. */
 +  float beam_sigma;
-+  float pad;
++  /* Second fog layer on the ground (0 = off). */
++  float ground_sigma;
++  float ground_base;
++  float ground_falloff;
++  /* Clear zone: distances (along the view axis when clear_depth, else from the camera) where the
++   * fog starts to come back and has its full density, and the share of fog removed before. */
++  float clear_start;
++  float clear_end;
++  float clear_amount;
++  int clear_depth;
++  /* Use env_band (the sky just above the horizon, per azimuth). */
++  int use_env_band;
++  float sun_g;
++  /* Fog color = fog_color + env_band(azimuth), both already weighted by the environment share. */
 +  packed_float3 fog_color;
++  float pad;
++  /* Direction to the sun and its irradiance times the sun glow, 0 = no glow. */
++  packed_float3 sun_dir;
 +  float pad2;
++  packed_float3 sun_rgb;
++  float pad3;
++  float4 env_band[POST_VOLUME_ENV_BINS];
 +  KernelPostVolumeBeam beams[POST_VOLUME_MAX_BEAM_LIGHTS];
 +};
 +static_assert_align(KernelPostVolume, 16);
@@ -404,7 +547,7 @@ index 3feface..33bca1b 100644
  struct ccl_align(16) KernelData {
    /* Features and limits. */
    uint64_t kernel_features;
-@@ -1424,6 +1473,7 @@ struct ccl_align(16) KernelData {
+@@ -1424,6 +1494,7 @@ struct ccl_align(16) KernelData {
    KernelTables tables;
    KernelLightLinkSet light_link_sets[LIGHT_LINK_SET_MAX];
    KernelSceneTime scene_time;
@@ -413,7 +556,7 @@ index 3feface..33bca1b 100644
    /* Potentially specialized data members. */
  #define KERNEL_STRUCT_BEGIN(name, parent) name parent;
 diff --git a/intern/cycles/scene/camera.cpp b/intern/cycles/scene/camera.cpp
-index 2fec1e6..131206a 100644
+index 2fec1e6..f3dd704 100644
 --- a/intern/cycles/scene/camera.cpp
 +++ b/intern/cycles/scene/camera.cpp
 @@ -6,6 +6,7 @@
@@ -424,7 +567,7 @@ index 2fec1e6..131206a 100644
  #include "scene/mesh.h"
  #include "scene/object.h"
  #include "scene/osl.h"
-@@ -87,6 +88,16 @@ NODE_DEFINE(Camera)
+@@ -87,6 +88,26 @@ NODE_DEFINE(Camera)
    SOCKET_FLOAT(lens_vignetting, "Lens Vignetting", 1.0f);
    SOCKET_BOOLEAN(lens_dispersion, "Lens Dispersion", false);
  
@@ -434,6 +577,16 @@ index 2fec1e6..131206a 100644
 +  SOCKET_FLOAT(post_fog_half_density_height, "Post Fog Half Density Height", 0.0f);
 +  SOCKET_FLOAT(post_fog_env_contribution, "Post Fog Environment Contribution", 1.0f);
 +  SOCKET_COLOR(post_fog_base_color, "Post Fog Base Color", one_float3());
++  SOCKET_FLOAT(post_fog_clear_distance, "Post Fog Clear Distance", 0.0f);
++  SOCKET_FLOAT(post_fog_clear_fade, "Post Fog Clear Fade", 15.0f);
++  SOCKET_FLOAT(post_fog_clear_amount, "Post Fog Clear Amount", 0.95f);
++  SOCKET_BOOLEAN(post_fog_clear_depth, "Post Fog Clear Depth", true);
++  SOCKET_FLOAT(post_fog_sun_glow, "Post Fog Sun Glow", 0.0f);
++  SOCKET_FLOAT(post_fog_forward_glow, "Post Fog Forward Glow", 0.7f);
++  SOCKET_BOOLEAN(post_ground_fog, "Post Ground Fog", false);
++  SOCKET_FLOAT(post_ground_fog_extinction_distance, "Post Ground Fog Extinction Distance", 150.0f);
++  SOCKET_FLOAT(post_ground_fog_base_level, "Post Ground Fog Base Level", 0.0f);
++  SOCKET_FLOAT(post_ground_fog_half_density_height, "Post Ground Fog Half Density Height", 3.0f);
 +  SOCKET_BOOLEAN(post_light_beams, "Post Light Beams", false);
 +  SOCKET_FLOAT(post_beam_density, "Post Beam Density", 1.0f);
 +  SOCKET_FLOAT(post_medium_radius, "Post Medium Radius", 100.0f);
@@ -441,7 +594,7 @@ index 2fec1e6..131206a 100644
    static NodeEnum type_enum;
    type_enum.insert("perspective", CAMERA_PERSPECTIVE);
    type_enum.insert("orthograph", CAMERA_ORTHOGRAPHIC);
-@@ -250,6 +261,16 @@ void Camera::update(Scene *scene)
+@@ -250,6 +271,22 @@ void Camera::update(Scene *scene)
      return;
    }
  
@@ -450,7 +603,13 @@ index 2fec1e6..131206a 100644
 +      post_fog_base_level_is_modified() || post_fog_half_density_height_is_modified() ||
 +      post_fog_env_contribution_is_modified() || post_fog_base_color_is_modified() ||
 +      post_light_beams_is_modified() || post_beam_density_is_modified() ||
-+      post_medium_radius_is_modified())
++      post_medium_radius_is_modified() || post_fog_clear_distance_is_modified() ||
++      post_fog_clear_fade_is_modified() || post_fog_clear_amount_is_modified() ||
++      post_fog_clear_depth_is_modified() || post_fog_sun_glow_is_modified() ||
++      post_fog_forward_glow_is_modified() || post_ground_fog_is_modified() ||
++      post_ground_fog_extinction_distance_is_modified() ||
++      post_ground_fog_base_level_is_modified() ||
++      post_ground_fog_half_density_height_is_modified())
 +  {
 +    scene->light_manager->tag_update(scene, LightManager::LIGHT_MODIFIED);
 +  }
@@ -459,10 +618,10 @@ index 2fec1e6..131206a 100644
      if (scene->update_stats) {
        scene->update_stats->camera.times.add_entry({"update", time});
 diff --git a/intern/cycles/scene/camera.h b/intern/cycles/scene/camera.h
-index e4cda04..07af09d 100644
+index e4cda04..487c37a 100644
 --- a/intern/cycles/scene/camera.h
 +++ b/intern/cycles/scene/camera.h
-@@ -122,6 +122,17 @@ class Camera : public Node {
+@@ -122,6 +122,27 @@ class Camera : public Node {
    NODE_SOCKET_API(float, lens_bokeh_rim)
    NODE_SOCKET_API(float, lens_vignetting)
    NODE_SOCKET_API(bool, lens_dispersion)
@@ -474,6 +633,16 @@ index e4cda04..07af09d 100644
 +  NODE_SOCKET_API(float, post_fog_half_density_height)
 +  NODE_SOCKET_API(float, post_fog_env_contribution)
 +  NODE_SOCKET_API(float3, post_fog_base_color)
++  NODE_SOCKET_API(float, post_fog_clear_distance)
++  NODE_SOCKET_API(float, post_fog_clear_fade)
++  NODE_SOCKET_API(float, post_fog_clear_amount)
++  NODE_SOCKET_API(bool, post_fog_clear_depth)
++  NODE_SOCKET_API(float, post_fog_sun_glow)
++  NODE_SOCKET_API(float, post_fog_forward_glow)
++  NODE_SOCKET_API(bool, post_ground_fog)
++  NODE_SOCKET_API(float, post_ground_fog_extinction_distance)
++  NODE_SOCKET_API(float, post_ground_fog_base_level)
++  NODE_SOCKET_API(float, post_ground_fog_half_density_height)
 +  NODE_SOCKET_API(bool, post_light_beams)
 +  NODE_SOCKET_API(float, post_beam_density)
 +  NODE_SOCKET_API(float, post_medium_radius)
@@ -481,7 +650,7 @@ index e4cda04..07af09d 100644
    vector<float> lens_table;
    vector<float> lens_table_key;
 diff --git a/intern/cycles/scene/light.cpp b/intern/cycles/scene/light.cpp
-index 8ebfb7a..8aad926 100644
+index 8ebfb7a..e0897ce 100644
 --- a/intern/cycles/scene/light.cpp
 +++ b/intern/cycles/scene/light.cpp
 @@ -2,9 +2,13 @@
@@ -498,7 +667,56 @@ index 8ebfb7a..8aad926 100644
  #include "scene/film.h"
  #include "scene/integrator.h"
  #include "scene/light.h"
-@@ -1450,6 +1454,124 @@ void LightManager::device_update_lights(DeviceScene *dscene, Scene *scene)
+@@ -81,6 +85,48 @@ static void shade_background_pixels(Device *device,
+       });
+ }
+ 
++/* Evaluate the world in the given equirectangular coordinates (u, v), see
++ * shade_background_pixels(). */
++static void shade_background_directions(Device *device,
++                                        DeviceScene *dscene,
++                                        const vector<float2> &uv,
++                                        vector<float3> &pixels,
++                                        Progress &progress)
++{
++  device->const_copy_to("data", &dscene->data, sizeof(dscene->data));
++
++  const int size = int(uv.size());
++  const int num_channels = 3;
++  pixels.resize(size);
++
++  ShaderEval shader_eval(device, progress);
++  shader_eval.eval(
++      SHADER_EVAL_BACKGROUND,
++      size,
++      num_channels,
++      [&](device_vector<KernelShaderEvalInput> &d_input) {
++        KernelShaderEvalInput *d_input_data = d_input.data();
++        for (int i = 0; i < size; i++) {
++          KernelShaderEvalInput in;
++          /* Resolution for the ray differential. */
++          in.object = 256;
++          in.prim = 128;
++          in.u = uv[i].x;
++          in.v = uv[i].y;
++          d_input_data[i] = in;
++        }
++        return size;
++      },
++      [&](device_vector<float> &d_output) {
++        const float *d_output_data = d_output.data();
++        for (int i = 0; i < size; i++) {
++          pixels[i] = make_float3(d_output_data[i * num_channels + 0],
++                                  d_output_data[i * num_channels + 1],
++                                  d_output_data[i * num_channels + 2]);
++        }
++      });
++}
++
+ /* Light */
+ 
+ NODE_ABSTRACT_DEFINE(Light)
+@@ -1450,6 +1496,180 @@ void LightManager::device_update_lights(DeviceScene *dscene, Scene *scene)
    dscene->lights.copy_to_device();
  }
  
@@ -516,44 +734,100 @@ index 8ebfb7a..8aad926 100644
 +    return;
 +  }
 +
-+  /* Fog. */
-+  if (cam->get_post_fog() && cam->get_post_fog_extinction_distance() > 0.0f) {
++  /* Fog: the main layer and the ground layer. */
++  const bool main_fog = cam->get_post_fog() && cam->get_post_fog_extinction_distance() > 0.0f;
++  const bool ground_fog = cam->get_post_ground_fog() &&
++                          cam->get_post_ground_fog_extinction_distance() > 0.0f;
++  if (main_fog || ground_fog) {
 +    kpv->use_fog = 1;
-+    kpv->fog_sigma = 1.0f / cam->get_post_fog_extinction_distance();
-+    kpv->fog_base = cam->get_post_fog_base_level();
-+    const float half_height = cam->get_post_fog_half_density_height();
-+    kpv->fog_falloff = (half_height > 0.0f) ? M_LN2_F / half_height : 0.0f;
++    if (main_fog) {
++      kpv->fog_sigma = 1.0f / cam->get_post_fog_extinction_distance();
++      kpv->fog_base = cam->get_post_fog_base_level();
++      const float half_height = cam->get_post_fog_half_density_height();
++      kpv->fog_falloff = (half_height > 0.0f) ? M_LN2_F / half_height : 0.0f;
++    }
++    if (ground_fog) {
++      kpv->ground_sigma = 1.0f / cam->get_post_ground_fog_extinction_distance();
++      kpv->ground_base = cam->get_post_ground_fog_base_level();
++      const float half_height = cam->get_post_ground_fog_half_density_height();
++      kpv->ground_falloff = (half_height > 0.0f) ? M_LN2_F / half_height : 0.0f;
++    }
 +
-+    /* Blend of the base color and the average color of the environment. */
++    /* Clear zone around the camera. */
++    const float clear = fmaxf(cam->get_post_fog_clear_distance(), 0.0f);
++    const float amount = clamp(cam->get_post_fog_clear_amount(), 0.0f, 1.0f);
++    if (clear > 0.0f && amount > 0.0f) {
++      kpv->clear_start = clear;
++      kpv->clear_end = clear + fmaxf(cam->get_post_fog_clear_fade(), 0.0f);
++      kpv->clear_amount = amount;
++      kpv->clear_depth = cam->get_post_fog_clear_depth() ? 1 : 0;
++    }
++
++    /* Color: the base color blended with the sky just above the horizon in the direction of the
++     * ray (below the horizon the world is usually the dark ground of a sky texture). */
 +    const float env = clamp(cam->get_post_fog_env_contribution(), 0.0f, 1.0f);
-+    float3 env_color = zero_float3();
++    kpv->fog_color = max(cam->get_post_fog_base_color() * (1.0f - env), zero_float3());
 +    if (env > 0.0f) {
-+      const int width = 64, height = 32;
-+      vector<float3> pixels;
-+      shade_background_pixels(device, dscene, width, height, pixels, progress);
-+      double sum[3] = {0.0, 0.0, 0.0};
-+      double weight_sum = 0.0;
-+      for (int y = 0; y < height; y++) {
-+        /* Equal area weight of the row of the equirectangular map. */
-+        const double w = std::sin(M_PI * (y + 0.5) / height);
-+        for (int x = 0; x < width; x++) {
-+          const float3 c = pixels[y * width + x];
-+          if (isfinite_safe(c)) {
-+            sum[0] += w * c.x;
-+            sum[1] += w * c.y;
-+            sum[2] += w * c.z;
-+          }
-+          weight_sum += w;
++      const int bins = POST_VOLUME_ENV_BINS, sub = 4;
++      const float elevations[4] = {1.0f, 2.5f, 4.0f, 6.0f};
++      vector<float2> uv;
++      for (int e = 0; e < 4; e++) {
++        const float v = 0.5f + elevations[e] * (M_PI_F / 180.0f) * M_1_PI_F;
++        for (int x = 0; x < bins * sub; x++) {
++          uv.push_back(make_float2((x + 0.5f) / float(bins * sub), v));
 +        }
 +      }
-+      if (weight_sum > 0.0) {
-+        env_color = make_float3(float(sum[0] / weight_sum),
-+                                float(sum[1] / weight_sum),
-+                                float(sum[2] / weight_sum));
++      vector<float3> pixels;
++      shade_background_directions(device, dscene, uv, pixels, progress);
++      /* Keep the sun disc out: limit to 20 times the median brightness of the band. */
++      vector<float> lums;
++      for (const float3 &c : pixels) {
++        lums.push_back(isfinite_safe(c) ? fmaxf(reduce_max(c), 0.0f) : 0.0f);
 +      }
++      vector<float> sorted = lums;
++      std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2, sorted.end());
++      const float limit = 20.0f * fmaxf(sorted[sorted.size() / 2], 1e-6f);
++      vector<float3> band(bins, zero_float3());
++      for (int i = 0; i < int(pixels.size()); i++) {
++        float3 c = isfinite_safe(pixels[i]) ? max(pixels[i], zero_float3()) : zero_float3();
++        if (lums[i] > limit) {
++          c *= limit / lums[i];
++        }
++        band[(i % (bins * sub)) / sub] += c / float(4 * sub);
++      }
++      /* Soften along the azimuth (circular binomial filter). */
++      for (int i = 0; i < bins; i++) {
++        const float3 c = (band[(i + bins - 2) % bins] + band[(i + 2) % bins]) * (1.0f / 16.0f) +
++                         (band[(i + bins - 1) % bins] + band[(i + 1) % bins]) * (4.0f / 16.0f) +
++                         band[i] * (6.0f / 16.0f);
++        kpv->env_band[i] = make_float4(c.x * env, c.y * env, c.z * env, 0.0f);
++      }
++      kpv->use_env_band = 1;
 +    }
-+    const float3 color = cam->get_post_fog_base_color() * (1.0f - env) + env_color * env;
-+    kpv->fog_color = max(color, zero_float3());
++
++    /* Glow towards the brightest sun lamp. */
++    const float glow = fmaxf(cam->get_post_fog_sun_glow(), 0.0f);
++    if (glow > 0.0f) {
++      float best = 0.0f;
++      for (const Object *object : scene->objects) {
++        if (!object->get_geometry()->is_light()) {
++          continue;
++        }
++        const Light *light = static_cast<const Light *>(object->get_geometry());
++        if (!light->is_sun_light() || !light->get_is_enabled()) {
++          continue;
++        }
++        const float3 power = light->get_strength();
++        const float b = reduce_add(fabs(power));
++        if (b > best) {
++          best = b;
++          /* The sun shines along -Z of its object, the direction to the sun is +Z. */
++          kpv->sun_dir = safe_normalize(transform_get_column(&object->get_tfm(), 2));
++          kpv->sun_rgb = max(power, zero_float3()) * glow;
++        }
++      }
++      kpv->sun_g = clamp(cam->get_post_fog_forward_glow(), -0.9f, 0.95f);
++    }
 +  }
 +
 +  /* Light beams: the brightest spot and area lights. */
@@ -623,7 +897,7 @@ index 8ebfb7a..8aad926 100644
  void LightManager::device_update(Device *device,
                                   DeviceScene *dscene,
                                   Scene *scene,
-@@ -1475,6 +1597,11 @@ void LightManager::device_update(Device *device,
+@@ -1475,6 +1695,11 @@ void LightManager::device_update(Device *device,
      return;
    }
  
@@ -652,7 +926,7 @@ index 0af75c9..5304f34 100644
                                    DeviceScene *dscene,
                                    Scene *scene,
 diff --git a/scripts/startup/bl_ui/properties_data_camera.py b/scripts/startup/bl_ui/properties_data_camera.py
-index 4257e8b..7e5a39c 100644
+index 4257e8b..140e7a8 100644
 --- a/scripts/startup/bl_ui/properties_data_camera.py
 +++ b/scripts/startup/bl_ui/properties_data_camera.py
 @@ -4,7 +4,7 @@
@@ -660,7 +934,7 @@ index 4257e8b..7e5a39c 100644
  import bpy
  from bpy.types import Panel
 -from bpy.props import BoolProperty, FloatProperty, IntProperty
-+from bpy.props import BoolProperty, FloatProperty, FloatVectorProperty, IntProperty
++from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty
  from bpy.app.translations import contexts as i18n_contexts
  from rna_prop_ui import PropertyPanel
  from bl_ui.utils import PresetPanel
@@ -668,7 +942,7 @@ index 4257e8b..7e5a39c 100644
      camera_data = self.id_data
      for scene in _postfx_scenes_using(camera_data):
          _postfx_sync_scene(context, scene, move_to_end=self.enabled)
-+    if self.fog or self.light_beams:
++    if self.fog or self.ground_fog or self.light_beams:
 +        # The volume effects are rendered by Cycles, which re-reads them on a depsgraph update.
 +        camera_data.update_tag()
      _postfx_redraw(self, context)
@@ -681,7 +955,7 @@ index 4257e8b..7e5a39c 100644
  class CameraPostFXSettings(bpy.types.PropertyGroup):
      """Camera bloom and glare (custom build). Keep defaults in sync with PostFXParams (C++)."""
  
-@@ -786,6 +793,85 @@ class CameraPostFXSettings(bpy.types.PropertyGroup):
+@@ -786,6 +793,156 @@ class CameraPostFXSettings(bpy.types.PropertyGroup):
          options=_POSTFX_OPTIONS,
      )
  
@@ -745,8 +1019,9 @@ index 4257e8b..7e5a39c 100644
 +    )
 +    fog_env_contribution: FloatProperty(
 +        name="Fog Environment Contribution",
-+        description="Blend between the fog base color (0) and the average color of the "
-+        "environment (1)",
++        description="Blend between the fog base color (0) and the color of the sky just above the "
++        "horizon in the direction of each ray (1): distant objects fade into the sky behind them, "
++        "bright towards the sun, blue away from it",
 +        default=1.0, min=0.0, max=1.0, subtype='FACTOR',
 +        options=_POSTFX_VOLUME_OPTIONS,
 +    )
@@ -754,6 +1029,76 @@ index 4257e8b..7e5a39c 100644
 +        name="Fog Base Color",
 +        description="Color of the fog",
 +        default=(1.0, 1.0, 1.0), min=0.0, soft_max=1.0, size=3, subtype='COLOR',
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    fog_clear_distance: FloatProperty(
++        name="Clear Zone",
++        description="No fog (see Clearing) up to this distance from the camera, then it comes back "
++        "to its full density over the fade length. Dense fog far away, crisp foreground. 0 = off",
++        default=0.0, min=0.0, soft_max=2000.0, subtype='DISTANCE',
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    fog_clear_fade: FloatProperty(
++        name="Fade Length",
++        description="Distance over which the fog goes from clear to its full density. "
++        "Short = a wall of fog, long = gradual build-up",
++        default=15.0, min=0.0, soft_max=2000.0, subtype='DISTANCE',
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    fog_clear_amount: FloatProperty(
++        name="Clearing",
++        description="How much fog is removed inside the clear zone (1 = none left, 0.8 = a light "
++        "veil remains)",
++        default=0.95, min=0.0, max=1.0, subtype='FACTOR',
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    fog_clear_shape: EnumProperty(
++        name="Zone Shape",
++        items=(
++            ('DEPTH', "Depth", "Distance along the view axis: the same across the whole frame"),
++            ('SPHERE', "Distance", "True distance from the camera: the frame corners get a bit more "
++             "fog"),
++        ),
++        default='DEPTH',
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    fog_sun_glow: FloatProperty(
++        name="Sun Glow",
++        description="Extra glow of the fog towards the brightest sun lamp (its light scattered "
++        "forward by the fog). Use it when the world has no glow of its own around the sun. 0 = off",
++        default=0.0, min=0.0, soft_max=2.0, precision=3,
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    fog_forward_glow: FloatProperty(
++        name="Forward Glow",
++        description="How tightly the sun glow gathers around the sun (anisotropy): higher = a "
++        "smaller, brighter glow. Real haze and fog: 0.5-0.85",
++        default=0.7, min=-0.5, max=0.95,
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    ground_fog: BoolProperty(
++        name="Ground Fog",
++        description="A second fog layer lying on the ground (morning mist, valley fog), with the "
++        "same color, clear zone and glow as the fog",
++        default=False,
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    ground_fog_extinction_distance: FloatProperty(
++        name="Ground Fog Extinction Distance",
++        description="Distance over which the ground fog is visible: smaller is denser",
++        default=150.0, min=0.001, soft_max=5000.0, subtype='DISTANCE',
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    ground_fog_base_level: FloatProperty(
++        name="Ground Fog Base Level",
++        description="World height below which the ground fog has its full density",
++        default=0.0, subtype='DISTANCE',
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    ground_fog_half_density_height: FloatProperty(
++        name="Ground Fog Half Density Height",
++        description="Height above its base level at which the ground fog density is halved",
++        default=3.0, min=0.01, soft_max=100.0, subtype='DISTANCE',
 +        options=_POSTFX_VOLUME_OPTIONS,
 +    )
 +    medium_radius: FloatProperty(
@@ -767,7 +1112,7 @@ index 4257e8b..7e5a39c 100644
  
  class DATA_PT_camera_postfx(CameraButtonsPanel, Panel):
      bl_label = "Bloom & Glare"
-@@ -842,6 +928,71 @@ class DATA_PT_camera_postfx(CameraButtonsPanel, Panel):
+@@ -842,6 +999,96 @@ class DATA_PT_camera_postfx(CameraButtonsPanel, Panel):
                      break
  
  
@@ -828,7 +1173,32 @@ index 4257e8b..7e5a39c 100644
 +        sub.prop(fx, "fog_base_color", text="Base Color")
 +
 +        col = layout.column()
-+        col.active = fx.fog or fx.light_beams
++        col.prop(fx, "ground_fog")
++        sub = col.column()
++        sub.active = fx.ground_fog
++        sub.prop(fx, "ground_fog_extinction_distance", text="Extinction Distance")
++        sub.prop(fx, "ground_fog_base_level", text="Base Level")
++        sub.prop(fx, "ground_fog_half_density_height", text="Half Density Height")
++
++        any_fog = fx.fog or fx.ground_fog
++        col = layout.column(heading="Clear Zone")
++        col.active = any_fog
++        col.prop(fx, "fog_clear_distance", text="Distance")
++        sub = col.column()
++        sub.active = any_fog and fx.fog_clear_distance > 0.0
++        sub.prop(fx, "fog_clear_fade")
++        sub.prop(fx, "fog_clear_amount")
++        sub.prop(fx, "fog_clear_shape", text="Shape")
++
++        col = layout.column()
++        col.active = any_fog
++        col.prop(fx, "fog_sun_glow")
++        sub = col.column()
++        sub.active = any_fog and fx.fog_sun_glow > 0.0
++        sub.prop(fx, "fog_forward_glow")
++
++        col = layout.column()
++        col.active = fx.fog or fx.ground_fog or fx.light_beams
 +        col.prop(fx, "medium_radius")
 +
 +        engine = context.engine if hasattr(context, "engine") else context.scene.render.engine
@@ -839,7 +1209,7 @@ index 4257e8b..7e5a39c 100644
  class CAMERA_OT_postfx_reinsert(bpy.types.Operator):
      """Add the Camera Bloom & Glare effect again at the end of the compositor effects"""
      bl_idname = "camera.postfx_reinsert"
-@@ -896,6 +1047,8 @@ classes = (
+@@ -896,6 +1143,8 @@ classes = (
      DATA_PT_camera_display,
      DATA_PT_camera_display_composition_guides,
      DATA_PT_camera_postfx,
@@ -1047,10 +1417,10 @@ index c4bcb44..5abbf05 100644
  COMPUTE_SOURCE("compositor_camera_postfx_combine.glsl")
  DO_STATIC_COMPILATION()
 diff --git a/source/blender/gpu/GPU_postfx.hh b/source/blender/gpu/GPU_postfx.hh
-index 5b6705e..e77e65c 100644
+index 5b6705e..8377a65 100644
 --- a/source/blender/gpu/GPU_postfx.hh
 +++ b/source/blender/gpu/GPU_postfx.hh
-@@ -51,12 +51,44 @@ struct PostFXParams {
+@@ -51,12 +51,62 @@ struct PostFXParams {
    /** Smallest / largest bloom radius (and spike length scale), fraction of the film size. */
    float spread_start = 0.0005f;
    float spread_end = 0.25f;
@@ -1077,9 +1447,27 @@ index 5b6705e..e77e65c 100644
 +  float fog_base_level = 0.0f;
 +  /** Height above the base level at which the density is halved, 0 = uniform fog. */
 +  float fog_half_density_height = 0.0f;
-+  /** 0 = fog of the base color, 1 = fog of the average color of the environment. */
++  /** 0 = fog of the base color, 1 = fog of the color of the sky just above the horizon in the
++   * direction of each ray (like aerial perspective). */
 +  float fog_env_contribution = 1.0f;
 +  float3 fog_base_color = float3(1.0f);
++  /** Clear zone: (almost) no fog up to this distance from the camera, 0 = off. */
++  float fog_clear_distance = 0.0f;
++  /** Distance over which the fog comes back to its full density. */
++  float fog_clear_fade = 15.0f;
++  /** Share of the fog removed in the clear zone. */
++  float fog_clear_amount = 0.95f;
++  /** Clear zone measured along the view axis (true) or as the distance from the camera. */
++  bool fog_clear_depth = true;
++  /** Glow of the fog towards the sun lamp (its irradiance times a Henyey-Greenstein phase). */
++  float fog_sun_glow = 0.0f;
++  /** Anisotropy of the sun glow. */
++  float fog_forward_glow = 0.7f;
++  /** Second fog layer lying on the ground. */
++  bool ground_fog = false;
++  float ground_fog_extinction_distance = 150.0f;
++  float ground_fog_base_level = 0.0f;
++  float ground_fog_half_density_height = 3.0f;
 +  float medium_radius = 100.0f;
  };
  
@@ -1095,7 +1483,7 @@ index 5b6705e..e77e65c 100644
  /** Spike decay length = GLARE_LENGTH * spread_end * film. */
  constexpr float GLARE_LENGTH = 0.08f;
  
-@@ -107,6 +139,22 @@ inline void fractions(const PostFXParams &p, float &r_bloom, float &r_glare)
+@@ -107,6 +157,22 @@ inline void fractions(const PostFXParams &p, float &r_bloom, float &r_glare)
    r_glare = fg;
  }
  
@@ -1202,7 +1590,7 @@ index c4dac81..66a41f5 100644
      for (int i = k0; i <= k1; i++) {
        const int2 level_size = level(i).domain().data_size;
 diff --git a/source/blender/render/intern/postfx.cc b/source/blender/render/intern/postfx.cc
-index 07838c5..bb8acc0 100644
+index 07838c5..32a941c 100644
 --- a/source/blender/render/intern/postfx.cc
 +++ b/source/blender/render/intern/postfx.cc
 @@ -15,6 +15,7 @@
@@ -1213,7 +1601,7 @@ index 07838c5..bb8acc0 100644
  #include "BLI_math_vector_types.hh"
  #include "BLI_task.hh"
  
-@@ -81,6 +82,31 @@ PostFXParams RE_postfx_params_from_camera(const Object *camera)
+@@ -81,6 +82,45 @@ PostFXParams RE_postfx_params_from_camera(const Object *camera)
    get_float("spectral_shift", p.spectral_shift);
    get_float("spread_start", p.spread_start);
    get_float("spread_end", p.spread_end);
@@ -1230,6 +1618,20 @@ index 07838c5..bb8acc0 100644
 +  get_float("fog_half_density_height", p.fog_half_density_height);
 +  get_float("fog_env_contribution", p.fog_env_contribution);
 +  get_float("medium_radius", p.medium_radius);
++  get_float("fog_clear_distance", p.fog_clear_distance);
++  get_float("fog_clear_fade", p.fog_clear_fade);
++  get_float("fog_clear_amount", p.fog_clear_amount);
++  int clear_shape = 0;
++  get_int("fog_clear_shape", clear_shape);
++  p.fog_clear_depth = clear_shape == 0;
++  get_float("fog_sun_glow", p.fog_sun_glow);
++  get_float("fog_forward_glow", p.fog_forward_glow);
++  int ground_fog = 0;
++  get_int("ground_fog", ground_fog);
++  p.ground_fog = ground_fog != 0;
++  get_float("ground_fog_extinction_distance", p.ground_fog_extinction_distance);
++  get_float("ground_fog_base_level", p.ground_fog_base_level);
++  get_float("ground_fog_half_density_height", p.ground_fog_half_density_height);
 +  if (const IDProperty *prop = IDP_GetPropertyFromGroup(group, "fog_base_color")) {
 +    if (prop->type == IDP_ARRAY && prop->len >= 3) {
 +      for (int c = 0; c < 3; c++) {
@@ -1245,7 +1647,7 @@ index 07838c5..bb8acc0 100644
    p.glare_rays = std::clamp(p.glare_rays, 1, 8);
    p.spread_start = std::max(p.spread_start, 0.0f);
    p.spread_end = std::max(p.spread_end, 0.0f);
-@@ -266,7 +292,77 @@ Img blur5(const Img &in, const int axis)
+@@ -266,7 +306,77 @@ Img blur5(const Img &in, const int axis)
    return out;
  }
  
@@ -1324,7 +1726,7 @@ index 07838c5..bb8acc0 100644
  {
    const int2 k = postfx::bloom_levels(s.w, s.h, film, p);
    const int k0 = k.x, k1 = k.y;
-@@ -276,6 +372,9 @@ Img bloom(const Img &s, const float film, const PostFXParams &p)
+@@ -276,6 +386,9 @@ Img bloom(const Img &s, const float film, const PostFXParams &p)
    for (int i = 0; i < k1; i++) {
      levels.append(downsample(levels.last()));
    }
@@ -1334,7 +1736,7 @@ index 07838c5..bb8acc0 100644
    Vector<Img> blurred(k1 + 1);
    for (int i = k0; i <= k1; i++) {
      blurred[i] = blur5(blur5(levels[i], 0), 1);
-@@ -396,7 +495,13 @@ void RE_postfx_apply_cpu(float *rgba, const int width, const int height, const f
+@@ -396,7 +509,13 @@ void RE_postfx_apply_cpu(float *rgba, const int width, const int height, const f
    Img img(width, height);
    std::memcpy(img.px.data(), rgba, sizeof(float) * 4 * size_t(width) * size_t(height));
    const Img s = source(img, p.cutoff, p.highlight_limit);
@@ -1349,7 +1751,7 @@ index 07838c5..bb8acc0 100644
    const Img g = fg > 0.0f ? glare(s, film, p) : Img();
  
    threading::parallel_for(IndexRange(height), 8, [&](const IndexRange rows) {
-@@ -413,6 +518,13 @@ void RE_postfx_apply_cpu(float *rgba, const int width, const int height, const f
+@@ -413,6 +532,13 @@ void RE_postfx_apply_cpu(float *rgba, const int width, const int height, const f
            const float4 gv = g.at(x, int(y));
            rgb += fg * (float3(gv.x, gv.y, gv.z) - float3(sv.x, sv.y, sv.z));
          }

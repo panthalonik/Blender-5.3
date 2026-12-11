@@ -182,6 +182,118 @@ expected = (1.0 - math.exp(-0.5)) * np.array([0.2, 0.4, 0.8])
 print(f"fog environment: {a}, expected {expected}", flush=True)
 check(np.all(np.abs(a - expected) < 0.01), "fog: environment contribution uses the world color")
 
+# Directional environment: the fog takes the sky just above the horizon in the direction of the
+# ray. World: red towards +X, blue towards -X, black below the horizon.
+def direction_world(sc):
+    w = sc.world
+    nt = w.node_tree
+    nt.nodes.clear()
+    out_n = nt.nodes.new("ShaderNodeOutputWorld")
+    bg = nt.nodes.new("ShaderNodeBackground")
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    gt = nt.nodes.new("ShaderNodeMath")
+    gt.operation = 'GREATER_THAN'
+    gt.inputs[1].default_value = 0.0
+    up = nt.nodes.new("ShaderNodeMath")
+    up.operation = 'GREATER_THAN'
+    up.inputs[1].default_value = 0.0
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = 'RGBA'
+    mix.inputs["A"].default_value = (0.1, 0.2, 0.8, 1.0)
+    mix.inputs["B"].default_value = (0.8, 0.2, 0.1, 1.0)
+    mul = nt.nodes.new("ShaderNodeMix")
+    mul.data_type = 'RGBA'
+    mul.inputs["A"].default_value = (0.0, 0.0, 0.0, 1.0)
+    nt.links.new(tc.outputs["Generated"], sep.inputs[0])
+    nt.links.new(sep.outputs["X"], gt.inputs[0])
+    nt.links.new(sep.outputs["Z"], up.inputs[0])
+    nt.links.new(gt.outputs[0], mix.inputs["Factor"])
+    nt.links.new(mix.outputs["Result"], mul.inputs["B"])
+    nt.links.new(up.outputs[0], mul.inputs["Factor"])
+    nt.links.new(mul.outputs["Result"], bg.inputs["Color"])
+    nt.links.new(bg.outputs[0], out_n.inputs["Surface"])
+
+
+for name, yaw, expected_rgb in (("x_plus", -90.0, (0.8, 0.2, 0.1)), ("x_minus", 90.0, (0.1, 0.2, 0.8))):
+    sc, cam = build(wall=None)
+    direction_world(sc)
+    cam.rotation_euler = (math.radians(90), 0, math.radians(yaw))
+    d = Vector((1.0, 0.0, 0.0)) if name == "x_plus" else Vector((-1.0, 0.0, 0.0))
+    bpy.ops.mesh.primitive_plane_add(size=200, location=d * 5.0, rotation=(0, math.radians(90), 0))
+    bpy.context.object.data.materials.append(black_material())
+    fx = cam.data.postfx
+    fx.fog = True
+    fx.fog_extinction_distance = 10.0
+    fx.fog_env_contribution = 1.0
+    a = center(render(sc, f"fog_dir_{name}", True))
+    expected = (1.0 - math.exp(-0.5)) * np.array(expected_rgb)
+    print(f"fog direction {name}: {a}, expected {expected}", flush=True)
+    check(np.all(np.abs(a - expected) < 0.012), f"fog: sky color above the horizon towards {name}")
+
+# Clear zone: no fog up to 3 (hard edge), then full fog to the wall at 5.
+sc, cam = build()
+fx = cam.data.postfx
+fx.fog = True
+fx.fog_extinction_distance = 10.0
+fx.fog_env_contribution = 0.0
+fx.fog_clear_distance = 3.0
+fx.fog_clear_fade = 0.0
+fx.fog_clear_amount = 1.0
+a = center(render(sc, "fog_clear"))
+expected = 1.0 - math.exp(-0.2)
+print(f"fog clear zone: {a}, expected {expected:.4f}", flush=True)
+check(np.all(np.abs(a - expected) < 0.004), "fog: clear zone removes the fog near the camera")
+fx.fog_clear_amount = 0.5
+a = center(render(sc, "fog_clear_half"))
+expected = 1.0 - math.exp(-(0.5 * 0.3 + 0.2))
+check(np.all(np.abs(a - expected) < 0.004), f"fog: clearing 0.5 leaves half the fog ({a[0]:.4f} vs {expected:.4f})")
+
+# Sun glow: black fog color, a sun lamp in front of the camera, Henyey-Greenstein g = 0.7.
+sc, cam = build()
+fx = cam.data.postfx
+fx.fog = True
+fx.fog_extinction_distance = 10.0
+fx.fog_env_contribution = 0.0
+fx.fog_base_color = (0.0, 0.0, 0.0)
+fx.fog_sun_glow = 1.0
+fx.fog_forward_glow = 0.7
+ld = bpy.data.lights.new("sun", 'SUN')
+ld.energy = 3.0
+sun_ob = bpy.data.objects.new("sun", ld)
+sc.collection.objects.link(sun_ob)
+sun_ob.rotation_euler = (math.radians(-90), 0, 0)  # +Z towards +Y: the sun is in front of the camera
+a = center(render(sc, "fog_sun_glow", True))
+g = 0.7
+hg = (1 - g * g) / (4 * math.pi * (1 + g * g - 2 * g) ** 1.5)
+expected = (1.0 - math.exp(-0.5)) * 3.0 * hg
+print(f"fog sun glow: {a}, expected {expected:.4f}", flush=True)
+check(np.all(np.abs(a - expected) < 0.02 * expected), "fog: sun glow towards the sun")
+sun_ob.rotation_euler = (math.radians(90), 0, 0)  # behind the camera
+b = center(render(sc, "fog_sun_behind"))
+check(float(b.max()) < 0.02 * expected, f"fog: little glow away from the sun ({b})")
+
+# Ground layer alone: as the height fog above (base 0, halving every 1, camera at 3).
+sc, cam = build(cam_z=3.0)
+fx = cam.data.postfx
+fx.fog = False
+fx.ground_fog = True
+fx.ground_fog_extinction_distance = 10.0
+fx.ground_fog_base_level = 0.0
+fx.ground_fog_half_density_height = 1.0
+fx.fog_env_contribution = 0.0
+a = center(render(sc, "fog_ground"))
+expected = 1.0 - math.exp(-0.5 / 8.0)
+print(f"ground fog: {a}, expected {expected:.4f}", flush=True)
+check(np.all(np.abs(a - expected) < 0.002), "fog: ground layer")
+# Both layers add up.
+fx.fog = True
+fx.fog_extinction_distance = 10.0
+fx.fog_half_density_height = 0.0
+a = center(render(sc, "fog_both"))
+expected = 1.0 - math.exp(-0.5 / 8.0 - 0.5)
+check(np.all(np.abs(a - expected) < 0.004), f"fog: two layers add up ({a[0]:.4f} vs {expected:.4f})")
+
 # --- Light beams ----------------------------------------------------------------------------------
 
 
@@ -299,6 +411,9 @@ fx.fog_half_density_height = 2.0
 fx.fog_env_contribution = 1.0
 fx.light_beams = True
 fx.beam_density = 1.0
+fx.ground_fog = True
+fx.ground_fog_extinction_distance = 30.0
+fx.ground_fog_half_density_height = 0.7
 ground = bpy.data.materials.new("ground")
 ground.use_nodes = True
 ground.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.4, 0.4, 0.4, 1)
