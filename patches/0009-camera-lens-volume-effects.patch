@@ -1,0 +1,1348 @@
+diff --git a/intern/cycles/blender/camera.cpp b/intern/cycles/blender/camera.cpp
+index 3fd4b09..b0db545 100644
+--- a/intern/cycles/blender/camera.cpp
++++ b/intern/cycles/blender/camera.cpp
+@@ -19,6 +19,7 @@
+ #include "DNA_camera_types.h"
+ #include "DNA_light_types.h"
+ #include "RE_engine.h"
++#include "RE_postfx.hh"
+ 
+ CCL_NAMESPACE_BEGIN
+ 
+@@ -603,6 +604,23 @@ class BlenderCameraParamQuery : public OSLCameraParamQuery {
+   }
+ };
+ 
++/* Post volume (custom build): fog and light beams of the camera's post effects
++ * (Camera Properties > Bloom & Glare), from the scene camera also in the viewport. */
++static void blender_camera_sync_post_volume(Camera *cam, const blender::Object *b_camera)
++{
++  const blender::PostFXParams p = blender::RE_postfx_params_for_evaluated_camera(b_camera);
++  cam->set_post_fog(p.enabled && p.fog);
++  cam->set_post_fog_extinction_distance(p.fog_extinction_distance);
++  cam->set_post_fog_base_level(p.fog_base_level);
++  cam->set_post_fog_half_density_height(p.fog_half_density_height);
++  cam->set_post_fog_env_contribution(p.fog_env_contribution);
++  cam->set_post_fog_base_color(
++      make_float3(p.fog_base_color.x, p.fog_base_color.y, p.fog_base_color.z));
++  cam->set_post_light_beams(p.enabled && p.light_beams);
++  cam->set_post_beam_density(p.beam_density);
++  cam->set_post_medium_radius(p.medium_radius);
++}
++
+ static void blender_camera_sync(Camera *cam,
+                                 Scene *scene,
+                                 BlenderCamera *bcam,
+@@ -848,6 +866,7 @@ void BlenderSync::sync_camera(const blender::RenderData &b_render,
+   /* sync */
+   Camera *cam = scene->camera;
+   blender_camera_sync(cam, scene, &bcam, width, height, viewname, &cscene);
++  blender_camera_sync_post_volume(cam, b_ob);
+ 
+   /* dicing camera */
+   b_ob = RNA_pointer_get(&cscene, "dicing_camera").data_as<blender::Object>();
+@@ -1232,6 +1251,7 @@ void BlenderSync::sync_view(const blender::Depsgraph *b_depsgraph,
+   blender::PointerRNA scene_rna_ptr = RNA_id_pointer_create(&b_scene->id);
+   blender::PointerRNA cscene = RNA_pointer_get(&scene_rna_ptr, "cycles");
+   blender_camera_sync(scene->camera, scene, &bcam, width, height, "", &cscene);
++  blender_camera_sync_post_volume(scene->camera, b_scene->camera);
+ 
+   /* dicing camera */
+   blender::Object *b_ob = RNA_pointer_get(&cscene, "dicing_camera").data_as<blender::Object>();
+diff --git a/intern/cycles/kernel/CMakeLists.txt b/intern/cycles/kernel/CMakeLists.txt
+index d5e9d72..52e3521 100644
+--- a/intern/cycles/kernel/CMakeLists.txt
++++ b/intern/cycles/kernel/CMakeLists.txt
+@@ -190,6 +190,7 @@ set(SRC_KERNEL_INTEGRATOR_HEADERS
+   integrator/init_from_camera.h
+   integrator/intersect_dedicated_light.h
+   integrator/intersect_closest.h
++  integrator/post_volume.h
+   integrator/intersect_mnee.h
+   integrator/intersect_shadow.h
+   integrator/intersect_subsurface.h
+diff --git a/intern/cycles/kernel/integrator/intersect_closest.h b/intern/cycles/kernel/integrator/intersect_closest.h
+index 65a270b..6bef2eb 100644
+--- a/intern/cycles/kernel/integrator/intersect_closest.h
++++ b/intern/cycles/kernel/integrator/intersect_closest.h
+@@ -8,6 +8,7 @@
+ 
+ #include "kernel/integrator/guiding.h"
+ #include "kernel/integrator/path_state.h"
++#include "kernel/integrator/post_volume.h"
+ #include "kernel/integrator/shadow_catcher.h"
+ 
+ #include "kernel/light/light.h"
+@@ -440,6 +441,9 @@ ccl_device void integrator_intersect_closest(KernelGlobals kg,
+   /* Write intersection result into global integrator state memory. */
+   integrator_state_write_isect(state, &isect);
+ 
++  /* Post volume of the camera (fog, light beams) on the first segment of camera rays. */
++  integrator_post_volume(kg, state, ray.P, ray.D, hit ? isect.t : FLT_MAX, render_buffer);
++
+   /* Setup up next kernel to be executed. */
+   integrator_intersect_next_kernel<DEVICE_KERNEL_INTEGRATOR_INTERSECT_CLOSEST>(
+       kg, state, &isect, render_buffer, hit);
+diff --git a/intern/cycles/kernel/integrator/post_volume.h b/intern/cycles/kernel/integrator/post_volume.h
+new file mode 100644
+index 0000000..9c48892
+--- /dev/null
++++ b/intern/cycles/kernel/integrator/post_volume.h
+@@ -0,0 +1,239 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++/* Post volume (custom build): Octane-like fog and light beams of the camera's post effects.
++ *
++ * A sphere of `radius` around the camera. Along the first segment of a camera ray (up to the first
++ * hit, or the sphere when the ray escapes) the fog attenuates what is behind and adds its own color,
++ * and the light beams add the light scattered by a thin medium out of spot and area lights. Both are
++ * computed analytically (the beams with a few stratified samples per light), so they are noise
++ * free and they do not light the scene. */
++
++#pragma once
++
++#include "kernel/film/light_passes.h"
++#include "kernel/integrator/path_state.h"
++
++#include "util/hash.h"
++
++CCL_NAMESPACE_BEGIN
++
++/* 1 - exp(-x), accurate for small x. */
++ccl_device_inline float post_volume_one_minus_exp(const float x)
++{
++  return (x < 1e-3f) ? x * (1.0f - 0.5f * x) : 1.0f - expf(-x);
++}
++
++/* Optical depth of the fog along P + D * t for t in [0, s]. The density is fog_sigma at and below
++ * the base level (Z) and halves every 1 / fog_falloff * ln(2) above it. */
++ccl_device float post_volume_fog_optical_depth(ccl_constant KernelPostVolume *pv,
++                                               const float3 P,
++                                               const float3 D,
++                                               const float s)
++{
++  const float sigma = pv->fog_sigma;
++  const float k = pv->fog_falloff;
++  if (k <= 0.0f) {
++    return sigma * s;
++  }
++  const float z0 = P.z - pv->fog_base;
++  const float dz = D.z;
++
++  /* Split [0, s] into the part below the base level and the part above it. */
++  float below = 0.0f;
++  float a0 = 0.0f, a1 = 0.0f; /* Interval above the base level. */
++  if (fabsf(dz) < 1e-8f) {
++    if (z0 <= 0.0f) {
++      below = s;
++    }
++    else {
++      a1 = s;
++    }
++  }
++  else {
++    const float tc = clamp(-z0 / dz, 0.0f, s);
++    if (dz > 0.0f) {
++      below = tc;
++      a0 = tc;
++      a1 = s;
++    }
++    else {
++      a0 = 0.0f;
++      a1 = tc;
++      below = s - tc;
++    }
++  }
++
++  float tau = sigma * below;
++  if (a1 > a0) {
++    /* Integral of exp(-k * (z0 + dz * t)) over [a0, a1]. */
++    const float ea = expf(-k * fmaxf(z0 + dz * a0, 0.0f));
++    const float x = k * dz * (a1 - a0);
++    float integral;
++    if (fabsf(x) < 1e-4f) {
++      integral = ea * (a1 - a0) * (1.0f - 0.5f * x);
++    }
++    else {
++      integral = ea * (1.0f - expf(-x)) / (k * dz);
++    }
++    tau += sigma * fmaxf(integral, 0.0f);
++  }
++  return tau;
++}
++
++/* Flux density (power per area) of a beam light at X, in Blender's light units. */
++ccl_device float3 post_volume_beam_flux(ccl_constant KernelPostVolumeBeam *beam, const float3 X)
++{
++  const float3 power = make_float3(beam->power.x, beam->power.y, beam->power.z);
++  const float3 co = make_float3(beam->co.x, beam->co.y, beam->co.z);
++  const float3 dir = make_float3(beam->dir.x, beam->dir.y, beam->dir.z);
++  const float3 V = X - co;
++
++  if (beam->type == POST_VOLUME_BEAM_SPOT) {
++    /* Same intensity as a point light of this power (P / pi in Cycles), inside the cone. */
++    const float r2 = fmaxf(len_squared(V), 1e-8f);
++    const float cos_angle = dot(V, dir) * inversesqrtf(r2);
++    const float att = smoothstepf((cos_angle - beam->cos_half_angle_or_tan_spread) *
++                                  beam->spot_smooth);
++    return power * (att * M_1_PI_F / r2);
++  }
++
++  /* Area light: the beam is the rectangle (or ellipse) of the light grown by the spread. Use the
++   * vector from the nearest point of the light: inside the footprint of a narrow spread the flux
++   * density is the power over the beam's cross-section, far away it is that of a Lambertian
++   * emitter (P * cos / (pi * r^2) in Cycles). */
++  const float d = dot(V, dir);
++  if (d <= 0.0f) {
++    return zero_float3();
++  }
++  const float axis_u_dot = dot(V, make_float3(beam->axis_u.x, beam->axis_u.y, beam->axis_u.z));
++  const float axis_v_dot = dot(V, make_float3(beam->axis_v.x, beam->axis_v.y, beam->axis_v.z));
++  float du, dv;
++  if (beam->type == POST_VOLUME_BEAM_AREA_ELLIPSE) {
++    const float eu = axis_u_dot / fmaxf(beam->half_u, 1e-6f);
++    const float ev = axis_v_dot / fmaxf(beam->half_v, 1e-6f);
++    const float e = sqrtf(eu * eu + ev * ev);
++    const float shrink = (e > 1.0f) ? (1.0f - 1.0f / e) : 0.0f;
++    du = axis_u_dot * shrink;
++    dv = axis_v_dot * shrink;
++  }
++  else {
++    du = axis_u_dot - clamp(axis_u_dot, -beam->half_u, beam->half_u);
++    dv = axis_v_dot - clamp(axis_v_dot, -beam->half_v, beam->half_v);
++  }
++  const float lateral = sqrtf(du * du + dv * dv);
++  const float r = sqrtf(lateral * lateral + d * d);
++  const float cos_n = d / fmaxf(r, 1e-8f);
++  const float tan_n = lateral / d;
++
++  /* Soft edge of the spread. */
++  const float tan_spread = beam->cos_half_angle_or_tan_spread;
++  const float soft = 0.05f + 0.15f * fminf(tan_spread, 10.0f);
++  const float mask = smoothstepf((tan_spread + soft - tan_n) / (2.0f * soft));
++  if (mask <= 0.0f) {
++    return zero_float3();
++  }
++
++  /* Cross-section of the beam at distance r. A Lambertian emitter (spread 180 degrees) matches a
++   * spread with a tangent of sqrt(pi) / 2. */
++  const float t = fminf(tan_spread, 0.88622693f);
++  float area = 4.0f * (beam->half_u + r * t) * (beam->half_v + r * t);
++  if (beam->type == POST_VOLUME_BEAM_AREA_ELLIPSE) {
++    area *= M_PI_4_F;
++  }
++  return power * (mask * cos_n / fmaxf(area, 1e-8f));
++}
++
++/* Light scattered toward the camera by the beams medium along P + D * t, t in [0, s]. Equiangular
++ * sampling around each light with stratified samples, offset per pixel and sample. */
++ccl_device float3 post_volume_beams(ccl_constant KernelPostVolume *pv,
++                                    const float3 P,
++                                    const float3 D,
++                                    const float s,
++                                    const float offset)
++{
++  const int num_samples = 8;
++  float3 L = zero_float3();
++  for (int i = 0; i < pv->num_beams; i++) {
++    ccl_constant KernelPostVolumeBeam *beam = &pv->beams[i];
++    const float3 co = make_float3(beam->co.x, beam->co.y, beam->co.z);
++    const float tc = dot(co - P, D);
++    const float h = fmaxf(len(co - (P + D * tc)), 1e-4f);
++    const float theta_a = atan2f(0.0f - tc, h);
++    const float theta_b = atan2f(s - tc, h);
++    const float range = theta_b - theta_a;
++    if (!(range > 0.0f)) {
++      continue;
++    }
++    float3 sum = zero_float3();
++    for (int j = 0; j < num_samples; j++) {
++      const float theta = theta_a + range * ((float(j) + offset) / float(num_samples));
++      const float dt = h * tanf(theta);
++      const float t = tc + dt;
++      /* Divide by the pdf h / (range * (h^2 + dt^2)). */
++      sum += post_volume_beam_flux(beam, P + D * t) * (h * h + dt * dt);
++    }
++    L += sum * (range / (h * float(num_samples)));
++  }
++  /* Isotropic phase function. */
++  return L * (pv->beam_sigma * M_1_PI_F * 0.25f);
++}
++
++/* Apply the post volume to the first segment of a camera ray, from P along D up to the hit at
++ * distance `t_hit` (FLT_MAX when the ray escaped). */
++ccl_device_inline void integrator_post_volume(KernelGlobals kg,
++                                              IntegratorState state,
++                                              const float3 P,
++                                              const float3 D,
++                                              const float t_hit,
++                                              ccl_global float *ccl_restrict render_buffer)
++{
++  ccl_constant KernelPostVolume *pv = &kernel_data.post_volume;
++  if ((!pv->use_fog && pv->num_beams == 0) || kernel_data.bake.use) {
++    return;
++  }
++  if (INTEGRATOR_STATE(state, path, visibility) != PATH_RAY_VISIBILITY_CAMERA ||
++      INTEGRATOR_STATE(state, path, bounce) != 0 ||
++      INTEGRATOR_STATE(state, path, transparent_bounce) != 0 ||
++      INTEGRATOR_STATE(state, path, volume_bounds_bounce) != 0)
++  {
++    return;
++  }
++  const float d_len = len(D);
++  if (!(d_len > 0.0f)) {
++    return;
++  }
++  const float3 Dn = D / d_len;
++  const float s = fminf(t_hit * d_len, pv->radius);
++  if (!(s > 0.0f)) {
++    return;
++  }
++
++  float3 L = zero_float3();
++  float transmittance = 1.0f;
++  if (pv->use_fog) {
++    const float tau = post_volume_fog_optical_depth(pv, P, Dn, s);
++    const float fog = post_volume_one_minus_exp(tau);
++    transmittance = 1.0f - fog;
++    L += make_float3(pv->fog_color.x, pv->fog_color.y, pv->fog_color.z) * fog;
++  }
++  if (pv->num_beams > 0) {
++    /* Golden ratio sequence over the samples, rotated per pixel: the beams converge after a few
++     * samples without a pattern. */
++    const float rotation = hash_uint_to_float(INTEGRATOR_STATE(state, path, render_pixel_index));
++    const float offset = fractf(rotation +
++                                0.61803398875f * float(INTEGRATOR_STATE(state, path, sample)));
++    L += post_volume_beams(pv, P, Dn, s, offset);
++  }
++
++  const Spectrum throughput = INTEGRATOR_STATE(state, path, throughput);
++  if (!is_zero(L)) {
++    film_write_volume_emission(kg, state, throughput * rgb_to_spectrum(L), render_buffer);
++  }
++  if (transmittance < 1.0f) {
++    INTEGRATOR_STATE_WRITE(state, path, throughput) = throughput * transmittance;
++  }
++}
++
++CCL_NAMESPACE_END
+diff --git a/intern/cycles/kernel/types.h b/intern/cycles/kernel/types.h
+index 3feface..33bca1b 100644
+--- a/intern/cycles/kernel/types.h
++++ b/intern/cycles/kernel/types.h
+@@ -1411,6 +1411,55 @@ struct KernelSceneTime {
+   float frame;
+ };
+ 
++/* Post volume (custom build): Octane-like fog and light beams of the camera's post effects, a
++ * sphere of `radius` around the camera that adds in-scattered light to camera rays without noise
++ * and without lighting the scene. */
++
++#define POST_VOLUME_MAX_BEAM_LIGHTS 16
++
++enum PostVolumeBeamType {
++  POST_VOLUME_BEAM_SPOT = 0,
++  POST_VOLUME_BEAM_AREA = 1,
++  POST_VOLUME_BEAM_AREA_ELLIPSE = 2,
++};
++
++struct KernelPostVolumeBeam {
++  packed_float3 co;
++  int type;
++  /* Direction the light shines in. */
++  packed_float3 dir;
++  /* Spot: cosine of the half cone angle. Area: tangent of the half spread. */
++  float cos_half_angle_or_tan_spread;
++  /* Area: unit axes and half sizes. */
++  packed_float3 axis_u;
++  float half_u;
++  packed_float3 axis_v;
++  float half_v;
++  /* Radiant flux in Blender's light units (color * power). */
++  packed_float3 power;
++  /* Spot: 1 / ((1 - cos_half_angle) * blend). */
++  float spot_smooth;
++};
++static_assert_align(KernelPostVolumeBeam, 16);
++
++struct KernelPostVolume {
++  int use_fog;
++  int num_beams;
++  float radius;
++  /* Extinction coefficient of the fog at and below the base level. */
++  float fog_sigma;
++  float fog_base;
++  /* ln(2) / half density height, 0 = uniform. */
++  float fog_falloff;
++  /* Scattering coefficient of the beams medium. */
++  float beam_sigma;
++  float pad;
++  packed_float3 fog_color;
++  float pad2;
++  KernelPostVolumeBeam beams[POST_VOLUME_MAX_BEAM_LIGHTS];
++};
++static_assert_align(KernelPostVolume, 16);
++
+ struct ccl_align(16) KernelData {
+   /* Features and limits. */
+   uint64_t kernel_features;
+@@ -1424,6 +1473,7 @@ struct ccl_align(16) KernelData {
+   KernelTables tables;
+   KernelLightLinkSet light_link_sets[LIGHT_LINK_SET_MAX];
+   KernelSceneTime scene_time;
++  KernelPostVolume post_volume;
+ 
+   /* Potentially specialized data members. */
+ #define KERNEL_STRUCT_BEGIN(name, parent) name parent;
+diff --git a/intern/cycles/scene/camera.cpp b/intern/cycles/scene/camera.cpp
+index 2fec1e6..131206a 100644
+--- a/intern/cycles/scene/camera.cpp
++++ b/intern/cycles/scene/camera.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include "scene/camera.h"
+ #include "scene/lens.h"
++#include "scene/light.h"
+ #include "scene/mesh.h"
+ #include "scene/object.h"
+ #include "scene/osl.h"
+@@ -87,6 +88,16 @@ NODE_DEFINE(Camera)
+   SOCKET_FLOAT(lens_vignetting, "Lens Vignetting", 1.0f);
+   SOCKET_BOOLEAN(lens_dispersion, "Lens Dispersion", false);
+ 
++  SOCKET_BOOLEAN(post_fog, "Post Fog", false);
++  SOCKET_FLOAT(post_fog_extinction_distance, "Post Fog Extinction Distance", 1000.0f);
++  SOCKET_FLOAT(post_fog_base_level, "Post Fog Base Level", 0.0f);
++  SOCKET_FLOAT(post_fog_half_density_height, "Post Fog Half Density Height", 0.0f);
++  SOCKET_FLOAT(post_fog_env_contribution, "Post Fog Environment Contribution", 1.0f);
++  SOCKET_COLOR(post_fog_base_color, "Post Fog Base Color", one_float3());
++  SOCKET_BOOLEAN(post_light_beams, "Post Light Beams", false);
++  SOCKET_FLOAT(post_beam_density, "Post Beam Density", 1.0f);
++  SOCKET_FLOAT(post_medium_radius, "Post Medium Radius", 100.0f);
++
+   static NodeEnum type_enum;
+   type_enum.insert("perspective", CAMERA_PERSPECTIVE);
+   type_enum.insert("orthograph", CAMERA_ORTHOGRAPHIC);
+@@ -250,6 +261,16 @@ void Camera::update(Scene *scene)
+     return;
+   }
+ 
++  /* The post volume is packed by the light manager (beam lights, environment color). */
++  if (post_fog_is_modified() || post_fog_extinction_distance_is_modified() ||
++      post_fog_base_level_is_modified() || post_fog_half_density_height_is_modified() ||
++      post_fog_env_contribution_is_modified() || post_fog_base_color_is_modified() ||
++      post_light_beams_is_modified() || post_beam_density_is_modified() ||
++      post_medium_radius_is_modified())
++  {
++    scene->light_manager->tag_update(scene, LightManager::LIGHT_MODIFIED);
++  }
++
+   const scoped_callback_timer timer([scene](double time) {
+     if (scene->update_stats) {
+       scene->update_stats->camera.times.add_entry({"update", time});
+diff --git a/intern/cycles/scene/camera.h b/intern/cycles/scene/camera.h
+index e4cda04..07af09d 100644
+--- a/intern/cycles/scene/camera.h
++++ b/intern/cycles/scene/camera.h
+@@ -122,6 +122,17 @@ class Camera : public Node {
+   NODE_SOCKET_API(float, lens_bokeh_rim)
+   NODE_SOCKET_API(float, lens_vignetting)
+   NODE_SOCKET_API(bool, lens_dispersion)
++
++  /* Post volume (custom build): fog and light beams of the camera's post effects. */
++  NODE_SOCKET_API(bool, post_fog)
++  NODE_SOCKET_API(float, post_fog_extinction_distance)
++  NODE_SOCKET_API(float, post_fog_base_level)
++  NODE_SOCKET_API(float, post_fog_half_density_height)
++  NODE_SOCKET_API(float, post_fog_env_contribution)
++  NODE_SOCKET_API(float3, post_fog_base_color)
++  NODE_SOCKET_API(bool, post_light_beams)
++  NODE_SOCKET_API(float, post_beam_density)
++  NODE_SOCKET_API(float, post_medium_radius)
+   size_t lens_table_offset;
+   vector<float> lens_table;
+   vector<float> lens_table_key;
+diff --git a/intern/cycles/scene/light.cpp b/intern/cycles/scene/light.cpp
+index 8ebfb7a..72f0ab0 100644
+--- a/intern/cycles/scene/light.cpp
++++ b/intern/cycles/scene/light.cpp
+@@ -2,9 +2,13 @@
+  *
+  * SPDX-License-Identifier: Apache-2.0 */
+ 
++#include <algorithm>
++#include <utility>
++
+ #include "device/device.h"
+ 
+ #include "scene/background.h"
++#include "scene/camera.h"
+ #include "scene/film.h"
+ #include "scene/integrator.h"
+ #include "scene/light.h"
+@@ -1450,6 +1454,123 @@ void LightManager::device_update_lights(DeviceScene *dscene, Scene *scene)
+   dscene->lights.copy_to_device();
+ }
+ 
++void LightManager::device_update_post_volume(Device *device,
++                                             DeviceScene *dscene,
++                                             Scene *scene,
++                                             Progress &progress)
++{
++  KernelPostVolume *kpv = &dscene->data.post_volume;
++  const Camera *cam = scene->camera;
++  *kpv = KernelPostVolume{};
++
++  kpv->radius = fmaxf(cam->get_post_medium_radius(), 0.0f);
++  if (kpv->radius <= 0.0f) {
++    return;
++  }
++
++  /* Fog. */
++  if (cam->get_post_fog() && cam->get_post_fog_extinction_distance() > 0.0f) {
++    kpv->use_fog = 1;
++    kpv->fog_sigma = 1.0f / cam->get_post_fog_extinction_distance();
++    kpv->fog_base = cam->get_post_fog_base_level();
++    const float half_height = cam->get_post_fog_half_density_height();
++    kpv->fog_falloff = (half_height > 0.0f) ? M_LN2_F / half_height : 0.0f;
++
++    /* Blend of the base color and the average color of the environment. */
++    const float env = clamp(cam->get_post_fog_env_contribution(), 0.0f, 1.0f);
++    float3 env_color = zero_float3();
++    if (env > 0.0f) {
++      const int width = 64, height = 32;
++      vector<float3> pixels;
++      shade_background_pixels(device, dscene, width, height, pixels, progress);
++      double sum[3] = {0.0, 0.0, 0.0};
++      double weight_sum = 0.0;
++      for (int y = 0; y < height; y++) {
++        /* Equal area weight of the row of the equirectangular map. */
++        const double w = std::sin(M_PI * (y + 0.5) / height);
++        for (int x = 0; x < width; x++) {
++          const float3 c = pixels[y * width + x];
++          if (isfinite_safe(c)) {
++            sum[0] += w * c.x;
++            sum[1] += w * c.y;
++            sum[2] += w * c.z;
++          }
++          weight_sum += w;
++        }
++      }
++      if (weight_sum > 0.0) {
++        env_color = make_float3(float(sum[0] / weight_sum),
++                                float(sum[1] / weight_sum),
++                                float(sum[2] / weight_sum));
++      }
++    }
++    const float3 color = cam->get_post_fog_base_color() * (1.0f - env) + env_color * env;
++    kpv->fog_color = max(color, zero_float3());
++  }
++
++  /* Light beams: the brightest spot and area lights. */
++  if (cam->get_post_light_beams() && cam->get_post_beam_density() > 0.0f) {
++    kpv->beam_sigma = cam->get_post_beam_density();
++    vector<std::pair<float, KernelPostVolumeBeam>> beams;
++    for (const Object *object : scene->objects) {
++      if (!object->get_geometry()->is_light()) {
++        continue;
++      }
++      const Light *light = static_cast<const Light *>(object->get_geometry());
++      if (!light->get_is_enabled() || light->is_portal_light()) {
++        continue;
++      }
++      const float3 power = light->get_strength();
++      const float power_sum = reduce_add(fabs(power));
++      if (!(power_sum > 0.0f)) {
++        continue;
++      }
++      const Transform &tfm = object->get_tfm();
++      KernelPostVolumeBeam beam = {};
++      beam.co = transform_get_translation(&tfm);
++      beam.dir = safe_normalize(-transform_get_column(&tfm, 2));
++      beam.power = power;
++      if (light->is_spot_light()) {
++        const SpotLight *spot = static_cast<const SpotLight *>(light);
++        const float cos_half = cosf(spot->get_angle() * 0.5f);
++        beam.type = POST_VOLUME_BEAM_SPOT;
++        beam.cos_half_angle_or_tan_spread = cos_half;
++        const float blend = fmaxf((1.0f - cos_half) * spot->get_smooth(), 1e-6f);
++        beam.spot_smooth = 1.0f / blend;
++      }
++      else if (light->is_area_light()) {
++        const AreaLight *area = static_cast<const AreaLight *>(light);
++        float len_u, len_v;
++        beam.axis_u = normalize_len(transform_get_column(&tfm, 0) * area->get_sizeu(), &len_u);
++        beam.axis_v = normalize_len(transform_get_column(&tfm, 1) * area->get_sizev(), &len_v);
++        beam.half_u = 0.5f * len_u;
++        beam.half_v = 0.5f * len_v;
++        beam.type = area->get_ellipse() ? POST_VOLUME_BEAM_AREA_ELLIPSE : POST_VOLUME_BEAM_AREA;
++        const float half_spread = 0.5f * clamp(area->get_spread(), 0.0f, M_PI_F);
++        beam.cos_half_angle_or_tan_spread = (half_spread >= M_PI_2_F - 1e-4f) ?
++                                                1e6f :
++                                                tanf(half_spread);
++      }
++      else {
++        continue;
++      }
++      beams.emplace_back(power_sum, beam);
++    }
++    std::stable_sort(beams.begin(), beams.end(), [](const auto &a, const auto &b) {
++      return a.first > b.first;
++    });
++    const int num = min(int(beams.size()), POST_VOLUME_MAX_BEAM_LIGHTS);
++    for (int i = 0; i < num; i++) {
++      kpv->beams[i] = beams[i].second;
++    }
++    kpv->num_beams = num;
++    if (int(beams.size()) > num) {
++      LOG_WARNING << "Post volume light beams: using the " << num << " brightest of "
++                  << beams.size() << " lights";
++    }
++  }
++}
++
+ void LightManager::device_update(Device *device,
+                                  DeviceScene *dscene,
+                                  Scene *scene,
+@@ -1475,6 +1596,11 @@ void LightManager::device_update(Device *device,
+     return;
+   }
+ 
++  device_update_post_volume(device, dscene, scene, progress);
++  if (progress.get_cancel()) {
++    return;
++  }
++
+   if (need_update_background) {
+     device_update_background(device, dscene, scene, progress);
+     if (progress.get_cancel()) {
+diff --git a/intern/cycles/scene/light.h b/intern/cycles/scene/light.h
+index 0af75c9..5304f34 100644
+--- a/intern/cycles/scene/light.h
++++ b/intern/cycles/scene/light.h
+@@ -231,6 +231,11 @@ class LightManager {
+   void count_lights(KernelIntegrator *kintegrator, const Scene *scene);
+ 
+   void device_update_lights(DeviceScene *dscene, Scene *scene);
++  /* Post volume of the camera (custom build): fog and light beams. */
++  void device_update_post_volume(Device *device,
++                                 DeviceScene *dscene,
++                                 Scene *scene,
++                                 Progress &progress);
+   void device_update_distribution(Device *device,
+                                   DeviceScene *dscene,
+                                   Scene *scene,
+diff --git a/scripts/startup/bl_ui/properties_data_camera.py b/scripts/startup/bl_ui/properties_data_camera.py
+index 4257e8b..41266dc 100644
+--- a/scripts/startup/bl_ui/properties_data_camera.py
++++ b/scripts/startup/bl_ui/properties_data_camera.py
+@@ -4,7 +4,7 @@
+ 
+ import bpy
+ from bpy.types import Panel
+-from bpy.props import BoolProperty, FloatProperty, IntProperty
++from bpy.props import BoolProperty, FloatProperty, FloatVectorProperty, IntProperty
+ from bpy.app.translations import contexts as i18n_contexts
+ from rna_prop_ui import PropertyPanel
+ from bl_ui.utils import PresetPanel
+@@ -669,9 +669,16 @@ def _postfx_enabled_update(self, context):
+     camera_data = self.id_data
+     for scene in _postfx_scenes_using(camera_data):
+         _postfx_sync_scene(context, scene, move_to_end=self.enabled)
++    if self.fog or self.light_beams:
++        # The volume effects are rendered by Cycles, which re-reads them on a depsgraph update.
++        camera_data.update_tag()
+     _postfx_redraw(self, context)
+ 
+ 
++# Volume effects are rendered (Cycles), editing them re-renders: depsgraph updates are kept.
++_POSTFX_VOLUME_OPTIONS = {'ANIMATABLE'}
++
++
+ class CameraPostFXSettings(bpy.types.PropertyGroup):
+     """Camera bloom and glare (custom build). Keep defaults in sync with PostFXParams (C++)."""
+ 
+@@ -786,6 +793,84 @@ class CameraPostFXSettings(bpy.types.PropertyGroup):
+         options=_POSTFX_OPTIONS,
+     )
+ 
++    # Lens effects.
++    lens_flare: FloatProperty(
++        name="Lens Flare Intensity",
++        description="Lens flare made from the light that blooms (the Bloom Power scales it too): "
++        "tinted ghosts of bright lights mirrored through the image center and a halo ring",
++        default=0.0, min=0.0, soft_max=10.0, precision=2,
++        update=_postfx_redraw,
++        options=_POSTFX_OPTIONS,
++    )
++    lens_flare_extent: FloatProperty(
++        name="Lens Flare Extent",
++        description="Overall length of the flare and spacing between its ghosts",
++        default=2.0, min=0.1, soft_max=6.0, precision=2,
++        update=_postfx_redraw,
++        options=_POSTFX_OPTIONS,
++    )
++
++    # Volume effects (Cycles).
++    light_beams: BoolProperty(
++        name="Light Beams",
++        description="Show the beams of spot and area lights in a thin medium around the camera, "
++        "without noise and without lighting the scene (Cycles, the 16 brightest lights)",
++        default=False,
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    beam_density: FloatProperty(
++        name="Medium Density for Light Beams",
++        description="Scattering of the light beams medium, per unit of distance",
++        default=1.0, min=0.0, soft_max=10.0, precision=3,
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    fog: BoolProperty(
++        name="Fog",
++        description="Fog around the camera, thinning with height above the base level, "
++        "without noise and without lighting the scene (Cycles)",
++        default=False,
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    fog_extinction_distance: FloatProperty(
++        name="Fog Extinction Distance",
++        description="Distance over which the fog is visible: smaller is denser",
++        default=1000.0, min=0.001, soft_max=10000.0, subtype='DISTANCE',
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    fog_base_level: FloatProperty(
++        name="Fog Base Level",
++        description="World height below which the fog has its full density",
++        default=0.0, subtype='DISTANCE',
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    fog_half_density_height: FloatProperty(
++        name="Fog Half Density Height",
++        description="Height above the base level at which the fog density is halved, "
++        "0 for uniform fog",
++        default=0.0, min=0.0, soft_max=1000.0, subtype='DISTANCE',
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    fog_env_contribution: FloatProperty(
++        name="Fog Environment Contribution",
++        description="Blend between the fog base color (0) and the average color of the "
++        "environment (1)",
++        default=1.0, min=0.0, max=1.0, subtype='FACTOR',
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    fog_base_color: FloatVectorProperty(
++        name="Fog Base Color",
++        description="Color of the fog",
++        default=(1.0, 1.0, 1.0), min=0.0, soft_max=1.0, size=3, subtype='COLOR',
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++    medium_radius: FloatProperty(
++        name="Medium Radius",
++        description="Radius of the sphere around the camera that holds the fog and the light "
++        "beams",
++        default=100.0, min=0.0, soft_max=10000.0, subtype='DISTANCE',
++        options=_POSTFX_VOLUME_OPTIONS,
++    )
++
+ 
+ class DATA_PT_camera_postfx(CameraButtonsPanel, Panel):
+     bl_label = "Bloom & Glare"
+@@ -842,6 +927,71 @@ class DATA_PT_camera_postfx(CameraButtonsPanel, Panel):
+                     break
+ 
+ 
++class DATA_PT_camera_postfx_lens(CameraButtonsPanel, Panel):
++    bl_label = "Lens Effects"
++    bl_parent_id = "DATA_PT_camera_postfx"
++    COMPAT_ENGINES = {
++        'BLENDER_RENDER',
++        'BLENDER_EEVEE',
++        'BLENDER_WORKBENCH',
++    }
++
++    def draw(self, context):
++        layout = self.layout
++        layout.use_property_split = True
++        layout.use_property_decorate = True
++        fx = context.camera.postfx
++        layout.active = fx.enabled
++
++        col = layout.column()
++        col.prop(fx, "lens_flare", text="Lens Flare Intensity")
++        sub = col.column()
++        sub.active = fx.lens_flare > 0.0
++        sub.prop(fx, "lens_flare_extent", text="Extent")
++
++
++class DATA_PT_camera_postfx_volume(CameraButtonsPanel, Panel):
++    bl_label = "Volume Effects"
++    bl_parent_id = "DATA_PT_camera_postfx"
++    bl_options = {'DEFAULT_CLOSED'}
++    COMPAT_ENGINES = {
++        'BLENDER_RENDER',
++        'BLENDER_EEVEE',
++        'BLENDER_WORKBENCH',
++    }
++
++    def draw(self, context):
++        layout = self.layout
++        layout.use_property_split = True
++        layout.use_property_decorate = True
++        fx = context.camera.postfx
++        layout.active = fx.enabled
++
++        col = layout.column()
++        col.prop(fx, "light_beams")
++        sub = col.column()
++        sub.active = fx.light_beams
++        sub.prop(fx, "beam_density", text="Medium Density")
++
++        col = layout.column()
++        col.prop(fx, "fog")
++        sub = col.column()
++        sub.active = fx.fog
++        sub.prop(fx, "fog_extinction_distance", text="Extinction Distance")
++        sub.prop(fx, "fog_base_level", text="Base Level")
++        sub.prop(fx, "fog_half_density_height", text="Half Density Height")
++        sub.prop(fx, "fog_env_contribution", text="Environment")
++        sub.prop(fx, "fog_base_color", text="Base Color")
++
++        col = layout.column()
++        col.active = fx.fog or fx.light_beams
++        col.prop(fx, "medium_radius")
++
++        engine = context.engine if hasattr(context, "engine") else context.scene.render.engine
++        if engine != 'CYCLES':
++            layout.label(text="Rendered by Cycles only", icon='INFO')
++
++
+ class CAMERA_OT_postfx_reinsert(bpy.types.Operator):
+     """Add the Camera Bloom & Glare effect again at the end of the compositor effects"""
+     bl_idname = "camera.postfx_reinsert"
+@@ -896,6 +1046,8 @@ classes = (
+     DATA_PT_camera_display,
+     DATA_PT_camera_display_composition_guides,
+     DATA_PT_camera_postfx,
++    DATA_PT_camera_postfx_lens,
++    DATA_PT_camera_postfx_volume,
+     CAMERA_OT_postfx_reinsert,
+     DATA_PT_camera_animation,
+     DATA_PT_custom_props_camera,
+diff --git a/source/blender/compositor/CMakeLists.txt b/source/blender/compositor/CMakeLists.txt
+index f0c54ea..5d03d8c 100644
+--- a/source/blender/compositor/CMakeLists.txt
++++ b/source/blender/compositor/CMakeLists.txt
+@@ -271,6 +271,7 @@ set(GLSL_SRC
+   shaders/compositor_camera_postfx_source.glsl
+   shaders/compositor_camera_postfx_down.glsl
+   shaders/compositor_camera_postfx_karis.glsl
++  shaders/compositor_camera_postfx_flare.glsl
+   shaders/compositor_camera_postfx_blur.glsl
+   shaders/compositor_camera_postfx_upadd.glsl
+   shaders/compositor_camera_postfx_streak.glsl
+diff --git a/source/blender/compositor/shaders/CMakeLists.txt b/source/blender/compositor/shaders/CMakeLists.txt
+index b2c09bb..1dffd3e 100644
+--- a/source/blender/compositor/shaders/CMakeLists.txt
++++ b/source/blender/compositor/shaders/CMakeLists.txt
+@@ -24,6 +24,7 @@ set(SRC_GLSL_COMP
+   compositor_camera_postfx_source.glsl
+   compositor_camera_postfx_down.glsl
+   compositor_camera_postfx_karis.glsl
++  compositor_camera_postfx_flare.glsl
+   compositor_camera_postfx_blur.glsl
+   compositor_camera_postfx_upadd.glsl
+   compositor_camera_postfx_streak.glsl
+diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_combine.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_combine.glsl
+index a59fbb7..81024dd 100644
+--- a/source/blender/compositor/shaders/compositor_camera_postfx_combine.glsl
++++ b/source/blender/compositor/shaders/compositor_camera_postfx_combine.glsl
+@@ -8,6 +8,20 @@ COMPUTE_SHADER_CREATE_INFO(compositor_camera_postfx_combine)
+ 
+ #include "gpu_shader_compositor_texture_utilities.glsl"
+ 
++/* Bilinear interpolation of the flare at a position in its pixel space (pixel centers at integer
++ * coordinates, clamped at the border), see bilinear() in postfx.cc. */
++float3 pfx_flare_bilinear(float2 pos)
++{
++  float2 f = floor(pos);
++  float2 w = pos - f;
++  int2 p = int2(f);
++  float3 a = texture_load(flare_tx, p).xyz;
++  float3 b = texture_load(flare_tx, p + int2(1, 0)).xyz;
++  float3 c = texture_load(flare_tx, p + int2(0, 1)).xyz;
++  float3 d = texture_load(flare_tx, p + int2(1, 1)).xyz;
++  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
++}
++
+ void main()
+ {
+   int2 texel = int2(gl_GlobalInvocationID.xy);
+@@ -23,5 +37,8 @@ void main()
+   if (glare_frac > 0.0f) {
+     rgb += glare_frac * (texture_load_unbound(glare_tx, texel).xyz - s);
+   }
++  if (flare_gain > 0.0f) {
++    rgb += flare_gain * pfx_flare_bilinear((float2(texel) + 0.5f) * flare_scale - 0.5f);
++  }
+   imageStore(output_img, texel, float4(max(rgb, float3(0.0f)), c.w));
+ }
+diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_flare.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_flare.glsl
+new file mode 100644
+index 0000000..3518d6c
+--- /dev/null
++++ b/source/blender/compositor/shaders/compositor_camera_postfx_flare.glsl
+@@ -0,0 +1,103 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/* Lens flare ghosts and halo (before blurring), see lens_flare() in postfx.cc. */
++
++#include "infos/compositor_camera_postfx_infos.hh"
++
++COMPUTE_SHADER_CREATE_INFO(compositor_camera_postfx_flare)
++
++#include "gpu_shader_compositor_texture_utilities.glsl"
++
++float pfx_flare_fetch(int2 p, int c)
++{
++  return texture_load(input_tx, p, float4(0.0f))[c];
++}
++
++/* Channel c of the input at q (units of the image height, origin at the center), zero outside
++ * the image and fading out near its border. */
++float pfx_flare_sample(float2 q, int c)
++{
++  float2 size = float2(texture_size(input_tx));
++  float px = q.x * size.y + 0.5f * size.x - 0.5f;
++  float py = q.y * size.y + 0.5f * size.y - 0.5f;
++  float edge = min(min(px + 0.5f, py + 0.5f), min(size.x - 0.5f - px, size.y - 0.5f - py));
++  if (edge <= 0.0f) {
++    return 0.0f;
++  }
++  float fade = min(edge / (0.05f * size.y), 1.0f);
++  float2 f = floor(float2(px, py));
++  float2 w = float2(px, py) - f;
++  int2 p = int2(f);
++  float a = pfx_flare_fetch(p, c);
++  float b = pfx_flare_fetch(p + int2(1, 0), c);
++  float d = pfx_flare_fetch(p + int2(0, 1), c);
++  float e = pfx_flare_fetch(p + int2(1, 1), c);
++  return fade * mix(mix(a, b, w.x), mix(d, e, w.x), w.y);
++}
++
++float pfx_ghost_scale(int g)
++{
++  return (g == 0) ? -0.5f :
++         (g == 1) ? -0.8f :
++         (g == 2) ? -1.25f :
++         (g == 3) ? -2.2f :
++         (g == 4) ? -4.0f :
++                    1.6f;
++}
++
++float pfx_ghost_weight(int g)
++{
++  return (g == 0) ? 0.6f :
++         (g == 1) ? 1.0f :
++         (g == 2) ? 0.8f :
++         (g == 3) ? 0.5f :
++         (g == 4) ? 0.4f :
++                    0.3f;
++}
++
++float3 pfx_ghost_tint(int g)
++{
++  return (g == 0) ? float3(1.0f, 0.7f, 0.4f) :
++         (g == 1) ? float3(0.5f, 0.8f, 1.0f) :
++         (g == 2) ? float3(0.7f, 1.0f, 0.6f) :
++         (g == 3) ? float3(1.0f, 0.55f, 0.75f) :
++         (g == 4) ? float3(0.6f, 0.7f, 1.0f) :
++                    float3(1.0f, 0.9f, 0.6f);
++}
++
++void main()
++{
++  int2 texel = int2(gl_GlobalInvocationID.xy);
++  if (any(greaterThanEqual(texel, imageSize(output_img)))) {
++    return;
++  }
++  const float dispersion = 0.01f;
++  float2 size = float2(texture_size(input_tx));
++  float2 p = (float2(texel) + 0.5f - 0.5f * size) / size.y;
++  float spread = 2.0f / max(extent, 0.01f);
++  float halo_radius = 0.35f * max(extent, 0.0f) * 0.5f;
++  float3 acc = float3(0.0f);
++  for (int g = 0; g < 6; g++) {
++    float k = pfx_ghost_scale(g) * spread;
++    float r = length(p * k);
++    float w = pfx_ghost_weight(g) * (1.0f - 0.5f * clamp((r - 0.3f) / 0.7f, 0.0f, 1.0f));
++    float3 tint = pfx_ghost_tint(g);
++    for (int c = 0; c < 3; c++) {
++      float kc = k * (1.0f + dispersion * float(c - 1));
++      acc[c] += w * tint[c] * pfx_flare_sample(p * kc, c);
++    }
++  }
++  float len = length(p);
++  if (len > 1e-5f && halo_radius > 0.0f) {
++    float2 n = p / len;
++    float3 tint = float3(0.8f, 0.85f, 1.0f);
++    for (int c = 0; c < 3; c++) {
++      float2 q = p - n * (halo_radius * (1.0f + dispersion * float(c - 1)));
++      float t = max(1.0f - length(q) / 0.6f, 0.0f);
++      acc[c] += 0.4f * tint[c] * t * t * t * pfx_flare_sample(q, c);
++    }
++  }
++  imageStore(output_img, texel, float4(acc, 0.0f));
++}
+diff --git a/source/blender/compositor/shaders/infos/compositor_camera_postfx_infos.hh b/source/blender/compositor/shaders/infos/compositor_camera_postfx_infos.hh
+index c4bcb44..5abbf05 100644
+--- a/source/blender/compositor/shaders/infos/compositor_camera_postfx_infos.hh
++++ b/source/blender/compositor/shaders/infos/compositor_camera_postfx_infos.hh
+@@ -101,14 +101,26 @@ COMPUTE_SOURCE("compositor_camera_postfx_accum.glsl")
+ DO_STATIC_COMPILATION()
+ GPU_SHADER_CREATE_END()
+ 
++GPU_SHADER_CREATE_INFO(compositor_camera_postfx_flare)
++LOCAL_GROUP_SIZE(16, 16)
++PUSH_CONSTANT(float, extent)
++SAMPLER(0, sampler2D, input_tx)
++IMAGE(0, SFLOAT_16_16_16_16, write, image2D, output_img)
++COMPUTE_SOURCE("compositor_camera_postfx_flare.glsl")
++DO_STATIC_COMPILATION()
++GPU_SHADER_CREATE_END()
++
+ GPU_SHADER_CREATE_INFO(compositor_camera_postfx_combine)
+ LOCAL_GROUP_SIZE(16, 16)
+ PUSH_CONSTANT(float, bloom_frac)
+ PUSH_CONSTANT(float, glare_frac)
++PUSH_CONSTANT(float, flare_gain)
++PUSH_CONSTANT(float2, flare_scale)
+ SAMPLER(0, sampler2D, image_tx)
+ SAMPLER(1, sampler2D, src_tx)
+ SAMPLER(2, sampler2D, bloom_tx)
+ SAMPLER(3, sampler2D, glare_tx)
++SAMPLER(4, sampler2D, flare_tx)
+ IMAGE(0, SFLOAT_16_16_16_16, write, image2D, output_img)
+ COMPUTE_SOURCE("compositor_camera_postfx_combine.glsl")
+ DO_STATIC_COMPILATION()
+diff --git a/source/blender/gpu/GPU_postfx.hh b/source/blender/gpu/GPU_postfx.hh
+index 5b6705e..0eee1e4 100644
+--- a/source/blender/gpu/GPU_postfx.hh
++++ b/source/blender/gpu/GPU_postfx.hh
+@@ -51,12 +51,44 @@ struct PostFXParams {
+   /** Smallest / largest bloom radius (and spike length scale), fraction of the film size. */
+   float spread_start = 0.0005f;
+   float spread_end = 0.25f;
++
++  /* Lens effects. */
++
++  /** Lens flare: ghosts (mirrored, scaled, tinted images of the bright light, along the line
++   * through the image center) and a halo ring, made from the light that blooms, so the Bloom Power
++   * scales it too. 0 = off. */
++  float lens_flare = 0.0f;
++  /** Length of and spacing between the flare ghosts. */
++  float lens_flare_extent = 2.0f;
++
++  /* Volume effects (rendered by Cycles, see the post volume of the Cycles kernel). The volume is
++   * a sphere of `medium_radius` around the camera, it adds no light to the scene. */
++
++  bool light_beams = false;
++  /** Scattering of the light beams medium. */
++  float beam_density = 1.0f;
++  bool fog = false;
++  /** Distance over which the fog is visible: extinction coefficient 1 / distance at the base. */
++  float fog_extinction_distance = 1000.0f;
++  /** World height (Z) below which the fog has its full density. */
++  float fog_base_level = 0.0f;
++  /** Height above the base level at which the density is halved, 0 = uniform fog. */
++  float fog_half_density_height = 0.0f;
++  /** 0 = fog of the base color, 1 = fog of the average color of the environment. */
++  float fog_env_contribution = 1.0f;
++  float3 fog_base_color = float3(1.0f);
++  float medium_radius = 100.0f;
+ };
+ 
+ namespace postfx {
+ 
+ constexpr float PI = 3.14159265358979323846f;
+ 
++/** Flare gain per unit of Lens Flare and of bloom share. */
++constexpr float LENS_FLARE_SCALE = 0.05f;
++/** Separable 5 tap blur passes over the flare at its level. */
++constexpr int LENS_FLARE_BLUR_PASSES = 3;
++
+ /** Spike decay length = GLARE_LENGTH * spread_end * film. */
+ constexpr float GLARE_LENGTH = 0.08f;
+ 
+@@ -107,6 +139,22 @@ inline void fractions(const PostFXParams &p, float &r_bloom, float &r_glare)
+   r_glare = fg;
+ }
+ 
++/** Flare strength in the final image: a share of the light that blooms. */
++inline float lens_flare_gain(const PostFXParams &p)
++{
++  float fb, fg;
++  fractions(p, fb, fg);
++  return std::max(p.lens_flare, 0.0f) * fb * LENS_FLARE_SCALE;
++}
++
++/** Pyramid level the flare is made at: about 240 pixels across the film, so its softness follows
++ * the image size. */
++inline int lens_flare_level(const float film, const int k1)
++{
++  const int level = int(std::floor(std::log2(std::max(film, 1.0f) / 240.0f) + 0.5f));
++  return std::clamp(level, 0, std::max(k1, 0));
++}
++
+ inline bool is_active(const PostFXParams &p)
+ {
+   float fb, fg;
+diff --git a/source/blender/nodes/composite/nodes/node_composite_camera_postfx.cc b/source/blender/nodes/composite/nodes/node_composite_camera_postfx.cc
+index c4dac81..66a41f5 100644
+--- a/source/blender/nodes/composite/nodes/node_composite_camera_postfx.cc
++++ b/source/blender/nodes/composite/nodes/node_composite_camera_postfx.cc
+@@ -159,9 +159,11 @@ class CameraPostFXOperation : public NodeOperation {
+                 GPU_shader_uniform_1f(sh, "limit", params.highlight_limit);
+               });
+ 
+-    std::optional<Result> bloom, glare;
++    const float flare_gain = postfx::lens_flare_gain(params);
++    std::optional<Result> bloom, glare, flare;
+     if (fb > 0.0f) {
+-      bloom.emplace(this->compute_bloom(source, film, params));
++      bloom.emplace(
++          this->compute_bloom(source, film, params, flare_gain > 0.0f ? &flare : nullptr));
+     }
+     if (fg > 0.0f) {
+       glare.emplace(this->compute_glare(source, film, params));
+@@ -173,11 +175,19 @@ class CameraPostFXOperation : public NodeOperation {
+               {{"image_tx", &input},
+                {"src_tx", &source},
+                {"bloom_tx", bloom ? &*bloom : &source},
+-               {"glare_tx", glare ? &*glare : &source}},
++               {"glare_tx", glare ? &*glare : &source},
++               {"flare_tx", flare ? &*flare : &source}},
+               [&](gpu::Shader *sh) {
+                 GPU_shader_uniform_1f(sh, "bloom_frac", fb);
+                 GPU_shader_uniform_1f(sh, "glare_frac", fg);
++                GPU_shader_uniform_1f(sh, "flare_gain", flare ? flare_gain : 0.0f);
++                const float2 scale = flare ? float2(flare->domain().data_size) / float2(size) :
++                                             float2(0.0f);
++                GPU_shader_uniform_2fv(sh, "flare_scale", scale);
+               });
++    if (flare) {
++      flare->release();
++    }
+ 
+     if (bloom) {
+       bloom->release();
+@@ -189,7 +199,10 @@ class CameraPostFXOperation : public NodeOperation {
+   }
+ 
+   /** Bloom pyramid, see postfx_ref.bloom(). */
+-  Result compute_bloom(const Result &source, const float film, const PostFXParams &params)
++  Result compute_bloom(const Result &source,
++                       const float film,
++                       const PostFXParams &params,
++                       std::optional<Result> *r_flare)
+   {
+     const int2 size = source.domain().data_size;
+     const int2 k = postfx::bloom_levels(size.x, size.y, film, params);
+@@ -224,6 +237,31 @@ class CameraPostFXOperation : public NodeOperation {
+       return i == 0 ? base : levels[i - 1];
+     };
+ 
++    if (r_flare != nullptr) {
++      /* Lens flare, see lens_flare() in postfx.cc. */
++      const Result &flare_src = level(postfx::lens_flare_level(film, k1));
++      const int2 flare_size = flare_src.domain().data_size;
++      Result flare = this->new_result(flare_size);
++      this->run("compositor_camera_postfx_flare",
++                flare,
++                {{"input_tx", &flare_src}},
++                [&](gpu::Shader *sh) {
++                  GPU_shader_uniform_1f(sh, "extent", params.lens_flare_extent);
++                });
++      for (int pass = 0; pass < postfx::LENS_FLARE_BLUR_PASSES; pass++) {
++        for (int axis = 0; axis < 2; axis++) {
++          Result blurred = this->new_result(flare_size);
++          this->run("compositor_camera_postfx_blur",
++                    blurred,
++                    {{"input_tx", &flare}},
++                    [&](gpu::Shader *sh) { GPU_shader_uniform_1i(sh, "axis", axis); });
++          flare.release();
++          flare = std::move(blurred);
++        }
++      }
++      r_flare->emplace(std::move(flare));
++    }
++
+     Vector<Result> blurred;
+     for (int i = k0; i <= k1; i++) {
+       const int2 level_size = level(i).domain().data_size;
+diff --git a/source/blender/render/intern/postfx.cc b/source/blender/render/intern/postfx.cc
+index 07838c5..bb8acc0 100644
+--- a/source/blender/render/intern/postfx.cc
++++ b/source/blender/render/intern/postfx.cc
+@@ -15,6 +15,7 @@
+ #include <cstring>
+ 
+ #include "BLI_array.hh"
++#include "BLI_math_vector.hh"
+ #include "BLI_math_vector_types.hh"
+ #include "BLI_task.hh"
+ 
+@@ -81,6 +82,31 @@ PostFXParams RE_postfx_params_from_camera(const Object *camera)
+   get_float("spectral_shift", p.spectral_shift);
+   get_float("spread_start", p.spread_start);
+   get_float("spread_end", p.spread_end);
++  get_float("lens_flare", p.lens_flare);
++  get_float("lens_flare_extent", p.lens_flare_extent);
++  int light_beams = 0, fog = 0;
++  get_int("light_beams", light_beams);
++  get_int("fog", fog);
++  p.light_beams = light_beams != 0;
++  p.fog = fog != 0;
++  get_float("beam_density", p.beam_density);
++  get_float("fog_extinction_distance", p.fog_extinction_distance);
++  get_float("fog_base_level", p.fog_base_level);
++  get_float("fog_half_density_height", p.fog_half_density_height);
++  get_float("fog_env_contribution", p.fog_env_contribution);
++  get_float("medium_radius", p.medium_radius);
++  if (const IDProperty *prop = IDP_GetPropertyFromGroup(group, "fog_base_color")) {
++    if (prop->type == IDP_ARRAY && prop->len >= 3) {
++      for (int c = 0; c < 3; c++) {
++        if (prop->subtype == IDP_FLOAT) {
++          p.fog_base_color[c] = static_cast<const float *>(IDP_array_voidp_get(prop))[c];
++        }
++        else if (prop->subtype == IDP_DOUBLE) {
++          p.fog_base_color[c] = float(static_cast<const double *>(IDP_array_voidp_get(prop))[c]);
++        }
++      }
++    }
++  }
+   p.glare_rays = std::clamp(p.glare_rays, 1, 8);
+   p.spread_start = std::max(p.spread_start, 0.0f);
+   p.spread_end = std::max(p.spread_end, 0.0f);
+@@ -266,7 +292,77 @@ Img blur5(const Img &in, const int axis)
+   return out;
+ }
+ 
+-Img bloom(const Img &s, const float film, const PostFXParams &p)
++/* Lens flare ghosts: scale (in units of the image height, about the image center) of the image
++ * each ghost samples, with its tint and weight. A negative scale mirrors the light through the
++ * center; |scale| > 1 gives a smaller ghost closer to the center. Must match
++ * compositor_camera_postfx_flare.glsl. */
++constexpr int FLARE_GHOSTS = 6;
++constexpr float FLARE_GHOST_SCALE[FLARE_GHOSTS] = {-0.5f, -0.8f, -1.25f, -2.2f, -4.0f, 1.6f};
++constexpr float FLARE_GHOST_WEIGHT[FLARE_GHOSTS] = {0.6f, 1.0f, 0.8f, 0.5f, 0.4f, 0.3f};
++constexpr float FLARE_GHOST_TINT[FLARE_GHOSTS][3] = {{1.0f, 0.7f, 0.4f},
++                                                     {0.5f, 0.8f, 1.0f},
++                                                     {0.7f, 1.0f, 0.6f},
++                                                     {1.0f, 0.55f, 0.75f},
++                                                     {0.6f, 0.7f, 1.0f},
++                                                     {1.0f, 0.9f, 0.6f}};
++constexpr float FLARE_HALO_WEIGHT = 0.4f;
++constexpr float FLARE_HALO_TINT[3] = {0.8f, 0.85f, 1.0f};
++/** Color separation of the ghosts and the halo. */
++constexpr float FLARE_DISPERSION = 0.01f;
++
++/** Channel `c` of `src` at `q` (units of the image height, origin at the center), zero outside
++ * the image and fading out near its border. */
++inline float flare_sample(const Img &src, const float2 q, const int c)
++{
++  const float h = float(src.h);
++  const float px = q.x * h + 0.5f * float(src.w) - 0.5f;
++  const float py = q.y * h + 0.5f * h - 0.5f;
++  const float edge = std::min({px + 0.5f, py + 0.5f, float(src.w) - 0.5f - px, h - 0.5f - py});
++  if (edge <= 0.0f) {
++    return 0.0f;
++  }
++  const float fade = std::min(edge / (0.05f * h), 1.0f);
++  return fade * bilinear(src, px, py, true)[c];
++}
++
++/** Flare (before blurring) at the size of `src`, the level of the light that blooms. */
++Img lens_flare(const Img &src, const float extent)
++{
++  Img out(src.w, src.h);
++  const float spread = 2.0f / std::max(extent, 0.01f);
++  const float halo_radius = 0.35f * std::max(extent, 0.0f) * 0.5f;
++  for_each_pixel(out, [&](int x, int y) {
++    const float h = float(src.h);
++    const float2 p((float(x) + 0.5f - 0.5f * float(src.w)) / h, (float(y) + 0.5f - 0.5f * h) / h);
++    float3 acc(0.0f);
++    for (int g = 0; g < FLARE_GHOSTS; g++) {
++      const float k = FLARE_GHOST_SCALE[g] * spread;
++      /* Lights far from the center give weaker ghosts. */
++      const float r = math::length(p * k);
++      const float w = FLARE_GHOST_WEIGHT[g] * (1.0f - 0.5f * std::clamp((r - 0.3f) / 0.7f, 0.0f, 1.0f));
++      for (int c = 0; c < 3; c++) {
++        const float kc = k * (1.0f + FLARE_DISPERSION * float(c - 1));
++        acc[c] += w * FLARE_GHOST_TINT[g][c] * flare_sample(src, p * kc, c);
++      }
++    }
++    const float len = math::length(p);
++    if (len > 1e-5f && halo_radius > 0.0f) {
++      const float2 n = p / len;
++      for (int c = 0; c < 3; c++) {
++        const float2 q = p - n * (halo_radius * (1.0f + FLARE_DISPERSION * float(c - 1)));
++        const float t = std::max(1.0f - math::length(q) / 0.6f, 0.0f);
++        acc[c] += FLARE_HALO_WEIGHT * FLARE_HALO_TINT[c] * t * t * t * flare_sample(src, q, c);
++      }
++    }
++    return float4(acc.x, acc.y, acc.z, 0.0f);
++  });
++  for (int i = 0; i < postfx::LENS_FLARE_BLUR_PASSES; i++) {
++    out = blur5(blur5(out, 0), 1);
++  }
++  return out;
++}
++
++Img bloom(const Img &s, const float film, const PostFXParams &p, Img *r_flare)
+ {
+   const int2 k = postfx::bloom_levels(s.w, s.h, film, p);
+   const int k0 = k.x, k1 = k.y;
+@@ -276,6 +372,9 @@ Img bloom(const Img &s, const float film, const PostFXParams &p)
+   for (int i = 0; i < k1; i++) {
+     levels.append(downsample(levels.last()));
+   }
++  if (r_flare != nullptr) {
++    *r_flare = lens_flare(levels[postfx::lens_flare_level(film, k1)], p.lens_flare_extent);
++  }
+   Vector<Img> blurred(k1 + 1);
+   for (int i = k0; i <= k1; i++) {
+     blurred[i] = blur5(blur5(levels[i], 0), 1);
+@@ -396,7 +495,13 @@ void RE_postfx_apply_cpu(float *rgba, const int width, const int height, const f
+   Img img(width, height);
+   std::memcpy(img.px.data(), rgba, sizeof(float) * 4 * size_t(width) * size_t(height));
+   const Img s = source(img, p.cutoff, p.highlight_limit);
+-  const Img b = fb > 0.0f ? bloom(s, film, p) : Img();
++  const float flare_gain = postfx::lens_flare_gain(p);
++  Img flare;
++  const Img b = fb > 0.0f ? bloom(s, film, p, flare_gain > 0.0f ? &flare : nullptr) : Img();
++  /* Flare pixels per image pixel. */
++  const float2 flare_scale = flare_gain > 0.0f ? float2(float(flare.w) / float(width),
++                                                        float(flare.h) / float(height)) :
++                                                 float2(0.0f);
+   const Img g = fg > 0.0f ? glare(s, film, p) : Img();
+ 
+   threading::parallel_for(IndexRange(height), 8, [&](const IndexRange rows) {
+@@ -413,6 +518,13 @@ void RE_postfx_apply_cpu(float *rgba, const int width, const int height, const f
+           const float4 gv = g.at(x, int(y));
+           rgb += fg * (float3(gv.x, gv.y, gv.z) - float3(sv.x, sv.y, sv.z));
+         }
++        if (flare_gain > 0.0f) {
++          const float4 fv = bilinear(flare,
++                                     (float(x) + 0.5f) * flare_scale.x - 0.5f,
++                                     (float(y) + 0.5f) * flare_scale.y - 0.5f,
++                                     false);
++          rgb += flare_gain * float3(fv.x, fv.y, fv.z);
++        }
+         float *dst = rgba + 4 * (size_t(y) * size_t(width) + size_t(x));
+         dst[0] = std::max(rgb.x, 0.0f);
+         dst[1] = std::max(rgb.y, 0.0f);

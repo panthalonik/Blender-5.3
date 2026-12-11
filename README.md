@@ -118,6 +118,19 @@ referencyjna kończy się pół teksela wcześniej).
   przy każdym podwojeniu promienia: niższy skupia ją przy świetle z delikatną, szeroką otoczką (jak
   odblask w prawdziwym obiektywie), 1 rozkłada równo w szeroką mgiełkę (jak wcześniej). Zmiana suwaków tylko przerysowuje
   (nowa opcja `NO_DEG_UPDATE` dla `bpy.props`), więc nie restartuje renderu Cycles w viewporcie.
+- **Lens Effects i Volume Effects kamery (jak w Octane).** Podpanele w Bloom & Glare.
+  **Lens Flare Intensity / Extent**: flara z obrazu (technika ekranowa Kawase / Chapman): kolorowe
+  „duchy” jasnego światła odbite przez środek kadru i pierścień halo, robione z tego samego światła co
+  bloom (Bloom Power też ją skaluje, jak w Octane). Extent to długość flary i odstępy między duchami.
+  Liczy compositor (GPU i CPU), zmiana tylko przerysowuje.
+  **Light Beams / Fog / Medium Radius**: mgła i snopy światła w kuli wokół kamery, renderowane przez
+  Cycles analitycznie na pierwszym odcinku promieni kamery: bez szumu i bez oświetlania sceny (jak post
+  volume w Octane). Fog: Extinction Distance (gęstość 1/odległość), Base Level (wysokość Z, poniżej pełna
+  gęstość), Half Density Height (co tyle w górę gęstość spada o połowę, 0 = jednolita), Environment
+  (0 = Base Color, 1 = średni kolor świata), Base Color. Light Beams: snopy ze świateł spot i area
+  (spread zawęża snop), 16 najjaśniejszych; Medium Density to gęstość ośrodka snopów. Zmiana tych
+  suwaków restartuje render Cycles (to część renderu). Aberracji chromatycznej tu nie ma: daje ją
+  fizyczny obiektyw.
 - **Fizyczny obiektyw w Cycles.** Camera Properties → panel **Physical Lens** (zaznacz w nagłówku,
   presety w menu obok). Promienie kamery przechodzą przez soczewki prawdziwych konstrukcji z patentów
   (Double-Gauss, szeroki kąt, teleobiektyw, fisheye) przeskalowanych do ogniskowej kamery: dystorsja,
