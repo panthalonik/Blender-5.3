@@ -102,6 +102,41 @@ d = render(sc, "lamp_unlimited")
 diff = float(np.abs(c - d).max())
 check(diff < 2.0 / 255.0, f"lamp: limit does not change moderate lights (max diff {diff:.4f})")
 
+# Sparkles: many tiny, very bright highlights (like the sun on water) get only a tight glow with
+# sparkle suppression, while the sun keeps its glow.
+def sparkles(suppression):
+    sc, cam = build(1e5)
+    rng = np.random.default_rng(1)
+    m = bpy.data.materials.new("spark")
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    o = nt.nodes.new("ShaderNodeOutputMaterial")
+    e = nt.nodes.new("ShaderNodeEmission")
+    e.inputs["Strength"].default_value = 3000.0
+    nt.links.new(e.outputs[0], o.inputs["Surface"])
+    for i in range(150):
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.012,
+                                              location=(rng.uniform(-1.6, 1.6), 9.5, rng.uniform(0.1, 0.8)))
+        bpy.context.object.data.materials.append(m)
+    cam.data.postfx.sparkle_suppression = suppression
+    return render(sc, f"sparkles_{suppression:.0f}")
+
+
+if hasattr(bpy.types.Camera, "postfx"):
+    with_s = sparkles(1.0)
+    without_s = sparkles(0.0)
+    lower = slice(int(with_s.shape[0] * 0.55), None)  # below the sun: only sparkles
+    sat_with = int((with_s[lower].min(axis=2) > 0.9).sum())
+    sat_without = int((without_s[lower].min(axis=2) > 0.9).sum())
+    print(f"sparkle glow pixels: suppressed {sat_with}, not suppressed {sat_without}", flush=True)
+    check(sat_with < 0.5 * sat_without, "sparkles: suppression keeps sparkle glow tight")
+    upper = slice(0, int(with_s.shape[0] * 0.45))
+    sun_with = int((with_s[upper].min(axis=2) > 0.9).sum())
+    sun_without = int((without_s[upper].min(axis=2) > 0.9).sum())
+    print(f"sun glow pixels: suppressed {sun_with}, not suppressed {sun_without}", flush=True)
+    check(sun_with > 0.5 * sun_without, "sparkles: the sun keeps its glow")
+
 print(f"\n{len(failures)} failure(s)")
 for f in failures:
     print("  " + f)

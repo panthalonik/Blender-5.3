@@ -111,7 +111,10 @@ referencyjna kończy się pół teksela wcześniej).
   ogranicza jasność, która rozlewa się w bloom i glare: słońce (10^4–10^6) daje wtedy umiarkowaną poświatę
   zamiast plamy na pół kadru, a zwykłe światła się nie zmieniają; 0 wyłącza limit. Efekty liczone są
   w pełnej precyzji float (wcześniej w half float bardzo jasne światło przepełniało się i dawało kanciaste
-  plamy) i z gładkimi filtrami, więc poświata jest okrągła i nie skacze przy ruchu kamery. Zmiana suwaków tylko przerysowuje
+  plamy) i z gładkimi filtrami, więc poświata jest okrągła i nie skacze przy ruchu kamery.
+  **Sparkle Suppression** (domyślnie 1) trzyma małe, pojedyncze błyski (słońce na wodzie, fireflies)
+  z dala od szerokiej poświaty: dostają tylko wąską poświatę, a jasne obszary, takie jak słońce, swoją
+  pełną; 0 = każdy błysk świeci według samej jasności (jak wcześniej). Zmiana suwaków tylko przerysowuje
   (nowa opcja `NO_DEG_UPDATE` dla `bpy.props`), więc nie restartuje renderu Cycles w viewporcie.
 - **Fizyczny obiektyw w Cycles.** Camera Properties → panel **Physical Lens** (zaznacz w nagłówku,
   presety w menu obok). Promienie kamery przechodzą przez soczewki prawdziwych konstrukcji z patentów
