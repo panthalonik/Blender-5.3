@@ -127,7 +127,11 @@ referencyjna kończy się pół teksela wcześniej).
   Cycles analitycznie na pierwszym odcinku promieni kamery: bez szumu i bez oświetlania sceny (jak post
   volume w Octane). Fog: Extinction Distance (gęstość 1/odległość), Base Level (wysokość Z, poniżej pełna
   gęstość), Half Density Height (co tyle w górę gęstość spada o połowę, 0 = jednolita), Environment
-  (0 = Base Color, 1 = średni kolor świata), Base Color. Light Beams: snopy ze świateł spot i area
+  (0 = Base Color, 1 = kolor nieba tuż nad horyzontem w kierunku promienia: pod słońce jasno i ciepło, od
+  słońca niebiesko, dalekie góry wtapiają się w niebo; czarny świat pod horyzontem nie wchodzi), Environment
+  Tint, Base Color. **Ground Fog**: druga warstwa przy ziemi (własna gęstość, Base Level, Half Density
+  Height). **Clear Zone**: czysto do zadanej odległości, potem narastanie (Fade Length, Clearing, Depth /
+  Distance). **Sun Glow / Forward Glow**: poświata w stronę najjaśniejszej lampy Sun (faza Henyeya-Greensteina). Light Beams: snopy ze świateł spot i area
   (spread zawęża snop), 16 najjaśniejszych; Medium Density to gęstość ośrodka snopów. Zmiana tych
   suwaków restartuje render Cycles (to część renderu). Aberracji chromatycznej tu nie ma: daje ją
   fizyczny obiektyw.
