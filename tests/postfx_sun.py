@@ -136,7 +136,7 @@ if hasattr(bpy.types.Camera, "postfx"):
     sun_with = int((with_s[upper].min(axis=2) > 0.9).sum())
     sun_alone = int((a[upper].min(axis=2) > 0.9).sum())
     print(f"sun glow pixels: with suppressed sparkles {sun_with}, sun alone {sun_alone}", flush=True)
-    check(abs(sun_with - sun_alone) <= 0.3 * sun_alone + 20, "sparkles: the sun keeps its glow")
+    check(sun_with >= 0.8 * sun_alone, "sparkles: the sun keeps its glow")
 
 print(f"\n{len(failures)} failure(s)")
 for f in failures:
