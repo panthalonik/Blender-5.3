@@ -1,0 +1,33 @@
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_sun.py:41: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+PASS highlight limit property exists
+00:01.703  render           | Saved: 'C:\t\out\sun_limited.png'
+00:02.563  render           | Saved: 'C:\t\out\sun_unlimited.png'
+saturated pixels: limited 1310, unlimited 9719
+PASS sun: moderate glow with the default limit (1310 px)
+PASS sun: the limit reduces the glow
+PASS sun: finite pixels
+glow box 302x272
+PASS sun: glow is round (302x272)
+00:03.688  render           | Saved: 'C:\t\out\lamp_limited.png'
+00:04.203  render           | Saved: 'C:\t\out\lamp_unlimited.png'
+PASS lamp: limit does not change moderate lights (max diff 0.0000)
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_sun.py:111: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:05.672  render           | Saved: 'C:\t\out\sparkles_1.png'
+00:07.109  render           | Saved: 'C:\t\out\sparkles_0.png'
+sparkle glow pixels: suppressed 249, not suppressed 790
+PASS sparkles: suppression keeps sparkle glow tight
+sun glow pixels: with suppressed sparkles 1467, sun alone 213
+PASS sparkles: the sun keeps its glow
+00:07.734  render           | Saved: 'C:\t\out\falloff_1.png'
+00:08.266  render           | Saved: 'C:\t\out\falloff_05.png'
+haze far from the sun: falloff 1 0.2545, falloff 0.5 0.2480
+PASS falloff: lower falloff reduces the wide haze
+bright core: falloff 1 1615, falloff 0.5 1308
+PASS falloff: the sun still has a bright core
+
+0 failure(s)
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-11 16:52:21)
+
+Blender quit
