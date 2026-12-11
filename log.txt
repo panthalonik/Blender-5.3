@@ -1,0 +1,146 @@
+=== crevices
+D:\a\Blender-5.3\Blender-5.3\tests\lod_basic.py:217: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:02.516  render           | Saved: 'C:\t\out\crevices_ref.png'
+00:04.094  render           | Saved: 'C:\t\out\crevices_lod.png'
+--- crevices
+1 of 1 meshes simplified, 327,680 -> 129,706 triangles, cache 8.83M
+Rock: 327,680 -> 129,706 triangles (0.27s)
+PASS crevices: pixels much darker than full detail 26, much brighter 26
+PASS crevices: holes 0
+PASS crevices: simplified (327680.0, 129706.0)
+=== dense
+D:\a\Blender-5.3\Blender-5.3\tests\lod_basic.py:70: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:04.672  render           | Saved: 'C:\t\out\dense_ref.png'
+00:05.047  render           | Saved: 'C:\t\out\dense_lod.png'
+--- dense: ref 0.22s lod 0.38s
+1 of 1 meshes simplified, 327,680 -> 28,756 triangles, cache 17.68M
+Dense: 327,680 -> 28,756 triangles (0.26s)
+PASS dense: mean difference 0.0008 <= 0.01
+PASS dense: pixels differing a lot 0.0000 <= 0.005
+PASS dense: simplified (327680.0, 28756.0)
+=== materials
+00:05.672  render           | Saved: 'C:\t\out\materials_ref.png'
+00:06.032  render           | Saved: 'C:\t\out\materials_lod.png'
+--- materials: ref 0.17s lod 0.37s
+1 of 1 meshes simplified, 327,680 -> 134,982 triangles, cache 27.38M
+TwoMaterials: 327,680 -> 134,982 triangles (0.23s)
+PASS materials: mean difference 0.0007 <= 0.02
+PASS materials: pixels differing a lot 0.0000 <= 0.01
+PASS materials: simplified (327680.0, 134982.0)
+=== instances
+00:06.454  render           | Saved: 'C:\t\out\instances_ref.png'
+00:06.829  render           | Saved: 'C:\t\out\instances_lod.png'
+--- instances: ref 0.29s lod 0.38s
+1 of 1 meshes simplified, 81,920 -> 10,222 triangles, cache 29.59M
+Inst: 81,920 -> 10,222 triangles (0.06s)
+PASS instances: mean difference 0.0065 <= 0.02
+PASS instances: pixels differing a lot 0.0000 <= 0.01
+PASS instances: simplified (81920.0, 10222.0)
+=== excluded
+D:\a\Blender-5.3\Blender-5.3\tests\lod_basic.py:300: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\lod_basic.py:117: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:07.282  render           | Saved: 'C:\t\out\excluded_ref.png'
+00:07.563  render           | Saved: 'C:\t\out\excluded_lod.png'
+--- excluded: ref 0.27s lod 0.27s
+0 of 2 meshes simplified, 102,400 -> 102,400 triangles, cache 29.59M
+Displaced: full detail, material with true displacement
+Heightfield: full detail, heightfield material
+PASS excluded: mean difference 0.0000 <= 0.03
+PASS excluded: pixels differing a lot 0.0000 <= 0.01
+PASS excluded: object set to Never not processed
+PASS excluded: true displacement
+PASS excluded: small mesh not processed in auto mode
+PASS excluded: heightfield
+=== motion
+00:08.000  render           | Saved: 'C:\t\out\motion_ref.png'
+00:08.360  render           | Saved: 'C:\t\out\motion_lod.png'
+--- motion: ref 0.31s lod 0.35s
+1 of 1 meshes simplified, 81,920 -> 40,952 triangles, cache 31.81M
+Waving: 81,920 -> 40,952 triangles (0.07s)
+PASS motion: mean difference 0.0009 <= 0.03
+PASS motion: pixels differing a lot 0.0000 <= 0.03
+PASS motion: simplified with deformation motion blur (81920.0, 40952.0)
+=== cameras
+00:08.688  render           | Saved: 'C:\t\out\camera_ortho_ref.png'
+00:08.922  render           | Saved: 'C:\t\out\camera_ortho_lod.png'
+--- camera_ortho: ref 0.22s lod 0.23s
+1 of 1 meshes simplified, 81,920 -> 49,466 triangles, cache 31.81M
+Sphere: 81,920 -> 49,466 triangles (0.00s, cached)
+PASS camera_ortho: mean difference 0.0011 <= 0.03
+PASS camera_ortho: pixels differing a lot 0.0000 <= 0.03
+PASS cameras: ortho processed
+00:09.125  render           | Saved: 'C:\t\out\camera_pano_ref.png'
+00:09.204  render           | Saved: 'C:\t\out\camera_pano_lod.png'
+--- camera_pano: ref 0.10s lod 0.09s
+1 of 1 meshes simplified, 81,920 -> 1,274 triangles, cache 31.81M
+Sphere: 81,920 -> 1,274 triangles (0.00s, cached)
+PASS camera_pano: mean difference 0.0002 <= 0.03
+PASS camera_pano: pixels differing a lot 0.0000 <= 0.03
+PASS cameras: pano processed
+00:10.500  render           | Saved: 'C:\t\out\camera_inside_ref.png'
+00:11.563  render           | Saved: 'C:\t\out\camera_inside_lod.png'
+--- camera_inside: ref 1.19s lod 1.07s
+1 of 1 meshes simplified, 81,920 -> 76,096 triangles, cache 31.81M
+Sphere: 81,920 -> 76,096 triangles (0.00s, cached)
+PASS camera_inside: mean difference 0.0000 <= 0.03
+PASS camera_inside: pixels differing a lot 0.0000 <= 0.03
+PASS cameras: inside processed
+00:11.735  render           | Saved: 'C:\t\out\camera_behind_ref.png'
+00:11.782  render           | Saved: 'C:\t\out\camera_behind_lod.png'
+--- camera_behind: ref 0.06s lod 0.06s
+1 of 1 meshes simplified, 81,920 -> 5,106 triangles, cache 31.81M
+Sphere: 81,920 -> 5,106 triangles (0.00s, cached)
+PASS camera_behind: mean difference 0.0000 <= 0.03
+PASS camera_behind: pixels differing a lot 0.0000 <= 0.03
+PASS cameras: behind processed
+=== empty
+00:11.985  render           | Saved: 'C:\t\out\empty_ref.png'
+00:12.125  render           | Saved: 'C:\t\out\empty_lod.png'
+--- empty: ref 0.15s lod 0.15s
+0 of 2 meshes simplified, 0 -> 0 triangles, cache 31.81M
+Empty: full detail, no triangles
+Verts: full detail, no triangles
+PASS empty: mean difference 0.0000 <= 0.02
+PASS empty: pixels differing a lot 0.0000 <= 0.01
+PASS empty: no crash
+=== cache
+00:12.579  render           | Saved: 'C:\t\out\cache_1.png'
+00:12.688  render           | Saved: 'C:\t\out\cache_2.png'
+--- cache: 0.13s 0.11s
+1 of 1 meshes simplified, 327,680 -> 28,756 triangles, cache 31.81M
+Cached: 327,680 -> 28,756 triangles (0.00s, cached)
+1 of 1 meshes simplified, 327,680 -> 28,756 triangles, cache 31.81M
+Cached: 327,680 -> 28,756 triangles (0.00s, cached)
+PASS cache: first render
+PASS cache: second render uses the cache
+PASS cache: identical images
+00:13.079  render           | Saved: 'C:\t\out\cache_3.png'
+PASS cache: disabled
+=== persistent
+00:13.719  render           | Saved: 'C:\t\out\persistent_1.png'
+00:13.954  render           | Saved: 'C:\t\out\persistent_2.png'
+--- persistent
+1 of 1 meshes simplified, 327,680 -> 2,546 triangles, cache 8.84M
+Persistent: 327,680 -> 2,546 triangles (0.27s)
+1 of 1 meshes simplified, 327,680 -> 106,576 triangles, cache 8.84M
+Persistent: 327,680 -> 106,576 triangles (0.01s, cached)
+PASS persistent: frame 1 simplified (327680.0, 2546.0)
+PASS persistent: closer camera gives more detail (327680.0, 2546.0) (327680.0, 106576.0)
+=== settings
+00:14.422  render           | Saved: 'C:\t\out\settings_1.png'
+PASS settings: per object mode skips Auto objects
+00:14.532  render           | Saved: 'C:\t\out\settings_2.png'
+PASS settings: per object mode with Always (327680.0, 28756.0)
+00:14.641  render           | Saved: 'C:\t\out\settings_3.png'
+PASS settings: larger error, fewer triangles (327680.0, 28756.0) (327680.0, 636.0)
+00:14.735  render           | Saved: 'C:\t\out\settings_4.png'
+PASS settings: far LOD camera (327680.0, 28756.0) (327680.0, 636.0)
+
+0 failure(s)
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-11 16:52:21)
+
+Blender quit
