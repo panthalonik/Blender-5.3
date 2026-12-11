@@ -1,8 +1,8 @@
 diff --git a/scripts/startup/bl_ui/properties_data_camera.py b/scripts/startup/bl_ui/properties_data_camera.py
-index 1c3f17e..8567c16 100644
+index 1c3f17e..4257e8b 100644
 --- a/scripts/startup/bl_ui/properties_data_camera.py
 +++ b/scripts/startup/bl_ui/properties_data_camera.py
-@@ -692,6 +692,24 @@ class CameraPostFXSettings(bpy.types.PropertyGroup):
+@@ -692,6 +692,33 @@ class CameraPostFXSettings(bpy.types.PropertyGroup):
          update=_postfx_redraw,
          options=_POSTFX_OPTIONS,
      )
@@ -17,30 +17,64 @@ index 1c3f17e..8567c16 100644
 +    )
 +    sparkle_suppression: FloatProperty(
 +        name="Sparkle Suppression",
-+        description="Keep small, isolated highlights (sparkles on water, fireflies) out of the wide "
-+        "glow, so they get only a tight glow while bright areas such as the sun keep their full "
-+        "bloom. 0 lets every highlight glow by its brightness alone",
++        description="Keep small, isolated highlights (sparkles on water, fireflies) out of the "
++        "bloom, while bright areas such as the sun or a dense reflection keep their full glow. "
++        "0 lets every highlight glow by its brightness alone",
 +        default=1.0, min=0.0, max=1.0,
++        update=_postfx_redraw,
++        options=_POSTFX_OPTIONS,
++    )
++    bloom_falloff: FloatProperty(
++        name="Bloom Falloff",
++        description="Share of the glow at each doubling of the radius. Lower values concentrate the "
++        "glow near the light with a faint wide halo, like the glare of a real lens; 1 spreads it "
++        "evenly into a wide haze",
++        default=0.5, min=0.05, max=1.0,
 +        update=_postfx_redraw,
 +        options=_POSTFX_OPTIONS,
 +    )
      bloom_power: FloatProperty(
          name="Bloom Power",
          description="Share of the light above the cutoff that is spread as a soft glow. "
-@@ -781,6 +799,8 @@ class DATA_PT_camera_postfx(CameraButtonsPanel, Panel):
+@@ -781,6 +808,9 @@ class DATA_PT_camera_postfx(CameraButtonsPanel, Panel):
  
          col = layout.column()
          col.prop(fx, "cutoff")
 +        col.prop(fx, "highlight_limit")
 +        col.prop(fx, "sparkle_suppression")
++        col.prop(fx, "bloom_falloff")
          col.prop(fx, "bloom_power")
          col.prop(fx, "glare_power")
  
+diff --git a/source/blender/compositor/CMakeLists.txt b/source/blender/compositor/CMakeLists.txt
+index ea8aa82..f0c54ea 100644
+--- a/source/blender/compositor/CMakeLists.txt
++++ b/source/blender/compositor/CMakeLists.txt
+@@ -270,6 +270,7 @@ set(GLSL_SRC
+   shaders/compositor_bokeh_image.glsl
+   shaders/compositor_camera_postfx_source.glsl
+   shaders/compositor_camera_postfx_down.glsl
++  shaders/compositor_camera_postfx_karis.glsl
+   shaders/compositor_camera_postfx_blur.glsl
+   shaders/compositor_camera_postfx_upadd.glsl
+   shaders/compositor_camera_postfx_streak.glsl
+diff --git a/source/blender/compositor/shaders/CMakeLists.txt b/source/blender/compositor/shaders/CMakeLists.txt
+index 253001c..b2c09bb 100644
+--- a/source/blender/compositor/shaders/CMakeLists.txt
++++ b/source/blender/compositor/shaders/CMakeLists.txt
+@@ -23,6 +23,7 @@ set(SRC_GLSL_COMP
+   compositor_bokeh_image.glsl
+   compositor_camera_postfx_source.glsl
+   compositor_camera_postfx_down.glsl
++  compositor_camera_postfx_karis.glsl
+   compositor_camera_postfx_blur.glsl
+   compositor_camera_postfx_upadd.glsl
+   compositor_camera_postfx_streak.glsl
 diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_down.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_down.glsl
-index 92c6349..7866aa2 100644
+index 92c6349..36e61e7 100644
 --- a/source/blender/compositor/shaders/compositor_camera_postfx_down.glsl
 +++ b/source/blender/compositor/shaders/compositor_camera_postfx_down.glsl
-@@ -14,8 +14,23 @@ void main()
+@@ -14,8 +14,15 @@ void main()
    if (any(greaterThanEqual(texel, imageSize(output_img)))) {
      return;
    }
@@ -49,25 +83,53 @@ index 92c6349..7866aa2 100644
 -               texture_load(input_tx, p + int2(0, 1)) + texture_load(input_tx, p + int2(1, 1));
 -  imageStore(output_img, texel, acc * 0.25f);
 +  /* 4x4 tent filter (weights 1 3 3 1), see downsample() in postfx.cc. */
-+  /* With karis > 0 also weighted by 1 / (1 + karis * luminance), see downsample() in postfx.cc. */
 +  int2 p = texel * 2 - int2(1);
 +  float4 acc = float4(0.0f);
-+  float weight_sum = 0.0f;
 +  for (int j = 0; j < 4; j++) {
 +    float wy = (j == 0 || j == 3) ? (1.0f / 8.0f) : (3.0f / 8.0f);
 +    for (int i = 0; i < 4; i++) {
 +      float wx = (i == 0 || i == 3) ? (1.0f / 8.0f) : (3.0f / 8.0f);
-+      float4 v = texture_load(input_tx, p + int2(i, j));
-+      float w = wx * wy;
-+      if (karis > 0.0f) {
-+        w /= 1.0f + karis * dot(v.xyz, float3(0.2126f, 0.7152f, 0.0722f));
-+      }
++      acc += (wx * wy) * texture_load(input_tx, p + int2(i, j));
++    }
++  }
++  imageStore(output_img, texel, acc);
+ }
+diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_karis.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_karis.glsl
+new file mode 100644
+index 0000000..f32c319
+--- /dev/null
++++ b/source/blender/compositor/shaders/compositor_camera_postfx_karis.glsl
+@@ -0,0 +1,30 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/* Sparkle suppression of the bloom source: 5x5 binomial average weighted by
++ * 1 / (1 + strength * luminance), see karis_prefilter() in postfx.cc. */
++
++#include "gpu_shader_compositor_texture_utilities.glsl"
++
++void main()
++{
++  int2 texel = int2(gl_GlobalInvocationID.xy);
++  if (any(greaterThanEqual(texel, imageSize(output_img)))) {
++    return;
++  }
++  float4 acc = float4(0.0f);
++  float weight_sum = 0.0f;
++  for (int j = 0; j < 5; j++) {
++    float wy = (j == 2) ? 6.0f : ((j == 1 || j == 3) ? 4.0f : 1.0f);
++    for (int i = 0; i < 5; i++) {
++      float wx = (i == 2) ? 6.0f : ((i == 1 || i == 3) ? 4.0f : 1.0f);
++      float4 v = texture_load(input_tx, texel + int2(i - 2, j - 2));
++      float w = (wx * wy / 256.0f) /
++                (1.0f + strength * dot(v.xyz, float3(0.2126f, 0.7152f, 0.0722f)));
 +      acc += w * v;
 +      weight_sum += w;
 +    }
 +  }
 +  imageStore(output_img, texel, (weight_sum > 0.0f) ? acc / weight_sum : float4(0.0f));
- }
++}
 diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_source.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_source.glsl
 index c6ba6a3..aab063a 100644
 --- a/source/blender/compositor/shaders/compositor_camera_postfx_source.glsl
@@ -121,10 +183,10 @@ index 182c5b5..3132f6f 100644
      up += weight * texture_load_unbound(fine_tx, texel);
    }
 diff --git a/source/blender/compositor/shaders/infos/compositor_camera_postfx_infos.hh b/source/blender/compositor/shaders/infos/compositor_camera_postfx_infos.hh
-index 1edfbfb..856c78c 100644
+index 1edfbfb..c4bcb44 100644
 --- a/source/blender/compositor/shaders/infos/compositor_camera_postfx_infos.hh
 +++ b/source/blender/compositor/shaders/infos/compositor_camera_postfx_infos.hh
-@@ -14,6 +14,7 @@
+@@ -14,12 +14,22 @@
  GPU_SHADER_CREATE_INFO(compositor_camera_postfx_source)
  LOCAL_GROUP_SIZE(16, 16)
  PUSH_CONSTANT(float, cutoff)
@@ -132,33 +194,45 @@ index 1edfbfb..856c78c 100644
  SAMPLER(0, sampler2D, input_tx)
  IMAGE(0, SFLOAT_16_16_16_16, write, image2D, output_img)
  COMPUTE_SOURCE("compositor_camera_postfx_source.glsl")
-@@ -22,6 +23,7 @@ GPU_SHADER_CREATE_END()
+ DO_STATIC_COMPILATION()
+ GPU_SHADER_CREATE_END()
  
++GPU_SHADER_CREATE_INFO(compositor_camera_postfx_karis)
++LOCAL_GROUP_SIZE(16, 16)
++PUSH_CONSTANT(float, strength)
++SAMPLER(0, sampler2D, input_tx)
++IMAGE(0, SFLOAT_16_16_16_16, write, image2D, output_img)
++COMPUTE_SOURCE("compositor_camera_postfx_karis.glsl")
++DO_STATIC_COMPILATION()
++GPU_SHADER_CREATE_END()
++
  GPU_SHADER_CREATE_INFO(compositor_camera_postfx_down)
  LOCAL_GROUP_SIZE(16, 16)
-+PUSH_CONSTANT(float, karis)
  SAMPLER(0, sampler2D, input_tx)
- IMAGE(0, SFLOAT_16_16_16_16, write, image2D, output_img)
- COMPUTE_SOURCE("compositor_camera_postfx_down.glsl")
 diff --git a/source/blender/gpu/GPU_postfx.hh b/source/blender/gpu/GPU_postfx.hh
-index a273563..a15fdd2 100644
+index a273563..5b6705e 100644
 --- a/source/blender/gpu/GPU_postfx.hh
 +++ b/source/blender/gpu/GPU_postfx.hh
-@@ -23,6 +23,13 @@ struct PostFXParams {
+@@ -23,6 +23,18 @@ struct PostFXParams {
    bool enabled = false;
    /** Luminance above which pixels contribute to bloom and glare. */
    float cutoff = 0.0f;
 +  /** Luminance that light entering bloom and glare is softly compressed to, 0 = no limit. Very
 +   * bright sources (the sun is 10^4 to 10^6) would otherwise spread over most of the image. */
 +  float highlight_limit = 1000.0f;
-+  /** How much isolated bright pixels (sparkles on water, fireflies) are kept out of the wide bloom
-+   * levels, 0..1: the first downsampling weights pixels by 1 / (1 + s * luminance), so small
-+   * highlights keep a tight glow while bright areas such as the sun keep their full glow. */
++  /** How much small, isolated bright pixels (sparkles on water, fireflies) are kept out of the
++   * bloom, 0..1: the light entering the bloom is averaged over 5x5 pixels with weights
++   * 1 / (1 + s * luminance) (Karis average), so isolated highlights barely glow while bright areas
++   * such as the sun or a dense reflection keep their full glow. */
 +  float sparkle_suppression = 1.0f;
++  /** Share of the bloom energy of each coarser level (twice the radius) relative to the previous
++   * one: 1 spreads it equally over all levels (a wide haze), 0.5 halves it per level, which
++   * concentrates the glow near the light with a faint wide halo, like the glare of a real lens. */
++  float bloom_falloff = 0.5f;
    /** Percent of the energy above the cutoff that is spread as bloom / glare. */
    float bloom_power = 5.0f;
    float glare_power = 0.0f;
-@@ -48,6 +55,23 @@ constexpr float PI = 3.14159265358979323846f;
+@@ -48,6 +60,40 @@ constexpr float PI = 3.14159265358979323846f;
  /** Spike decay length = GLARE_LENGTH * spread_end * film. */
  constexpr float GLARE_LENGTH = 0.08f;
  
@@ -179,11 +253,28 @@ index a273563..a15fdd2 100644
 +  return knee + excess / (1.0f + excess / (limit - knee));
 +}
 +
++/** Weight of bloom level k of the levels k0..k1, the weights sum to 1. */
++inline float bloom_level_weight(const int k, const int k0, const int k1, const float falloff)
++{
++  const float f = std::clamp(falloff, 0.05f, 1.0f);
++  float sum = 0.0f;
++  float w = 1.0f;
++  float wk = 0.0f;
++  for (int i = k0; i <= k1; i++) {
++    if (i == k) {
++      wk = w;
++    }
++    sum += w;
++    w *= f;
++  }
++  return (sum > 0.0f) ? wk / sum : 0.0f;
++}
++
  inline void fractions(const PostFXParams &p, float &r_bloom, float &r_glare)
  {
    float fb = std::min(std::max(p.bloom_power, 0.0f) / 100.0f, 1.0f);
 diff --git a/source/blender/nodes/composite/nodes/node_composite_camera_postfx.cc b/source/blender/nodes/composite/nodes/node_composite_camera_postfx.cc
-index 0b3e7f3..8181c8e 100644
+index 0b3e7f3..c4dac81 100644
 --- a/source/blender/nodes/composite/nodes/node_composite_camera_postfx.cc
 +++ b/source/blender/nodes/composite/nodes/node_composite_camera_postfx.cc
 @@ -109,9 +109,11 @@ class CameraPostFXOperation : public NodeOperation {
@@ -221,34 +312,88 @@ index 0b3e7f3..8181c8e 100644
  
      std::optional<Result> bloom, glare;
      if (fb > 0.0f) {
-@@ -196,7 +202,12 @@ class CameraPostFXOperation : public NodeOperation {
-       const Result &prev = (i == 1) ? source : levels.last();
+@@ -188,19 +194,34 @@ class CameraPostFXOperation : public NodeOperation {
+     const int2 size = source.domain().data_size;
+     const int2 k = postfx::bloom_levels(size.x, size.y, film, params);
+     const int k0 = k.x, k1 = k.y;
+-    const float weight = 1.0f / float(k1 - k0 + 1);
++    auto weight_of = [&](const int i) {
++      return postfx::bloom_level_weight(i, k0, k1, params.bloom_falloff);
++    };
++
++    /* Sparkle suppression of the source, see karis_prefilter() in postfx.cc. */
++    std::optional<Result> filtered;
++    if (params.sparkle_suppression > 0.0f) {
++      filtered.emplace(this->new_result(size));
++      this->run("compositor_camera_postfx_karis",
++                *filtered,
++                {{"input_tx", &source}},
++                [&](gpu::Shader *sh) {
++                  GPU_shader_uniform_1f(sh, "strength", params.sparkle_suppression);
++                });
++    }
++    const Result &base = filtered ? *filtered : source;
+ 
+-    /* levels[0] is the source itself (not owned). */
++    /* levels[0] is the base itself (not owned). */
+     Vector<Result> levels;
+     for (int i = 1; i <= k1; i++) {
+-      const Result &prev = (i == 1) ? source : levels.last();
++      const Result &prev = (i == 1) ? base : levels.last();
        const int2 prev_size = prev.domain().data_size;
        Result next = this->new_result((prev_size + int2(1)) / 2);
--      this->run("compositor_camera_postfx_down", next, {{"input_tx", &prev}}, no_push);
-+      /* Sparkle suppression only in the first downsampling, see downsample() in postfx.cc. */
-+      const float karis = (i == 1) ? params.sparkle_suppression : 0.0f;
-+      this->run("compositor_camera_postfx_down",
-+                next,
-+                {{"input_tx", &prev}},
-+                [&](gpu::Shader *sh) { GPU_shader_uniform_1f(sh, "karis", karis); });
+       this->run("compositor_camera_postfx_down", next, {{"input_tx", &prev}}, no_push);
        levels.append(std::move(next));
      }
      auto level = [&](const int i) -> const Result & {
+-      return i == 0 ? source : levels[i - 1];
++      return i == 0 ? base : levels[i - 1];
+     };
+ 
+     Vector<Result> blurred;
+@@ -226,7 +247,7 @@ class CameraPostFXOperation : public NodeOperation {
+               acc,
+               {{"acc_tx", blurred_at(k1)}, {"input_tx", blurred_at(k1)}},
+               [&](gpu::Shader *sh) {
+-                GPU_shader_uniform_1f(sh, "weight", weight);
++                GPU_shader_uniform_1f(sh, "weight", weight_of(k1));
+                 GPU_shader_uniform_1i(sh, "first", 1);
+               });
+     for (int i = k1 - 1; i >= 0; i--) {
+@@ -236,7 +257,7 @@ class CameraPostFXOperation : public NodeOperation {
+                 next,
+                 {{"coarse_tx", &acc}, {"fine_tx", fine ? fine : &acc}},
+                 [&](gpu::Shader *sh) {
+-                  GPU_shader_uniform_1f(sh, "weight", weight);
++                  GPU_shader_uniform_1f(sh, "weight", weight_of(i));
+                   GPU_shader_uniform_1i(sh, "has_fine", fine ? 1 : 0);
+                 });
+       acc.release();
+@@ -248,6 +269,9 @@ class CameraPostFXOperation : public NodeOperation {
+     for (Result &r : blurred) {
+       r.release();
+     }
++    if (filtered) {
++      filtered->release();
++    }
+     return acc;
+   }
+ 
 diff --git a/source/blender/render/intern/postfx.cc b/source/blender/render/intern/postfx.cc
-index 7e69fec..8a53b9c 100644
+index 7e69fec..07838c5 100644
 --- a/source/blender/render/intern/postfx.cc
 +++ b/source/blender/render/intern/postfx.cc
-@@ -69,6 +69,8 @@ PostFXParams RE_postfx_params_from_camera(const Object *camera)
+@@ -69,6 +69,9 @@ PostFXParams RE_postfx_params_from_camera(const Object *camera)
    get_int("enabled", enabled);
    p.enabled = enabled != 0;
    get_float("cutoff", p.cutoff);
 +  get_float("highlight_limit", p.highlight_limit);
 +  get_float("sparkle_suppression", p.sparkle_suppression);
++  get_float("bloom_falloff", p.bloom_falloff);
    get_float("bloom_power", p.bloom_power);
    get_float("glare_power", p.glare_power);
    get_int("glare_rays", p.glare_rays);
-@@ -167,33 +169,74 @@ template<typename Fn> void for_each_pixel(Img &out, const Fn &fn)
+@@ -167,33 +170,89 @@ template<typename Fn> void for_each_pixel(Img &out, const Fn &fn)
    });
  }
  
@@ -282,12 +427,9 @@ index 7e69fec..8a53b9c 100644
    return s;
  }
  
--Img downsample(const Img &in)
 +/** Half resolution with a 4x4 tent filter (weights 1 3 3 1), smooth and without the grid
-+ * aligned blocks of a 2x2 box. With `karis` > 0 every pixel is also weighted by
-+ * 1 / (1 + karis * luminance) (Karis average): an isolated bright pixel then barely reaches the
-+ * coarser levels, while an area of equally bright pixels keeps its value. */
-+Img downsample(const Img &in, const float karis)
++ * aligned blocks of a 2x2 box. */
+ Img downsample(const Img &in)
  {
 +  static constexpr float wt[4] = {1.0f / 8.0f, 3.0f / 8.0f, 3.0f / 8.0f, 1.0f / 8.0f};
    Img out((in.w + 1) / 2, (in.h + 1) / 2);
@@ -297,14 +439,31 @@ index 7e69fec..8a53b9c 100644
 -            fetch(in, px + 1, py + 1, false)) *
 -           0.25f;
 +    float4 acc(0.0f);
-+    float weight_sum = 0.0f;
 +    for (int j = 0; j < 4; j++) {
 +      for (int i = 0; i < 4; i++) {
-+        const float4 v = fetch(in, 2 * x - 1 + i, 2 * y - 1 + j, false);
-+        float w = wt[i] * wt[j];
-+        if (karis > 0.0f) {
-+          w /= 1.0f + karis * (v.x * 0.2126f + v.y * 0.7152f + v.z * 0.0722f);
-+        }
++        acc += (wt[i] * wt[j]) * fetch(in, 2 * x - 1 + i, 2 * y - 1 + j, false);
++      }
++    }
++    return acc;
++  });
++  return out;
++}
++
++/** Sparkle suppression: 5x5 binomial average weighted by 1 / (1 + s * luminance) (Karis
++ * average). An isolated bright pixel among darker ones is averaged away, an area of equally
++ * bright pixels keeps its value. */
++Img karis_prefilter(const Img &in, const float s)
++{
++  static constexpr float wt[5] = {1.0f / 16.0f, 4.0f / 16.0f, 6.0f / 16.0f, 4.0f / 16.0f, 1.0f / 16.0f};
++  Img out(in.w, in.h);
++  for_each_pixel(out, [&](int x, int y) {
++    float4 acc(0.0f);
++    float weight_sum = 0.0f;
++    for (int j = 0; j < 5; j++) {
++      for (int i = 0; i < 5; i++) {
++        const float4 v = fetch(in, x - 2 + i, y - 2 + j, false);
++        const float w = wt[i] * wt[j] /
++                        (1.0f + s * (v.x * 0.2126f + v.y * 0.7152f + v.z * 0.0722f));
 +        acc += w * v;
 +        weight_sum += w;
 +      }
@@ -333,26 +492,40 @@ index 7e69fec..8a53b9c 100644
  Img blur5(const Img &in, const int axis)
  {
    Img out(in.w, in.h);
-@@ -216,7 +259,7 @@ Img bloom(const Img &s, const float film, const PostFXParams &p)
+@@ -211,10 +270,9 @@ Img bloom(const Img &s, const float film, const PostFXParams &p)
+ {
+   const int2 k = postfx::bloom_levels(s.w, s.h, film, p);
+   const int k0 = k.x, k1 = k.y;
+-  const float weight = 1.0f / float(k1 - k0 + 1);
+ 
    Vector<Img> levels;
-   levels.append(s);
+-  levels.append(s);
++  levels.append(p.sparkle_suppression > 0.0f ? karis_prefilter(s, p.sparkle_suppression) : s);
    for (int i = 0; i < k1; i++) {
--    levels.append(downsample(levels.last()));
-+    levels.append(downsample(levels.last(), (i == 0) ? p.sparkle_suppression : 0.0f));
+     levels.append(downsample(levels.last()));
    }
-   Vector<Img> blurred(k1 + 1);
-   for (int i = k0; i <= k1; i++) {
-@@ -228,8 +271,7 @@ Img bloom(const Img &s, const float film, const PostFXParams &p)
+@@ -223,15 +281,16 @@ Img bloom(const Img &s, const float film, const PostFXParams &p)
+     blurred[i] = blur5(blur5(levels[i], 0), 1);
+   }
+   Img acc(levels[k1].w, levels[k1].h);
+-  for_each_pixel(acc, [&](int x, int y) { return blurred[k1].at(x, y) * weight; });
++  const float weight_k1 = postfx::bloom_level_weight(k1, k0, k1, p.bloom_falloff);
++  for_each_pixel(acc, [&](int x, int y) { return blurred[k1].at(x, y) * weight_k1; });
+   for (int i = k1 - 1; i >= 0; i--) {
      Img next(levels[i].w, levels[i].h);
      const bool has_fine = i >= k0;
++    const float weight_i = postfx::bloom_level_weight(i, k0, k1, p.bloom_falloff);
      for_each_pixel(next, [&](int x, int y) {
 -      float4 up = bilinear(acc, (float(x) + 0.5f) * 0.5f - 0.5f, (float(y) + 0.5f) * 0.5f - 0.5f,
 -                           false);
 +      float4 up = upsample(acc, x, y);
        if (has_fine) {
-         up += weight * blurred[i].at(x, y);
+-        up += weight * blurred[i].at(x, y);
++        up += weight_i * blurred[i].at(x, y);
        }
-@@ -336,7 +378,7 @@ void RE_postfx_apply_cpu(float *rgba, const int width, const int height, const f
+       return up;
+     });
+@@ -336,7 +395,7 @@ void RE_postfx_apply_cpu(float *rgba, const int width, const int height, const f
  
    Img img(width, height);
    std::memcpy(img.px.data(), rgba, sizeof(float) * 4 * size_t(width) * size_t(height));

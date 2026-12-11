@@ -113,8 +113,10 @@ referencyjna kończy się pół teksela wcześniej).
   w pełnej precyzji float (wcześniej w half float bardzo jasne światło przepełniało się i dawało kanciaste
   plamy) i z gładkimi filtrami, więc poświata jest okrągła i nie skacze przy ruchu kamery.
   **Sparkle Suppression** (domyślnie 1) trzyma małe, pojedyncze błyski (słońce na wodzie, fireflies)
-  z dala od szerokiej poświaty: dostają tylko wąską poświatę, a jasne obszary, takie jak słońce, swoją
-  pełną; 0 = każdy błysk świeci według samej jasności (jak wcześniej). Zmiana suwaków tylko przerysowuje
+  z dala od poświaty, a jasne obszary, takie jak słońce czy gęsty odblask, zachowują swoją pełną;
+  0 = każdy błysk świeci według samej jasności. **Bloom Falloff** (domyślnie 0,5) to udział poświaty
+  przy każdym podwojeniu promienia: niższy skupia ją przy świetle z delikatną, szeroką otoczką (jak
+  odblask w prawdziwym obiektywie), 1 rozkłada równo w szeroką mgiełkę (jak wcześniej). Zmiana suwaków tylko przerysowuje
   (nowa opcja `NO_DEG_UPDATE` dla `bpy.props`), więc nie restartuje renderu Cycles w viewporcie.
 - **Fizyczny obiektyw w Cycles.** Camera Properties → panel **Physical Lens** (zaznacz w nagłówku,
   presety w menu obok). Promienie kamery przechodzą przez soczewki prawdziwych konstrukcji z patentów

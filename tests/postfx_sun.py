@@ -138,6 +138,23 @@ if hasattr(bpy.types.Camera, "postfx"):
     print(f"sun glow pixels: with suppressed sparkles {sun_with}, sun alone {sun_alone}", flush=True)
     check(sun_with >= 0.8 * sun_alone, "sparkles: the sun keeps its glow")
 
+# Falloff: less wide haze far from the sun, the same core.
+if hasattr(bpy.types.Camera, "postfx"):
+    sc, cam = build(1e5)
+    cam.data.postfx.bloom_falloff = 1.0
+    even = render(sc, "falloff_1")
+    cam.data.postfx.bloom_falloff = 0.5
+    concentrated = render(sc, "falloff_05")
+    corner = (slice(0, 60), slice(0, 100))
+    haze_even = float(even[corner].mean())
+    haze_conc = float(concentrated[corner].mean())
+    print(f"haze far from the sun: falloff 1 {haze_even:.4f}, falloff 0.5 {haze_conc:.4f}", flush=True)
+    check(haze_conc < haze_even, "falloff: lower falloff reduces the wide haze")
+    core_even = int((even.min(axis=2) > 0.98).sum())
+    core_conc = int((concentrated.min(axis=2) > 0.98).sum())
+    print(f"bright core: falloff 1 {core_even}, falloff 0.5 {core_conc}", flush=True)
+    check(core_conc > 0, "falloff: the sun still has a bright core")
+
 print(f"\n{len(failures)} failure(s)")
 for f in failures:
     print("  " + f)
