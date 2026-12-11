@@ -96,16 +96,20 @@ index 92c6349..36e61e7 100644
  }
 diff --git a/source/blender/compositor/shaders/compositor_camera_postfx_karis.glsl b/source/blender/compositor/shaders/compositor_camera_postfx_karis.glsl
 new file mode 100644
-index 0000000..f32c319
+index 0000000..ab0b4a3
 --- /dev/null
 +++ b/source/blender/compositor/shaders/compositor_camera_postfx_karis.glsl
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,34 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later */
 +
 +/* Sparkle suppression of the bloom source: 5x5 binomial average weighted by
 + * 1 / (1 + strength * luminance), see karis_prefilter() in postfx.cc. */
++
++#include "infos/compositor_camera_postfx_infos.hh"
++
++COMPUTE_SHADER_CREATE_INFO(compositor_camera_postfx_karis)
 +
 +#include "gpu_shader_compositor_texture_utilities.glsl"
 +
