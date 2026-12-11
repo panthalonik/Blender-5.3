@@ -1,0 +1,61 @@
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_volume.py:66: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  w.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_volume.py:27: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+PASS properties exist
+00:01.578  render           | Saved: 'C:\t\out\fog_uniform.exr'
+fog uniform: [0.3934715 0.3934715 0.3934715], expected 0.3935
+PASS fog: uniform fog matches 1 - exp(-d / D)
+00:01.890  render           | Saved: 'C:\t\out\fog_radius.exr'
+fog radius 2: [0.18126918 0.18126918 0.18126918], expected 0.1813
+PASS fog: limited to the medium radius
+00:02.015  render           | Saved: 'C:\t\out\fog_off.exr'
+PASS fog: off gives black ([0. 0. 0.])
+00:02.140  render           | Saved: 'C:\t\out\fog_disabled.exr'
+PASS fog: disabled post effects give black ([0. 0. 0.])
+00:02.359  render           | Saved: 'C:\t\out\fog_height.exr'
+fog height: [0.06058872 0.06058872 0.06058872], expected 0.0606
+PASS fog: density halves with height
+00:02.500  render           | Saved: 'C:\t\out\fog_below_base.exr'
+PASS fog: full density below the base level ([0.3934715 0.3934715 0.3934715])
+00:02.703  render           | Saved: 'C:\t\out\fog_env.exr'
+fog environment: [0.07869431 0.15738861 0.31477723], expected [0.07869387 0.15738774 0.31477547]
+PASS fog: environment contribution uses the world color
+00:02.969  render           | Saved: 'C:\t\out\beams_spot.exr'
+beams SPOT: inside 0.2160, outside 0.00000, left 0.2137, right 0.2136
+PASS beams SPOT: the beam is visible
+PASS beams SPOT: dark outside the beam
+PASS beams SPOT: symmetric
+PASS beams SPOT: finite pixels
+00:03.234  render           | Saved: 'C:\t\out\beams_spot_x2.exr'
+PASS beams SPOT: proportional to the density (2.000)
+00:03.422  render           | Saved: 'C:\t\out\beams_spot_off.exr'
+PASS beams SPOT: off gives black
+00:03.703  render           | Saved: 'C:\t\out\beams_area.exr'
+beams AREA: inside 2.3413, outside 0.00000, left 2.3389, right 2.3390
+PASS beams AREA: the beam is visible
+PASS beams AREA: dark outside the beam
+PASS beams AREA: symmetric
+PASS beams AREA: finite pixels
+00:03.984  render           | Saved: 'C:\t\out\beams_area_x2.exr'
+PASS beams AREA: proportional to the density (2.000)
+00:04.172  render           | Saved: 'C:\t\out\beams_area_off.exr'
+PASS beams AREA: off gives black
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_volume.py:39: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:04.640  render           | Saved: 'C:\t\out\flare_off.exr'
+00:05.125  render           | Saved: 'C:\t\out\flare_on.exr'
+flare: light at (196, 260), ghost at (476, 80): on 0.8322, off 0.0000
+PASS flare: a ghost opposite the light
+PASS flare: finite pixels
+flare: change in a corner 0.00000
+00:05.594  render           | Saved: 'C:\t\out\flare_off_again.exr'
+PASS flare: deterministic
+D:\a\Blender-5.3\Blender-5.3\tests\postfx_volume.py:303: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  ground.use_nodes = True
+00:32.031  render           | Saved: 'C:\t\out\showcase.exr'
+
+0 failure(s)
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-11 16:52:21)
+
+Blender quit
