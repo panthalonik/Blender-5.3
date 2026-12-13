@@ -129,6 +129,14 @@ referencyjna kończy się pół teksela wcześniej).
   Sphere/Tube. Normal mapy (podłączone do węzła Normal Map w trybie Tangent) są wykrywane same, a ich
   normalne obracają się z kaflami. Pojedyncze tekstury można wykluczyć checkboxem na węźle. Suwaki: Tile
   Density, Rotation, Offset, Seam Contrast, Seed. Cycles (SVM) i EEVEE; w Cycles z OSL bez anti-tilingu.
+- **Glinty w Principled BSDF** (panel Glints, patch 0011). Iskrzenie śniegu, piasku, szronu, wody i
+  lakieru z pyłkiem: odbicie specular i metaliczne składa się z drobinek, z których każda odbija
+  światło tylko w swoją stronę. W pikselu liczona jest liczba drobinek odbijających w stronę kamery
+  (rozkład dwumianowy, Deliot & Belcour 2023), więc średnio jasność jest taka sama jak bez glintów, a z
+  daleka, w odbiciach i po szorstkich odbiciach iskry same przechodzą w gładki połysk. Drobinki są
+  przyczepione do obiektu (nie pływają przy ruchu). **Weight** (0 = wyłączone, można podpiąć maskę),
+  **Size** (wielkość drobinki, domyślnie 2 mm), **Density** (niska: rzadkie, bardzo jasne iskry;
+  wysoka: drobny pył). Działa też pod Coat. Tylko Cycles (SVM); EEVEE i OSL pokazują zwykły połysk.
 - **Lens Effects i Volume Effects kamery (jak w Octane).** Podpanele w Bloom & Glare.
   **Lens Flare Intensity / Extent**: flara z obrazu (technika ekranowa Kawase / Chapman): kolorowe
   „duchy” jasnego światła odbite przez środek kadru i pierścień halo, robione z tego samego światła co
