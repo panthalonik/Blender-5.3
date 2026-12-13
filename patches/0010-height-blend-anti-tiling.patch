@@ -1107,7 +1107,7 @@ index 0000000..3cb885b
 +  height = mix(height_a, height_b, factor);
 +}
 diff --git a/source/blender/gpu/shaders/material/gpu_shader_material_tex_image.bsl.hh b/source/blender/gpu/shaders/material/gpu_shader_material_tex_image.bsl.hh
-index 39696b2..f415264 100644
+index 39696b2..8f1398a 100644
 --- a/source/blender/gpu/shaders/material/gpu_shader_material_tex_image.bsl.hh
 +++ b/source/blender/gpu/shaders/material/gpu_shader_material_tex_image.bsl.hh
 @@ -5,6 +5,7 @@
@@ -1118,7 +1118,7 @@ index 39696b2..f415264 100644
  #include "gpu_shader_material_interface.bsl.hh"
  #include "gpu_shader_math_constants.bsl.hh"
  #include "gpu_shader_tiled_image_lookup.bsl.hh"
-@@ -76,6 +77,164 @@ void node_tex_image_linear(
+@@ -76,6 +77,163 @@ void node_tex_image_linear(
    alpha = color.a;
  }
  
@@ -1149,10 +1149,11 @@ index 39696b2..f415264 100644
 +  float2 uv_i = float2(cs * p.x - sn * p.y, sn * p.x + cs * p.y) + cen + off;
 +  float2 dx_i = float2(cs * dx.x - sn * dx.y, sn * dx.x + cs * dx.y);
 +  float2 dy_i = float2(cs * dy.x - sn * dy.y, sn * dy.x + cs * dy.y);
++  float4 s;
 +#if defined(GPU_FRAGMENT_SHADER) || defined(GLSL_CPP_STUBS)
-+  float4 s = textureGrad(ima, uv_i, dx_i, dy_i);
++  s = textureGrad(ima, uv_i, dx_i, dy_i);
 +#else
-+  float4 s = texture(ima, uv_i);
++  s = texture(ima, uv_i);
 +#endif
 +  if (normal_map) {
 +    float nx = s.x * 2.0f - 1.0f;
@@ -1221,12 +1222,11 @@ index 39696b2..f415264 100644
 +                        float4 &color,
 +                        float &alpha)
 +{
-+#if defined(GPU_FRAGMENT_SHADER) || defined(GLSL_CPP_STUBS)
-+  float2 dx = gpu_dfdx(co.xy) * texture_lod_bias_get(kg);
-+  float2 dy = gpu_dfdy(co.xy) * texture_lod_bias_get(kg);
-+#else
 +  float2 dx = float2(0.0f);
 +  float2 dy = float2(0.0f);
++#if defined(GPU_FRAGMENT_SHADER) || defined(GLSL_CPP_STUBS)
++  dx = gpu_dfdx(co.xy) * texture_lod_bias_get(kg);
++  dy = gpu_dfdy(co.xy) * texture_lod_bias_get(kg);
 +#endif
 +  /* seed_normal = seed * 2 + normal map, the seed fits in the float exactly (< 2^23). */
 +  int sn = int(seed_normal);
@@ -1266,12 +1266,11 @@ index 39696b2..f415264 100644
 +  }
 +  float4 c[3];
 +  for (int i = 0; i < 3; i++) {
-+#if defined(GPU_FRAGMENT_SHADER) || defined(GLSL_CPP_STUBS)
-+    float2 dx = gpu_dfdx(uv[i]) * texture_lod_bias_get(kg);
-+    float2 dy = gpu_dfdy(uv[i]) * texture_lod_bias_get(kg);
-+#else
 +    float2 dx = float2(0.0f);
 +    float2 dy = float2(0.0f);
++#if defined(GPU_FRAGMENT_SHADER) || defined(GLSL_CPP_STUBS)
++    dx = gpu_dfdx(uv[i]) * texture_lod_bias_get(kg);
++    dy = gpu_dfdy(uv[i]) * texture_lod_bias_get(kg);
 +#endif
 +    c[i] = tex_hex_lookup(ima, uv[i], dx, dy, hex, seed, normal_map);
 +  }
