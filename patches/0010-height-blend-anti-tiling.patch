@@ -1294,6 +1294,18 @@ index a7f1335..9b88506 100644
  #include "gpu_shader_material_combine_color.bsl.hh"            /* IWYU pragma: export */
  #include "gpu_shader_material_combine_transform.bsl.hh"        /* IWYU pragma: export */
  #include "gpu_shader_material_combine_xyz.bsl.hh"              /* IWYU pragma: export */
+diff --git a/source/blender/makesrna/intern/rna_nodetree.cc b/source/blender/makesrna/intern/rna_nodetree.cc
+index b71a637..c555e11 100644
+--- a/source/blender/makesrna/intern/rna_nodetree.cc
++++ b/source/blender/makesrna/intern/rna_nodetree.cc
+@@ -10958,6 +10958,7 @@ static void rna_def_nodes(BlenderRNA *brna)
+   define("ShaderNode", "ShaderNodeFresnel");
+   define("ShaderNode", "ShaderNodeGamma");
+   define("ShaderNode", "ShaderNodeHairInfo");
++  define("ShaderNode", "ShaderNodeHeightBlend");
+   define("ShaderNode", "ShaderNodeHoldout");
+   define("ShaderNode", "ShaderNodeHueSaturation");
+   define("ShaderNode", "ShaderNodeInvert");
 diff --git a/source/blender/nodes/shader/CMakeLists.txt b/source/blender/nodes/shader/CMakeLists.txt
 index d05df80..9e92d2e 100644
 --- a/source/blender/nodes/shader/CMakeLists.txt
