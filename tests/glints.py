@@ -205,10 +205,10 @@ def demo(weight, density, name):
     bpy.ops.mesh.primitive_plane_add(size=200.0)
     ground = bpy.context.object
     mat, b = principled_material(
-        "snow", **{"Base Color": (0.8, 0.82, 0.85, 1), "Roughness": 0.45, "Glint Weight": weight,
+        "ground", **{"Base Color": (0.3, 0.31, 0.33, 1), "Roughness": 0.45, "Glint Weight": weight,
                    "Glint Size": 0.002, "Glint Density": density})
     ground.data.materials.append(mat)
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.6, location=(0.9, 4.0, 0.6), segments=64,
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.5, location=(1.4, 7.0, 0.5), segments=64,
                                          ring_count=32)
     bpy.ops.object.shade_smooth()
     ball = bpy.context.object
