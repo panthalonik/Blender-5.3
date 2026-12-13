@@ -1,0 +1,677 @@
+diff --git a/intern/cycles/kernel/CMakeLists.txt b/intern/cycles/kernel/CMakeLists.txt
+index a58681e..d306281 100644
+--- a/intern/cycles/kernel/CMakeLists.txt
++++ b/intern/cycles/kernel/CMakeLists.txt
+@@ -28,6 +28,7 @@ set(SRC_KERNEL_CLOSURE_HEADERS
+   closure/bsdf_diffuse.h
+   closure/bsdf_diffuse_ramp.h
+   closure/bsdf_microfacet.h
++  closure/bsdf_microfacet_glint.h
+   closure/bsdf_oren_nayar.h
+   closure/bsdf_phong_ramp.h
+   closure/bsdf_ray_portal.h
+diff --git a/intern/cycles/kernel/closure/bsdf_ashikhmin_shirley.h b/intern/cycles/kernel/closure/bsdf_ashikhmin_shirley.h
+index 8b5415d..4743d84 100644
+--- a/intern/cycles/kernel/closure/bsdf_ashikhmin_shirley.h
++++ b/intern/cycles/kernel/closure/bsdf_ashikhmin_shirley.h
+@@ -28,6 +28,8 @@ ccl_device int bsdf_ashikhmin_shirley_setup(ccl_private MicrofacetBsdf *bsdf)
+   bsdf->alpha_y = clamp(bsdf->alpha_y, 1e-4f, 1.0f);
+ 
+   bsdf->fresnel_type = MicrofacetFresnel::NONE;
++
++  bsdf->has_glint = 0;
+   bsdf->type = CLOSURE_BSDF_ASHIKHMIN_SHIRLEY_ID;
+   return SR_BSDF | SR_BSDF_HAS_EVAL;
+ }
+diff --git a/intern/cycles/kernel/closure/bsdf_microfacet.h b/intern/cycles/kernel/closure/bsdf_microfacet.h
+index b9261e4..616cfc6 100644
+--- a/intern/cycles/kernel/closure/bsdf_microfacet.h
++++ b/intern/cycles/kernel/closure/bsdf_microfacet.h
+@@ -7,6 +7,7 @@
+ 
+ #pragma once
+ 
++#include "kernel/closure/bsdf_microfacet_glint.h"
+ #include "kernel/closure/bsdf_transparent.h"
+ #include "kernel/closure/bsdf_util.h"
+ #include "kernel/constants.h"
+@@ -117,6 +118,9 @@ struct MicrofacetBsdf {
+   /* Fresnel model to apply, as well as the extra data for it.
+    * For NONE and DIELECTRIC, no extra storage is needed, so the pointer is nullptr for them. */
+   int fresnel_type;
++  /* Glint data follows the Fresnel data, see #microfacet_glint(). Fits in the padding before the
++   * pointer, so the closure does not grow. */
++  int has_glint;
+   ccl_private void *fresnel;
+ 
+   float3 T;
+@@ -124,6 +128,26 @@ struct MicrofacetBsdf {
+ 
+ static_assert(sizeof(ShaderClosure) >= sizeof(MicrofacetBsdf), "MicrofacetBsdf is too large!");
+ 
++/* Glint data of the closure, stored right after its Fresnel data, or nullptr. */
++ccl_device_inline const ccl_private MicrofacetGlint *microfacet_glint(
++    const ccl_private MicrofacetBsdf *bsdf)
++{
++  if (!bsdf->has_glint) {
++    return nullptr;
++  }
++  if (bsdf->fresnel_type == MicrofacetFresnel::F82_TINT) {
++    return (const ccl_private MicrofacetGlint *)((const ccl_private FresnelF82Tint *)
++                                                     bsdf->fresnel +
++                                                 1);
++  }
++  if (bsdf->fresnel_type == MicrofacetFresnel::GENERALIZED_SCHLICK) {
++    return (const ccl_private MicrofacetGlint *)((const ccl_private FresnelGeneralizedSchlick *)
++                                                     bsdf->fresnel +
++                                                 1);
++  }
++  return nullptr;
++}
++
+ struct Coat {
+   PackedSpectrum tint;
+   float ior;
+@@ -917,8 +941,26 @@ ccl_device Spectrum bsdf_microfacet_eval(KernelGlobals kg,
+   const float pdf_reflect = average(coeff.reflectance) / average(coeff.sum());
+   const float lobe_pdf = is_transmission ? 1.0f - pdf_reflect : pdf_reflect;
+ 
++  /* Glints scatter the reflected light into sparkles. The sampling density stays smooth. */
++  float glint_factor = 1.0f;
++  if (!is_transmission) {
++    const ccl_private MicrofacetGlint *glint = microfacet_glint(bsdf);
++    if (glint) {
++      float3 X;
++      float3 Y;
++      if (alpha_x == alpha_y) {
++        make_orthonormals(N, &X, &Y);
++      }
++      else {
++        make_orthonormals_tangent(N, bsdf->T, &X, &Y);
++      }
++      glint_factor = microfacet_glint_factor(
++          glint, make_float3(dot(X, H), dot(Y, H), cos_NH), alpha_x, alpha_y);
++    }
++  }
++
+   *pdf = common * lobe_pdf / (1.0f + lambdaI);
+-  return (is_transmission ? coeff.transmittance : coeff.reflectance) * common /
++  return (is_transmission ? coeff.transmittance : coeff.reflectance) * common * glint_factor /
+          (1.0f + lambdaO + lambdaI);
+ }
+ 
+@@ -1054,6 +1096,13 @@ ccl_device int bsdf_microfacet_sample(KernelGlobals kg,
+ 
+     *pdf *= common / (1.0f + lambdaI);
+     *eval *= common / (1.0f + lambdaI + lambdaO);
++
++    if (!do_refract) {
++      const ccl_private MicrofacetGlint *glint = microfacet_glint(bsdf);
++      if (glint) {
++        *eval *= microfacet_glint_factor(glint, local_H, alpha_x, alpha_y);
++      }
++    }
+   }
+ 
+   *sampled_roughness = make_float2(alpha_x, alpha_y);
+@@ -1073,6 +1122,7 @@ ccl_device void bsdf_microfacet_setup_fresnel_conductor(KernelGlobals kg,
+                                                         const bool preserve_energy)
+ {
+   bsdf->fresnel_type = MicrofacetFresnel::CONDUCTOR;
++  bsdf->has_glint = 0;
+   bsdf->fresnel = fresnel;
+   bsdf->sample_weight *= average(bsdf_microfacet_estimate_albedo(kg, wi, bsdf, true, true));
+ 
+@@ -1090,6 +1140,7 @@ ccl_device void bsdf_microfacet_setup_fresnel_generalized_schlick(
+ {
+   fresnel->f0 = saturate(fresnel->f0);
+   bsdf->fresnel_type = MicrofacetFresnel::GENERALIZED_SCHLICK;
++  bsdf->has_glint = 0;
+   bsdf->fresnel = fresnel;
+   bsdf->sample_weight *= average(bsdf_microfacet_estimate_albedo(kg, wi, bsdf, true, true));
+ 
+@@ -1135,6 +1186,8 @@ ccl_device void bsdf_microfacet_setup_fresnel_f82_tint(KernelGlobals kg,
+   }
+ 
+   bsdf->fresnel_type = MicrofacetFresnel::F82_TINT;
++
++  bsdf->has_glint = 0;
+   bsdf->fresnel = fresnel;
+   bsdf->sample_weight *= average(bsdf_microfacet_estimate_albedo(kg, wi, bsdf, true, true));
+ 
+@@ -1161,6 +1214,7 @@ ccl_device void bsdf_microfacet_setup_fresnel_dielectric(KernelGlobals kg,
+                                                          const float3 wi)
+ {
+   bsdf->fresnel_type = MicrofacetFresnel::DIELECTRIC;
++  bsdf->has_glint = 0;
+   bsdf->sample_weight *= average(bsdf_microfacet_estimate_albedo(kg, wi, bsdf, true, true));
+ 
+   const float Fss = fresnel_dielectric_Fss(bsdf->ior);
+@@ -1184,6 +1238,8 @@ ccl_device int bsdf_microfacet_ggx_setup(ccl_private MicrofacetBsdf *bsdf)
+   bsdf->alpha_y = saturatef(bsdf->alpha_y);
+ 
+   bsdf->fresnel_type = MicrofacetFresnel::NONE;
++
++  bsdf->has_glint = 0;
+   bsdf->energy_scale = 1.0f;
+   bsdf->type = CLOSURE_BSDF_MICROFACET_GGX_ID;
+ 
+@@ -1196,6 +1252,8 @@ ccl_device int bsdf_microfacet_ggx_refraction_setup(ccl_private MicrofacetBsdf *
+   bsdf->alpha_y = saturatef(bsdf->alpha_y);
+ 
+   bsdf->fresnel_type = MicrofacetFresnel::NONE;
++
++  bsdf->has_glint = 0;
+   bsdf->energy_scale = 1.0f;
+   bsdf->type = CLOSURE_BSDF_MICROFACET_GGX_REFRACTION_ID;
+ 
+@@ -1208,6 +1266,8 @@ ccl_device int bsdf_microfacet_ggx_glass_setup(ccl_private MicrofacetBsdf *bsdf)
+   bsdf->alpha_y = saturatef(bsdf->alpha_y);
+ 
+   bsdf->fresnel_type = MicrofacetFresnel::DIELECTRIC;
++
++  bsdf->has_glint = 0;
+   bsdf->energy_scale = 1.0f;
+   bsdf->type = CLOSURE_BSDF_MICROFACET_GGX_GLASS_ID;
+ 
+@@ -1260,6 +1320,8 @@ ccl_device int bsdf_microfacet_beckmann_setup(ccl_private MicrofacetBsdf *bsdf)
+   bsdf->alpha_y = saturatef(bsdf->alpha_y);
+ 
+   bsdf->fresnel_type = MicrofacetFresnel::NONE;
++
++  bsdf->has_glint = 0;
+   bsdf->type = CLOSURE_BSDF_MICROFACET_BECKMANN_ID;
+ 
+   return SR_BSDF | bsdf_microfacet_eval_flag(bsdf);
+@@ -1271,6 +1333,8 @@ ccl_device int bsdf_microfacet_beckmann_refraction_setup(ccl_private MicrofacetB
+   bsdf->alpha_y = saturatef(bsdf->alpha_y);
+ 
+   bsdf->fresnel_type = MicrofacetFresnel::NONE;
++
++  bsdf->has_glint = 0;
+   bsdf->type = CLOSURE_BSDF_MICROFACET_BECKMANN_REFRACTION_ID;
+ 
+   return SR_BSDF | SR_BSDF_HAS_TRANSMISSION | bsdf_microfacet_eval_flag(bsdf);
+@@ -1282,6 +1346,8 @@ ccl_device int bsdf_microfacet_beckmann_glass_setup(ccl_private MicrofacetBsdf *
+   bsdf->alpha_y = saturatef(bsdf->alpha_y);
+ 
+   bsdf->fresnel_type = MicrofacetFresnel::DIELECTRIC;
++
++  bsdf->has_glint = 0;
+   bsdf->type = CLOSURE_BSDF_MICROFACET_BECKMANN_GLASS_ID;
+ 
+   return SR_BSDF | SR_BSDF_HAS_TRANSMISSION | bsdf_microfacet_eval_flag(bsdf);
+@@ -1335,6 +1401,8 @@ ccl_device void bsdf_dielectric_tint_setup(KernelGlobals kg,
+   }
+ 
+   bsdf->fresnel_type = MicrofacetFresnel::DIELECTRIC_TINT;
++
++  bsdf->has_glint = 0;
+   bsdf->fresnel = fresnel;
+   bsdf->sample_weight *= average(bsdf_microfacet_estimate_albedo(kg, sd->wi, bsdf, true, true));
+ 
+@@ -1475,6 +1543,7 @@ ccl_device_inline void bsdf_thin_glass_transmission_setup(KernelGlobals kg,
+     bsdf->alpha_x = bsdf->alpha_y = transmission_alpha;
+     bsdf->ior = 1.0f;
+     bsdf->fresnel_type = MicrofacetFresnel::NONE;
++    bsdf->has_glint = 0;
+     bsdf->energy_scale = 1.0f;
+     bsdf->type = CLOSURE_BSDF_THIN_GLASS_TRANSMISSION_ID;
+     sd->runtime_flag |= (SR_BSDF | SR_BSDF_HAS_TRANSMISSION | bsdf_microfacet_eval_flag(bsdf));
+diff --git a/intern/cycles/kernel/closure/bsdf_microfacet_glint.h b/intern/cycles/kernel/closure/bsdf_microfacet_glint.h
+new file mode 100644
+index 0000000..308bb66
+--- /dev/null
++++ b/intern/cycles/kernel/closure/bsdf_microfacet_glint.h
+@@ -0,0 +1,182 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++/* Glints: a stochastic microfacet distribution made of discrete flakes.
++ *
++ * The surface is covered with flakes, one per square of side "Glint Size". Every flake has a
++ * normal drawn from the smooth GGX distribution of the closure. Within the footprint of a pixel,
++ * only the flakes whose normal falls into the same small bin of slope space as the half vector
++ * reflect light towards the camera. Their count follows a binomial law, sampled
++ * deterministically per (cell, slope bin) with the gated Gaussian of
++ * "Real-Time Rendering of Glinty Appearances using Distributed Binomial Laws on Anisotropic
++ * Grids" (Deliot and Belcour, 2023). The ratio between that count and its expectation
++ * multiplies the smooth BSDF, so on average the result is the smooth BSDF: no energy is added or
++ * lost, the light is only gathered into sparkles.
++ *
++ * Footprints wider than one flake select a coarser level of a grid pyramid (four times as many
++ * flakes per cell at every level). With many flakes the count is close to its expectation, so
++ * glints fade into the smooth highlight with distance, in reflections and after rough bounces
++ * (ray differentials widen with roughness). */
++
++#pragma once
++
++#include "util/hash.h"
++#include "util/math.h"
++
++CCL_NAMESPACE_BEGIN
++
++/* Stored right after the Fresnel data of a microfacet closure. Only 4-byte members, so it can
++ * follow any Fresnel struct without padding. */
++struct MicrofacetGlint {
++  /* Surface coordinates in flake units (object space, dominant axis projection). */
++  float co_x, co_y;
++  /* Pixel footprint diameter in flake units. */
++  float footprint;
++  /* Flakes per projected cell of side one: corrects the projection of slanted surfaces. */
++  float flake_scale;
++  /* Width of a slope space bin, in the slope space stretched by the roughness. */
++  float bin_width;
++  /* 0 smooth BSDF, 1 full glints. */
++  float weight;
++  uint seed;
++};
++
++/* User "Glint Density" in 0..1 to the share of the distribution reflected by a single flake at
++ * the peak of the distribution: 0.001 (rare, very bright sparkles) .. 1 (smooth). */
++ccl_device_inline float microfacet_glint_bin_width(const float density)
++{
++  const float ratio = expf(3.0f * M_LN10_F * (saturatef(density) - 1.0f));
++  return sqrtf(M_PI_F * ratio);
++}
++
++/* Count of flakes reflecting, divided by its expectation. n flakes, each one reflects with
++ * probability p. Gated Gaussian approximation of the binomial law: no flake with probability
++ * (1 - p)^n, otherwise 1 + N((n - 1) p, (n - 1) p (1 - p)). */
++ccl_device_inline float microfacet_glint_count_ratio(const float n, const float p, const uint h)
++{
++  const float np = n * p;
++  if (!(np > 1e-5f)) {
++    /* Too rare to show up: anything else would only be fireflies. */
++    return 1.0f;
++  }
++  if (np > 1e4f) {
++    /* Relative deviation below 1%. */
++    return 1.0f;
++  }
++
++  const float log_none = (p < 1e-3f) ? -p * (1.0f + 0.5f * p) : logf(1.0f - p);
++  const float x = n * log_none;
++  const float p_any = (x > -1e-3f) ? -x * (1.0f + 0.5f * x) : 1.0f - expf(x);
++
++  const float u0 = hash_uint_to_float(h);
++  if (u0 >= p_any) {
++    return 0.0f;
++  }
++
++  const float mu = fmaxf(n - 1.0f, 0.0f) * p;
++  const float sigma = sqrtf(mu * (1.0f - p));
++
++  /* Box-Muller. */
++  const float u1 = fmaxf(hash_uint2_to_float(h, 0x9e3779b9u), 1e-7f);
++  const float u2 = hash_uint2_to_float(h, 0x7f4a7c15u);
++  const float z = sqrtf(-2.0f * logf(u1)) * cosf(M_2PI_F * u2);
++
++  const float count = fmaxf(1.0f + mu + sigma * z, 0.0f);
++  return count / (p_any * (1.0f + mu));
++}
++
++/* Factor for the smooth BSDF at the half vector H, given in the local frame of the closure. */
++ccl_device float microfacet_glint_factor(const ccl_private MicrofacetGlint *glint,
++                                         const float3 local_H,
++                                         const float alpha_x,
++                                         const float alpha_y)
++{
++  if (!(glint->weight > 0.0f) || !(local_H.z > 1e-4f)) {
++    return 1.0f;
++  }
++
++  /* Slope of the half vector, stretched so that the distribution is the standard one. */
++  const float inv_z = 1.0f / local_H.z;
++  const float sx = local_H.x * inv_z / fmaxf(alpha_x, 1e-4f);
++  const float sy = local_H.y * inv_z / fmaxf(alpha_y, 1e-4f);
++
++  const float w = glint->bin_width;
++  const float bx = sx / w - 0.5f;
++  const float by = sy / w - 0.5f;
++  const float bfx = floorf(bx);
++  const float bfy = floorf(by);
++  /* Very steep slopes: nothing reflects there anyway. */
++  if (!(fabsf(bfx) < 1e6f && fabsf(bfy) < 1e6f)) {
++    return 1.0f;
++  }
++  const int bin_x = int(bfx);
++  const int bin_y = int(bfy);
++  const float tbx = bx - bfx;
++  const float tby = by - bfy;
++
++  /* Probability of a flake normal falling into each of the four bins around H. */
++  float bin_p[4];
++  float bin_w[4];
++  for (int k = 0; k < 4; k++) {
++    const int ix = bin_x + (k & 1);
++    const int iy = bin_y + (k >> 1);
++    const float cx = (float(ix) + 0.5f) * w;
++    const float cy = (float(iy) + 0.5f) * w;
++    const float r = 1.0f + sqr(cx) + sqr(cy);
++    bin_p[k] = fminf(sqr(w) * M_1_PI_F / sqr(r), 0.999f);
++    bin_w[k] = ((k & 1) ? tbx : 1.0f - tbx) * ((k >> 1) ? tby : 1.0f - tby);
++  }
++
++  /* Level of the grid pyramid matching the footprint. */
++  const float level = log2f(fmaxf(glint->footprint, 1.0f));
++  const float level_floor = floorf(level);
++  const float level_t = level - level_floor;
++  if (level_floor > 40.0f) {
++    return 1.0f;
++  }
++
++  float factor = 0.0f;
++  for (int l = 0; l < 2; l++) {
++    const float level_weight = l ? level_t : 1.0f - level_t;
++    if (!(level_weight > 0.0f)) {
++      continue;
++    }
++    const int lev = int(level_floor) + l;
++    const float cell = exp2f(float(lev));
++    const float n = sqr(cell) * glint->flake_scale;
++
++    const float qx = glint->co_x / cell - 0.5f;
++    const float qy = glint->co_y / cell - 0.5f;
++    const float qfx = floorf(qx);
++    const float qfy = floorf(qy);
++    const float tqx = qx - qfx;
++    const float tqy = qy - qfy;
++    /* Wraps around for huge coordinates, which only repeats the pattern. */
++    const uint cell_x = uint(int(fmodf(qfx, 16777216.0f)));
++    const uint cell_y = uint(int(fmodf(qfy, 16777216.0f)));
++    const uint level_seed = hash_uint2(glint->seed, uint(lev));
++
++    for (int c = 0; c < 4; c++) {
++      const float cell_weight = ((c & 1) ? tqx : 1.0f - tqx) * ((c >> 1) ? tqy : 1.0f - tqy);
++      if (!(cell_weight > 0.0f)) {
++        continue;
++      }
++      const uint cell_hash = hash_uint3(cell_x + uint(c & 1), cell_y + uint(c >> 1), level_seed);
++      float sum = 0.0f;
++      for (int k = 0; k < 4; k++) {
++        if (!(bin_w[k] > 0.0f)) {
++          continue;
++        }
++        const uint h = hash_uint3(
++            cell_hash, uint(bin_x + (k & 1)), uint(bin_y + (k >> 1)) ^ 0x5bd1e995u);
++        sum += bin_w[k] * microfacet_glint_count_ratio(n, bin_p[k], h);
++      }
++      factor += level_weight * cell_weight * sum;
++    }
++  }
++
++  return 1.0f + glint->weight * (factor - 1.0f);
++}
++
++CCL_NAMESPACE_END
+diff --git a/intern/cycles/kernel/osl/shaders/node_principled_bsdf.osl b/intern/cycles/kernel/osl/shaders/node_principled_bsdf.osl
+index 5c72706..997101e 100644
+--- a/intern/cycles/kernel/osl/shaders/node_principled_bsdf.osl
++++ b/intern/cycles/kernel/osl/shaders/node_principled_bsdf.osl
+@@ -38,6 +38,10 @@ shader node_principled_bsdf(string distribution = "multi_ggx",
+                             int ThinWall = 0,
+                             float ThinFilmThickness = 0.0,
+                             float ThinFilmIOR = 1.33,
++                            /* Glints are only available with SVM. */
++                            float GlintWeight = 0.0,
++                            float GlintSize = 0.002,
++                            float GlintDensity = 0.5,
+                             normal Normal = N,
+                             normal CoatNormal = N,
+                             normal Tangent = normalize(dPdu),
+diff --git a/intern/cycles/kernel/svm/closure.h b/intern/cycles/kernel/svm/closure.h
+index 81d7283..eb3e12f 100644
+--- a/intern/cycles/kernel/svm/closure.h
++++ b/intern/cycles/kernel/svm/closure.h
+@@ -26,6 +26,72 @@ CCL_NAMESPACE_BEGIN
+ 
+ /* Closure Nodes */
+ 
++/* Glints of the Principled BSDF: surface coordinates and pixel footprint in flake units. The
++ * flakes are attached to the object, so they do not swim when it moves. One of the three object
++ * space planes is used, chosen by the geometric normal. */
++ccl_device_inline bool principled_glint_setup(KernelGlobals kg,
++                                              const ccl_private ShaderData *sd,
++                                              const ccl_private float *ccl_restrict stack,
++                                              const ccl_global SVMNodePrincipledBsdfData &data,
++                                              ccl_private MicrofacetGlint *glint)
++{
++  const float weight = saturatef(stack_load(stack, data.glint_weight));
++  const float size = stack_load(stack, data.glint_size);
++  if (!(weight > 0.0f) || !(size > 1e-7f) || sd->object == OBJECT_NONE) {
++    return false;
++  }
++
++  float3 P = sd->P;
++  object_inverse_position_transform(kg, sd, &P);
++  float3 Ng = sd->Ng;
++  object_inverse_normal_transform(kg, sd, &Ng);
++
++  /* Object units per world unit, so that the size is in world units also on scaled objects. */
++  float3 T;
++  float3 B;
++  make_orthonormals(sd->Ng, &T, &B);
++  object_inverse_dir_transform(kg, sd, &T);
++  const float inv_scale = len(T);
++  if (!(inv_scale > 0.0f)) {
++    return false;
++  }
++  const float to_flakes = 1.0f / (size * inv_scale);
++
++  const float3 an = fabs(Ng);
++  int axis;
++  float n_axis;
++  if (an.x >= an.y && an.x >= an.z) {
++    axis = 0;
++    n_axis = an.x;
++    glint->co_x = P.y * to_flakes;
++    glint->co_y = P.z * to_flakes;
++  }
++  else if (an.y >= an.z) {
++    axis = 1;
++    n_axis = an.y;
++    glint->co_x = P.z * to_flakes;
++    glint->co_y = P.x * to_flakes;
++  }
++  else {
++    axis = 2;
++    n_axis = an.z;
++    glint->co_x = P.x * to_flakes;
++    glint->co_y = P.y * to_flakes;
++  }
++  n_axis = fmaxf(n_axis, 0.5f);
++
++  /* The projection shrinks the surface along its slope: more flakes per projected cell and a
++   * smaller projected footprint. */
++  glint->footprint = sd->dP / size * sqrtf(n_axis);
++  glint->flake_scale = 1.0f / n_axis;
++  glint->bin_width = microfacet_glint_bin_width(stack_load(stack, data.glint_density));
++  glint->weight = weight;
++  glint->seed = hash_uint2(uint(axis) + 1u,
++                           __float_as_uint(object_random_number(kg, sd->object)));
++  return true;
++}
++
++
+ ccl_device_inline int svm_node_closure_bsdf_skip(int offset, const uint type)
+ {
+   switch (type) {
+@@ -257,6 +323,11 @@ ccl_device
+       const bool refractive_caustics = true;
+ #endif
+ 
++      /* Glints of the metallic and specular reflections. */
++      MicrofacetGlint glint;
++      const bool use_glint = principled_glint_setup(kg, sd, stack, data, &glint);
++      const int glint_extra = use_glint ? int(sizeof(MicrofacetGlint)) : 0;
++
+       /* Metallic component */
+       const float metallic = saturatef(stack_load(stack, data.metallic));
+       if (metallic > CLOSURE_WEIGHT_CUTOFF) {
+@@ -265,7 +336,8 @@ ccl_device
+               sd, sizeof(MicrofacetBsdf), metallic * weight);
+           ccl_private FresnelF82Tint *fresnel =
+               (bsdf != nullptr) ?
+-                  (ccl_private FresnelF82Tint *)closure_alloc_extra(sd, sizeof(FresnelF82Tint)) :
++                  (ccl_private FresnelF82Tint *)closure_alloc_extra(
++                      sd, sizeof(FresnelF82Tint) + glint_extra) :
+                   nullptr;
+ 
+           if (bsdf && fresnel) {
+@@ -285,6 +357,10 @@ ccl_device
+             sd->runtime_flag |= bsdf_microfacet_ggx_setup(bsdf);
+             const bool is_multiggx = (distribution == CLOSURE_BSDF_MICROFACET_MULTI_GGX_GLASS_ID);
+             bsdf_microfacet_setup_fresnel_f82_tint(kg, bsdf, sd->wi, fresnel, f82, is_multiggx);
++            if (use_glint) {
++              *(ccl_private MicrofacetGlint *)(fresnel + 1) = glint;
++              bsdf->has_glint = 1;
++            }
+           }
+         }
+         /* Attenuate other components */
+@@ -377,7 +453,7 @@ ccl_device
+             sd, sizeof(MicrofacetBsdf), weight);
+         ccl_private FresnelGeneralizedSchlick *fresnel =
+             (bsdf != nullptr) ? (ccl_private FresnelGeneralizedSchlick *)closure_alloc_extra(
+-                                    sd, sizeof(FresnelGeneralizedSchlick)) :
++                                    sd, sizeof(FresnelGeneralizedSchlick) + glint_extra) :
+                                 nullptr;
+ 
+         if (bsdf && fresnel) {
+@@ -398,6 +474,10 @@ ccl_device
+           const bool is_multiggx = (distribution == CLOSURE_BSDF_MICROFACET_MULTI_GGX_GLASS_ID);
+           bsdf_microfacet_setup_fresnel_generalized_schlick(
+               kg, bsdf, sd->wi, fresnel, is_multiggx);
++          if (use_glint) {
++            *(ccl_private MicrofacetGlint *)(fresnel + 1) = glint;
++            bsdf->has_glint = 1;
++          }
+ 
+           /* Attenuate lower layers */
+           const Spectrum albedo = closure_layer_albedo(kg, sd, (ccl_private ShaderClosure *)bsdf);
+diff --git a/intern/cycles/kernel/svm/node_types.h b/intern/cycles/kernel/svm/node_types.h
+index e15a07c..a866287 100644
+--- a/intern/cycles/kernel/svm/node_types.h
++++ b/intern/cycles/kernel/svm/node_types.h
+@@ -1245,6 +1245,10 @@ struct SVMNodePrincipledBsdfData {
+   SVMInputFloat thin_film_ior;
+   /* Thin wall. */
+   SVMInputInt thin_wall;
++  /* Glints. */
++  SVMInputFloat glint_weight;
++  SVMInputFloat glint_size;
++  SVMInputFloat glint_density;
+ };
+ static_assert(alignof(SVMNodePrincipledBsdfData) <= alignof(uint));
+ static_assert(sizeof(SVMNodePrincipledBsdfData) % sizeof(uint) == 0);
+diff --git a/intern/cycles/scene/shader_nodes.cpp b/intern/cycles/scene/shader_nodes.cpp
+index b81da17..a476003 100644
+--- a/intern/cycles/scene/shader_nodes.cpp
++++ b/intern/cycles/scene/shader_nodes.cpp
+@@ -2757,6 +2757,10 @@ NODE_DEFINE(PrincipledBsdfNode)
+   SOCKET_IN_FLOAT(thin_film_thickness, "Thin Film Thickness", 0.0f);
+   SOCKET_IN_FLOAT(thin_film_ior, "Thin Film IOR", 1.33f);
+ 
++  SOCKET_IN_FLOAT(glint_weight, "Glint Weight", 0.0f);
++  SOCKET_IN_FLOAT(glint_size, "Glint Size", 0.002f);
++  SOCKET_IN_FLOAT(glint_density, "Glint Density", 0.5f);
++
+   SOCKET_IN_FLOAT(surface_mix_weight, "SurfaceMixWeight", 0.0f, SocketType::SVM_INTERNAL);
+ 
+   SOCKET_OUT_CLOSURE(BSDF, "BSDF");
+@@ -2819,6 +2823,12 @@ void PrincipledBsdfNode::simplify_settings(Scene * /* scene */)
+     disconnect_unused_input("Transmission Dispersion Scale");
+     disconnect_unused_input("Transmission Dispersion Abbe Number");
+   }
++
++  if (!has_nonzero_weight("Glint Weight")) {
++    disconnect_unused_input("Glint Weight");
++    disconnect_unused_input("Glint Size");
++    disconnect_unused_input("Glint Density");
++  }
+ }
+ 
+ bool PrincipledBsdfNode::has_surface_transparent()
+@@ -2961,6 +2971,10 @@ void PrincipledBsdfNode::compile(SVMCompiler &compiler)
+           .thin_film_ior = compiler.input_float("Thin Film IOR"),
+           /* Thin wall. */
+           .thin_wall = compiler.input_int("Thin Wall"),
++          /* Glints. */
++          .glint_weight = compiler.input_float("Glint Weight"),
++          .glint_size = compiler.input_float("Glint Size"),
++          .glint_density = compiler.input_float("Glint Density"),
+       });
+ }
+ 
+diff --git a/intern/cycles/scene/shader_nodes.h b/intern/cycles/scene/shader_nodes.h
+index fd77c9c..1c97bf8 100644
+--- a/intern/cycles/scene/shader_nodes.h
++++ b/intern/cycles/scene/shader_nodes.h
+@@ -601,6 +601,9 @@ class PrincipledBsdfNode : public BsdfBaseNode {
+   NODE_SOCKET_API(float, surface_mix_weight)
+   NODE_SOCKET_API(float, thin_film_thickness)
+   NODE_SOCKET_API(float, thin_film_ior)
++  NODE_SOCKET_API(float, glint_weight)
++  NODE_SOCKET_API(float, glint_size)
++  NODE_SOCKET_API(float, glint_density)
+ 
+  public:
+   void attributes(Shader *shader, AttributeRequestSet *attributes) override;
+diff --git a/source/blender/gpu/shaders/material/gpu_shader_material_principled.bsl.hh b/source/blender/gpu/shaders/material/gpu_shader_material_principled.bsl.hh
+index 373e7e0..caeacd3 100644
+--- a/source/blender/gpu/shaders/material/gpu_shader_material_principled.bsl.hh
++++ b/source/blender/gpu/shaders/material/gpu_shader_material_principled.bsl.hh
+@@ -105,6 +105,9 @@ void node_bsdf_principled(float4 base_color,
+                           const float emission_strength,
+                           const float /*thin_film_thickness*/,
+                           const float /*thin_film_ior*/,
++                          const float /*glint_weight*/,
++                          const float /*glint_size*/,
++                          const float /*glint_density*/,
+                           const float do_multiscatter,
+                           const float subsurface_random_walk_radius_scale,
+                           [[resource_table]] KernelGlobals &kg,
+diff --git a/source/blender/nodes/shader/nodes/node_shader_bsdf_principled.cc b/source/blender/nodes/shader/nodes/node_shader_bsdf_principled.cc
+index c41d687..68a74fe 100644
+--- a/source/blender/nodes/shader/nodes/node_shader_bsdf_principled.cc
++++ b/source/blender/nodes/shader/nodes/node_shader_bsdf_principled.cc
+@@ -341,6 +341,37 @@ static void node_declare(NodeDeclarationBuilder &b)
+       .max(1000.0f)
+       .description("Index of refraction (IOR) of the thin film");
+ #define SOCK_THIN_FILM_IOR_ID 33
++
++  /* Panel for Glint settings. */
++  PanelDeclarationBuilder &glint = b.add_panel("Glints"_ustr).default_closed(true);
++  glint.add_input<decl::Float>("Glint Weight"_ustr)
++      .default_value(0.0f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .short_label("Weight"_ustr)
++      .description(
++          "Amount of sparkles: the specular and metallic reflections are made of discrete flakes, "
++          "each one reflecting light only into its own direction. Cycles only");
++#define SOCK_GLINT_WEIGHT_ID 34
++  glint.add_input<decl::Float>("Glint Size"_ustr)
++      .default_value(0.002f)
++      .min(0.00001f)
++      .max(1.0f)
++      .subtype(PROP_DISTANCE)
++      .short_label("Size"_ustr)
++      .description("Size of the flakes, attached to the object");
++#define SOCK_GLINT_SIZE_ID 35
++  glint.add_input<decl::Float>("Glint Density"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .short_label("Density"_ustr)
++      .description(
++          "Share of flakes catching the light: low gives rare, very bright sparkles, high gives "
++          "many faint ones that blend into the smooth highlight");
++#define SOCK_GLINT_DENSITY_ID 36
+ }
+ 
+ static void node_shader_init_principled(bNodeTree * /*ntree*/, bNode *node)
