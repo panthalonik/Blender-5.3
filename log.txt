@@ -1,0 +1,24 @@
+PASS Height Blend node exists
+D:\a\Blender-5.3\Blender-5.3\tests\material_nodes.py:44: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  mat.use_nodes = True
+00:00.844  render           | Saved: 'C:\t\out\height_blend.exr'
+height blend max error 0.0029565692
+FAIL Height Blend: factor and height match the formula across the mask
+PASS Height Blend: mask 0 = A, 1 = B
+00:00.906  render           | Saved: 'C:\t\out\height_blend_sharp.exr'
+PASS Height Blend: transition 0 is a sharp edge
+PASS anti-tiling properties exist
+PASS anti-tiling panel registered
+Traceback (most recent call last):
+  File "D:\a\Blender-5.3\Blender-5.3\tests\material_nodes.py", line 152, in <module>
+    sc, mat, tex = tex_scene(grad)
+                   ~~~~~~~~~^^^^^^
+  File "D:\a\Blender-5.3\Blender-5.3\tests\material_nodes.py", line 133, in tex_scene
+    tex.image = image
+    ^^^^^^^^^
+ReferenceError: StructRNA of type Image has been removed
+
+Error: script failed, file: 'tests/material_nodes.py', exiting.
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-13 13:17:09)
+
+Blender quit
