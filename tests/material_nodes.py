@@ -94,11 +94,15 @@ img = render(sc, "height_blend")
 h, w = img.shape[:2]
 errs = []
 for col in (16, 64, 100, 128, 156, 200, 240):
-    f = (col + 0.5) / w
-    rf, rh = height_blend_ref(f, 0.3, 0.35, 0.1)
-    errs.append(max(abs(img[h // 2, col, 0] - rf), abs(img[h // 2, col, 1] - rh)))
+    # the pixel averages the mask over its width: compare with the range of the formula there
+    refs = [height_blend_ref((col + d) / w, 0.3, 0.35, 0.1) for d in np.linspace(0.0, 1.0, 21)]
+    rf = [r[0] for r in refs]
+    rh = [r[1] for r in refs]
+    e_f = max(0.0, min(rf) - img[h // 2, col, 0], img[h // 2, col, 0] - max(rf))
+    e_h = max(0.0, min(rh) - img[h // 2, col, 1], img[h // 2, col, 1] - max(rh))
+    errs.append(max(e_f, e_h))
 print("height blend max error", max(errs), flush=True)
-check(max(errs) < 2e-3, "Height Blend: factor and height match the formula across the mask")
+check(max(errs) < 1e-3, "Height Blend: factor and height match the formula across the mask")
 check(img[h // 2, 2, 0] < 1e-4 and img[h // 2, w - 3, 0] > 1 - 1e-4, "Height Blend: mask 0 = A, 1 = B")
 # Sharp edge: transition 0 gives only 0 or 1
 hb.inputs["Transition"].default_value = 0.0
@@ -127,10 +131,17 @@ def make_image(name, fn, size=64):
     return im
 
 
+IMAGES = {
+    "grad": lambda u, v: np.stack([u, v, np.zeros_like(u)], -1),
+    "tilt": lambda u, v: np.stack([np.full_like(u, 0.75), np.full_like(u, 0.5),
+                                   np.full_like(u, 0.933)], -1),
+}
+
+
 def tex_scene(image, projection='FLAT', extension='REPEAT', normal_map=False, scale=4.0):
-    sc, mat, nt, e = scene_with_plane()
+    sc, mat, nt, e = scene_with_plane()        # resets the file: make the image afterwards
     tex = nt.nodes.new("ShaderNodeTexImage")
-    tex.image = image
+    tex.image = make_image(image, IMAGES[image])
     tex.projection = projection
     tex.extension = extension
     tex.interpolation = 'Closest'
@@ -148,8 +159,7 @@ def tex_scene(image, projection='FLAT', extension='REPEAT', normal_map=False, sc
     return sc, mat, tex
 
 
-grad = make_image("grad", lambda u, v: np.stack([u, v, np.zeros_like(u)], -1))
-sc, mat, tex = tex_scene(grad)
+sc, mat, tex = tex_scene("grad")
 plain = render(sc, "at_plain")
 mat.anti_tiling.enabled = True
 hexed = render(sc, "at_hex")
@@ -181,10 +191,8 @@ ext = render(sc, "at_extend")
 check(float(np.abs(ext - plain_ext).max()) < 1e-5, "anti-tiling: Extend textures unchanged")
 
 # Normal maps: a constant tilted normal turns with the tiles (only when it feeds a Normal Map node).
-tilt = make_image("tilt", lambda u, v: np.stack([np.full_like(u, 0.75), np.full_like(u, 0.5),
-                                                  np.full_like(u, 0.933)], -1))
 for nm in (False, True):
-    sc, mat, tex = tex_scene(tilt, normal_map=nm)
+    sc, mat, tex = tex_scene("tilt", normal_map=nm)
     mat.anti_tiling.enabled = True
     img = render(sc, f"at_normal_{int(nm)}")
     nx = img[..., 0] * 2 - 1
@@ -201,7 +209,7 @@ for nm in (False, True):
         check(spread < 1e-3, "anti-tiling: colour textures are not turned like normals")
 
 # Box projection
-sc, mat, tex = tex_scene(grad, projection='BOX')
+sc, mat, tex = tex_scene("grad", projection='BOX')
 plain = render(sc, "at_box_plain")
 mat.anti_tiling.enabled = True
 boxed = render(sc, "at_box")
