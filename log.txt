@@ -1,0 +1,6 @@
+00:04.781  render           | Saved: 'C:\t\out\anti_tiling_off.png'
+00:08.484  render           | Saved: 'C:\t\out\anti_tiling_on.png'
+saved compare
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-13 13:17:09)
+
+Blender quit
