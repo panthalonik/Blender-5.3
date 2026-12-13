@@ -1,0 +1,42 @@
+PASS Glint Weight defaults to 0
+D:\a\Blender-5.3\Blender-5.3\tests\glints.py:31: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  mat.use_nodes = True
+PASS Glint Size defaults to 2 mm
+PASS Glint Density defaults to 0.5
+00:01.421  render           | Saved: 'C:\t\out\smooth.exr'
+00:01.765  render           | Saved: 'C:\t\out\glint.exr'
+smooth mean 0.08106 rel std 0.0005  0.19 s
+glint  mean 0.08150 rel std 0.8717  0.34 s
+PASS the sun highlight is visible without glints
+PASS without glints the plane is uniform
+PASS glints keep the energy: mean ratio 1.0054
+PASS glints make sparkles: relative std 0.872
+PASS sparkles are much brighter than the smooth highlight
+00:02.234  render           | Saved: 'C:\t\out\half.exr'
+PASS weight 0.5 halves the sparkles: 0.437 vs 0.872
+00:02.531  render           | Saved: 'C:\t\out\density0.exr'
+00:03.000  render           | Saved: 'C:\t\out\density08.exr'
+density 0 rel std 2.473, 0.3 0.872, 0.8 0.161
+PASS lower density gives stronger sparkles
+PASS energy at density 0 and 0.8: 0.982, 0.999
+00:03.734  render           | Saved: 'C:\t\out\far.exr'
+PASS flakes far below the pixel size give the smooth highlight: 0.003
+PASS and the same energy: 1.0000
+00:04.125  render           | Saved: 'C:\t\out\glint_seed7.exr'
+PASS the same sparkles with another sampling seed: correlation 0.998
+00:04.484  render           | Saved: 'C:\t\out\moved.exr'
+PASS moving the object and camera together keeps the sparkles: diff 0.0000
+00:04.859  render           | Saved: 'C:\t\out\object_moved.exr'
+PASS moving only the object moves the sparkles: correlation -0.006
+00:05.218  render           | Saved: 'C:\t\out\metal_glint.exr'
+00:05.390  render           | Saved: 'C:\t\out\metal_smooth.exr'
+PASS metallic glints: rel std 0.872, mean ratio 1.0054
+00:10.531  render           | Saved: 'C:\t\out\demo_no_glints.png'
+00:20.000  render           | Saved: 'C:\t\out\demo_glints.png'
+00:28.218  render           | Saved: 'C:\t\out\demo_glints_sparse.png'
+demo render time: smooth 5.0 s, glints 9.4 s (1.86x), sparse 8.1 s
+PASS glints cost less than 3x render time: 1.86x
+FAILURES: none
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-13 17:06:59)
+
+Blender quit
