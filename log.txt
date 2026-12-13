@@ -1,0 +1,39 @@
+PASS Height Blend node exists
+D:\a\Blender-5.3\Blender-5.3\tests\material_nodes.py:44: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  mat.use_nodes = True
+00:01.157  render           | Saved: 'C:\t\out\height_blend.exr'
+height blend max error 1.1920928966180355e-08
+PASS Height Blend: factor and height match the formula across the mask
+PASS Height Blend: mask 0 = A, 1 = B
+00:01.219  render           | Saved: 'C:\t\out\height_blend_sharp.exr'
+PASS Height Blend: transition 0 is a sharp edge
+PASS anti-tiling properties exist
+PASS anti-tiling panel registered
+00:01.329  render           | Saved: 'C:\t\out\at_plain.exr'
+00:01.407  render           | Saved: 'C:\t\out\at_hex.exr'
+anti-tiling mean change 0.2190
+PASS anti-tiling changes the repeating texture
+PASS anti-tiling: finite, a blend of texture values
+00:01.500  render           | Saved: 'C:\t\out\at_seed.exr'
+PASS anti-tiling: the seed changes the layout
+00:01.563  render           | Saved: 'C:\t\out\at_no_random.exr'
+PASS anti-tiling: no rotation and offset = the original
+00:01.625  render           | Saved: 'C:\t\out\at_excluded.exr'
+PASS anti-tiling: excluded node unchanged
+00:01.688  render           | Saved: 'C:\t\out\at_extend_plain.exr'
+00:01.750  render           | Saved: 'C:\t\out\at_extend.exr'
+PASS anti-tiling: Extend textures unchanged
+00:01.891  render           | Saved: 'C:\t\out\at_normal_0.exr'
+normal map False: max |xy| 0.500, angle spread 0.000
+PASS anti-tiling: colour textures are not turned like normals
+00:02.016  render           | Saved: 'C:\t\out\at_normal_1.exr'
+normal map True: max |xy| 0.500, angle spread 0.000
+PASS anti-tiling: turned normals keep their tilt
+FAIL anti-tiling: normals of a normal map turn with the tiles
+00:02.125  render           | Saved: 'C:\t\out\at_box_plain.exr'
+00:02.204  render           | Saved: 'C:\t\out\at_box.exr'
+PASS anti-tiling: box projection
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-13 13:17:09)
+
+1 failure(s)
+  anti-tiling: normals of a normal map turn with the tiles
