@@ -152,10 +152,17 @@ def tex_scene(image, projection='FLAT', extension='REPEAT', normal_map=False, sc
     nt.links.new(mp.outputs[0], tex.inputs[0])
     nt.links.new(tex.outputs["Color"], e.inputs["Color"])
     if normal_map:
+        # A used Normal Map node marks the texture as a normal map (the diffuse adds nothing: no
+        # lights, black world).
         nm = nt.nodes.new("ShaderNodeNormalMap")
         nt.links.new(tex.outputs["Color"], nm.inputs["Color"])
         bsdf = nt.nodes.new("ShaderNodeBsdfDiffuse")
-        nt.links.new(nm.outputs[0], bsdf.inputs["Normal"])     # marks the texture as a normal map
+        nt.links.new(nm.outputs[0], bsdf.inputs["Normal"])
+        add = nt.nodes.new("ShaderNodeAddShader")
+        out_node = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL')
+        nt.links.new(e.outputs[0], add.inputs[0])
+        nt.links.new(bsdf.outputs[0], add.inputs[1])
+        nt.links.new(add.outputs[0], out_node.inputs["Surface"])
     return sc, mat, tex
 
 
