@@ -1,0 +1,1519 @@
+diff --git a/intern/cycles/blender/shader.cpp b/intern/cycles/blender/shader.cpp
+index 24e3138..615e5a1 100644
+--- a/intern/cycles/blender/shader.cpp
++++ b/intern/cycles/blender/shader.cpp
+@@ -23,11 +23,13 @@
+ #include "util/task.h"
+ 
+ #include <unordered_map>
++#include <unordered_set>
+ 
+ #include "BLI_listbase.hh"
+ 
+ #include "BKE_duplilist.hh"
+ #include "BKE_image.hh"
++#include "BKE_material_anti_tiling.hh"
+ #include "IMB_imbuf_types.hh"
+ #include "BKE_node.hh"
+ #include "BKE_node_runtime.hh"
+@@ -107,6 +109,46 @@ struct HeightfieldImageNode {
+ static thread_local std::unordered_map<const ShaderNode *, HeightfieldImageNode>
+     heightfield_image_nodes;
+ 
++/* Image texture nodes of the graph being synced that the material's anti-tiling may hex tile
++ * (repeating, not UDIM, flat or box projection, not excluded), filled by add_node(). */
++static thread_local std::unordered_set<const ShaderNode *> anti_tiling_image_nodes;
++
++/* Material anti-tiling (custom build): hex tile the candidate image textures of the graph, the
++ * ones feeding a tangent space Normal Map node with their normals turned. */
++static void apply_material_anti_tiling(ShaderGraph *graph, const blender::Material &b_mat)
++{
++  const blender::bke::MaterialAntiTiling settings = blender::bke::material_anti_tiling_get(
++      &b_mat);
++  if (settings.enabled) {
++    for (ShaderNode *node : graph->nodes) {
++      if (node->type != ImageTextureNode::get_node_type() ||
++          anti_tiling_image_nodes.count(node) == 0)
++      {
++        continue;
++      }
++      ImageTextureNode *image = static_cast<ImageTextureNode *>(node);
++      bool normal_map = false;
++      for (const ShaderInput *link : image->output("Color")->links) {
++        if (link->parent->type == NormalMapNode::get_node_type() &&
++            static_cast<const NormalMapNode *>(link->parent)->get_space() ==
++                NODE_NORMAL_MAP_TANGENT &&
++            link->name() == "Color")
++        {
++          normal_map = true;
++        }
++      }
++      image->set_hex(true);
++      image->set_hex_normal_map(normal_map);
++      image->set_hex_density(settings.density);
++      image->set_hex_rotation(settings.rotation);
++      image->set_hex_offset(settings.offset);
++      image->set_hex_contrast(settings.contrast);
++      image->set_hex_seed(settings.seed);
++    }
++  }
++  anti_tiling_image_nodes.clear();
++}
++
+ static float heightfield_srgb_to_linear(const float c)
+ {
+   return (c <= 0.04045f) ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+@@ -1097,6 +1139,12 @@ static ShaderNode *add_node(Scene *scene,
+     const blender::TexMapping &b_texture_mapping = storage.base.tex_mapping;
+     get_tex_mapping(image, &b_texture_mapping);
+ 
++    if (blender::bke::node_tex_image_anti_tiling_supported(b_node) &&
++        !blender::bke::node_tex_image_anti_tiling_excluded(b_node))
++    {
++      anti_tiling_image_nodes.insert(image);
++    }
++
+     if (b_image) {
+       /* For the heightfield of the material, see heightfield_from_graph(). */
+       heightfield_image_nodes[image] = HeightfieldImageNode{b_image, b_image_user};
+@@ -1333,6 +1381,9 @@ static ShaderNode *add_node(Scene *scene,
+     nmap->set_base(NodeNormalMapBase(storage.base));
+     node = nmap;
+   }
++  else if (b_node.is_type("ShaderNodeHeightBlend"_ustr)) {
++    node = graph->create_node<HeightBlendNode>();
++  }
+   else if (b_node.is_type("ShaderNodeRadialTiling"_ustr)) {
+     const auto &storage = *static_cast<blender::NodeRadialTiling *>(b_node.storage);
+     RadialTilingNode *radial_tiling = graph->create_node<RadialTilingNode>();
+@@ -1928,7 +1979,9 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
+       /* create nodes */
+       if (b_mat.nodetree) {
+         heightfield_image_nodes.clear();
++        anti_tiling_image_nodes.clear();
+         add_nodes(scene, *b_engine, *b_data, *b_scene, b_depsgraph, graph.get(), *b_mat.nodetree);
++        apply_material_anti_tiling(graph.get(), b_mat);
+       }
+       else {
+         DiffuseBsdfNode *diffuse = graph->create_node<DiffuseBsdfNode>();
+diff --git a/intern/cycles/kernel/CMakeLists.txt b/intern/cycles/kernel/CMakeLists.txt
+index 52e3521..a58681e 100644
+--- a/intern/cycles/kernel/CMakeLists.txt
++++ b/intern/cycles/kernel/CMakeLists.txt
+@@ -95,6 +95,7 @@ set(SRC_KERNEL_SVM_HEADERS
+   svm/ramp.h
+   svm/ramp_util.h
+   svm/radial_tiling.h
++  svm/height_blend.h
+   svm/radial_tiling_shared.h
+   svm/raycast.h
+   svm/scene_time.h
+diff --git a/intern/cycles/kernel/osl/shaders/CMakeLists.txt b/intern/cycles/kernel/osl/shaders/CMakeLists.txt
+index 0e0887b..56e0add 100644
+--- a/intern/cycles/kernel/osl/shaders/CMakeLists.txt
++++ b/intern/cycles/kernel/osl/shaders/CMakeLists.txt
+@@ -82,6 +82,7 @@ set(SRC_OSL
+   node_rgb_curves.osl
+   node_rgb_ramp.osl
+   node_radial_tiling.osl
++  node_height_blend.osl
+   node_separate_color.osl
+   node_separate_xyz.osl
+   node_set_normal.osl
+diff --git a/intern/cycles/kernel/osl/shaders/node_height_blend.osl b/intern/cycles/kernel/osl/shaders/node_height_blend.osl
+new file mode 100644
+index 0000000..7255a15
+--- /dev/null
++++ b/intern/cycles/kernel/osl/shaders/node_height_blend.osl
+@@ -0,0 +1,25 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++#include "stdcycles.h"
++
++/* Height Blend (custom build), see svm_height_blend(). */
++shader node_height_blend(float FactorIn = 0.5,
++                         float HeightA = 0.5,
++                         float HeightB = 0.5,
++                         float Transition = 0.1,
++                         output float FactorOut = 0.0,
++                         output float Height = 0.0)
++{
++  float t = max(Transition, 0.0);
++  float k = 1.0 + t;
++  float a = HeightA + (1.0 - FactorIn) * k;
++  float b = HeightB + FactorIn * k;
++  float m = max(a, b) - t;
++  float wa = max(a - m, 0.0);
++  float wb = max(b - m, 0.0);
++  float sum = wa + wb;
++  FactorOut = (sum > 0.0) ? wb / sum : ((b > a) ? 1.0 : 0.0);
++  Height = mix(HeightA, HeightB, FactorOut);
++}
+diff --git a/intern/cycles/kernel/svm/height_blend.h b/intern/cycles/kernel/svm/height_blend.h
+new file mode 100644
+index 0000000..872007c
+--- /dev/null
++++ b/intern/cycles/kernel/svm/height_blend.h
+@@ -0,0 +1,54 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++#pragma once
++
++#include "kernel/svm/node_types.h"
++#include "kernel/svm/util.h"
++
++CCL_NAMESPACE_BEGIN
++
++/* Height Blend (custom build): blend two layers by their height maps. The mask lifts layer B and
++ * lowers layer A by up to 1 + transition, so 0 and 1 always give one layer; between, the higher
++ * one wins with a soft band of the transition width. Same as node_height_blend() in GLSL. */
++ccl_device_inline void svm_height_blend(const float fac,
++                                        const float height_a,
++                                        const float height_b,
++                                        const float transition,
++                                        ccl_private float *r_factor,
++                                        ccl_private float *r_height)
++{
++  const float t = fmaxf(transition, 0.0f);
++  const float k = 1.0f + t;
++  const float a = height_a + (1.0f - fac) * k;
++  const float b = height_b + fac * k;
++  const float m = fmaxf(a, b) - t;
++  const float wa = fmaxf(a - m, 0.0f);
++  const float wb = fmaxf(b - m, 0.0f);
++  const float sum = wa + wb;
++  const float factor = (sum > 0.0f) ? wb / sum : ((b > a) ? 1.0f : 0.0f);
++  *r_factor = factor;
++  *r_height = height_a + (height_b - height_a) * factor;
++}
++
++ccl_device_noinline void svm_node_height_blend(ccl_private float *ccl_restrict stack,
++                                               const ccl_global SVMNodeHeightBlend &ccl_restrict
++                                                   node)
++{
++  float factor, height;
++  svm_height_blend(stack_load(stack, node.fac),
++                   stack_load(stack, node.height_a),
++                   stack_load(stack, node.height_b),
++                   stack_load(stack, node.transition),
++                   &factor,
++                   &height);
++  if (stack_valid(node.factor_offset)) {
++    stack_store_float(stack, node.factor_offset, factor);
++  }
++  if (stack_valid(node.height_offset)) {
++    stack_store_float(stack, node.height_offset, height);
++  }
++}
++
++CCL_NAMESPACE_END
+diff --git a/intern/cycles/kernel/svm/image.h b/intern/cycles/kernel/svm/image.h
+index 66981b7..04c2fab 100644
+--- a/intern/cycles/kernel/svm/image.h
++++ b/intern/cycles/kernel/svm/image.h
+@@ -15,6 +15,7 @@
+ #include "kernel/svm/util.h"
+ 
+ #include "util/color.h"
++#include "util/hash.h"
+ #include "util/types_image.h"
+ 
+ CCL_NAMESPACE_BEGIN
+@@ -41,6 +42,134 @@ ccl_device float4 svm_image_texture(KernelGlobals kg,
+   return r;
+ }
+ 
++/* Material anti-tiling (custom build): hex tiling after Heitz & Neyret 2018 ("High-Performance
++ * By-Example Noise using a Histogram-Preserving Blending Operator") as simplified by Mikkelsen 2022
++ * ("Practical Real-Time Hex-Tiling"). The texture space is covered by a lattice of hexagons, each
++ * samples the texture with its own random rotation and offset, and every point blends the three
++ * hexagons around it with weights that favor the brighter (for normal maps the steeper) sample, so
++ * seams follow the features of the texture instead of a blurry band. Same as node_tex_image_hex()
++ * in GLSL. */
++
++/* Contrast of the blend weights (Mikkelsen's gain), r = 0.5 is neutral. */
++ccl_device_inline float svm_hex_gain1(const float x, const float k)
++{
++  return (x < 0.5f) ? 0.5f * powf(2.0f * x, k) : 1.0f - 0.5f * powf(2.0f * (1.0f - x), k);
++}
++
++ccl_device_inline float3 svm_hex_gain(const float3 w, const float r)
++{
++  const float k = logf(1.0f - clamp(r, 0.01f, 0.99f)) / logf(0.5f);
++  const float3 res = make_float3(svm_hex_gain1(w.x, k), svm_hex_gain1(w.y, k), svm_hex_gain1(w.z, k));
++  return res / fmaxf(reduce_add(res), 1e-8f);
++}
++
++ccl_device_inline float2 svm_hex_rotate(const float2 p, const float cs, const float sn)
++{
++  return make_float2(cs * p.x - sn * p.y, sn * p.x + cs * p.y);
++}
++
++/* Sample of one hexagon: rotated and offset lookup, the normal map turned with it. */
++ccl_device_inline float4 svm_hex_sample(KernelGlobals kg,
++                                        ccl_private ShaderData *sd,
++                                        const int id,
++                                        const dual2 uv,
++                                        const uint flags,
++                                        const float4 missing_rgba,
++                                        const ccl_global SVMHexParams &hex,
++                                        const float2 vertex,
++                                        const float density,
++                                        ccl_private float *r_weight_lum)
++{
++  /* Center of the hexagon in texture space. */
++  const float2 cen = make_float2(vertex.x, (vertex.y + 0.57735027f * vertex.x) / 1.15470054f) /
++                     (density * 3.46410162f);
++  const uint hx = uint(int(vertex.x)), hy = uint(int(vertex.y));
++  const float angle = (hash_uint3_to_float(hx, hy, hex.seed) * 2.0f - 1.0f) * M_PI_F *
++                      hex.rotation;
++  const float2 off = make_float2(hash_uint3_to_float(hx, hy, hex.seed ^ 0x68bc21ebu),
++                                 hash_uint3_to_float(hx, hy, hex.seed ^ 0x02e5be93u)) *
++                     hex.offset;
++  const float cs = cosf(angle), sn = sinf(angle);
++  const dual2 uv_i(svm_hex_rotate(uv.val - cen, cs, sn) + cen + off,
++                   svm_hex_rotate(uv.dx, cs, sn),
++                   svm_hex_rotate(uv.dy, cs, sn));
++  float4 s = svm_image_texture(kg, sd, id, uv_i, flags, missing_rgba);
++  if (hex.flags & SVM_HEX_NORMAL_MAP) {
++    /* The pattern appears turned by -angle on the surface: turn its normals the same way. */
++    const float nx = s.x * 2.0f - 1.0f, ny = s.y * 2.0f - 1.0f;
++    const float rx = cs * nx + sn * ny, ry = -sn * nx + cs * ny;
++    s.x = rx * 0.5f + 0.5f;
++    s.y = ry * 0.5f + 0.5f;
++    /* Seams follow the steep parts of the normal map. */
++    *r_weight_lum = sqrtf(rx * rx + ry * ry);
++  }
++  else {
++    *r_weight_lum = 0.2126f * s.x + 0.7152f * s.y + 0.0722f * s.z;
++  }
++  return s;
++}
++
++ccl_device float4 svm_image_texture_hex(KernelGlobals kg,
++                                        ccl_private ShaderData *sd,
++                                        const int id,
++                                        const dual2 uv,
++                                        const uint flags,
++                                        const float4 missing_rgba,
++                                        const ccl_global SVMHexParams &hex)
++{
++  /* Triangle grid of the hexagon centers (skewed lattice). */
++  const float density = fmaxf(hex.density, 1e-3f);
++  const float2 st = uv.val * (density * 3.46410162f); /* 2 sqrt(3) */
++  const float2 skewed = make_float2(st.x, -0.57735027f * st.x + 1.15470054f * st.y);
++  const float2 base = floor(skewed);
++  const float2 f = skewed - base;
++  const float z = 1.0f - f.x - f.y;
++  float3 w;
++  float2 v0, v1, v2;
++  if (z > 0.0f) {
++    w = make_float3(z, f.y, f.x);
++    v0 = base;
++    v1 = base + make_float2(0.0f, 1.0f);
++    v2 = base + make_float2(1.0f, 0.0f);
++  }
++  else {
++    w = make_float3(-z, 1.0f - f.y, 1.0f - f.x);
++    v0 = base + make_float2(1.0f, 1.0f);
++    v1 = base + make_float2(1.0f, 0.0f);
++    v2 = base + make_float2(0.0f, 1.0f);
++  }
++
++  float l0, l1, l2;
++  const float4 c0 = svm_hex_sample(kg, sd, id, uv, flags, missing_rgba, hex, v0, density, &l0);
++  const float4 c1 = svm_hex_sample(kg, sd, id, uv, flags, missing_rgba, hex, v1, density, &l1);
++  const float4 c2 = svm_hex_sample(kg, sd, id, uv, flags, missing_rgba, hex, v2, density, &l2);
++
++  /* Sharpen the barycentric weights, favor the brighter samples, then apply the contrast. */
++  const float3 w2 = w * w;
++  const float3 w7 = w2 * w2 * w2 * w;
++  const float3 lum = max(make_float3(l0, l1, l2), zero_float3());
++  float3 wl = w7 * (make_float3(0.4f, 0.4f, 0.4f) + 0.6f * lum);
++  wl = max(wl, make_float3(1e-8f, 1e-8f, 1e-8f));
++  wl /= reduce_add(wl);
++  wl = svm_hex_gain(wl, hex.contrast);
++  return c0 * wl.x + c1 * wl.y + c2 * wl.z;
++}
++
++/* An image lookup, hex tiled when the material's anti-tiling applies to the node. */
++ccl_device_inline float4 svm_image_texture_maybe_hex(KernelGlobals kg,
++                                                     ccl_private ShaderData *sd,
++                                                     const int id,
++                                                     const dual2 uv,
++                                                     const uint flags,
++                                                     const float4 missing_rgba,
++                                                     const ccl_global SVMHexParams &hex)
++{
++  if (hex.flags & SVM_HEX_ENABLED) {
++    return svm_image_texture_hex(kg, sd, id, uv, flags, missing_rgba, hex);
++  }
++  return svm_image_texture(kg, sd, id, uv, flags, missing_rgba);
++}
++
+ /* Remap coordinate from 0..1 box to -1..-1 */
+ template<class Float3Type> ccl_device_inline Float3Type texco_remap_square(const Float3Type co)
+ {
+@@ -71,8 +200,8 @@ ccl_device_noinline void svm_node_tex_image(KernelGlobals kg,
+   const Float3Type co = stack_load<Float3Type>(stack, node.co);
+   const dual2 tex_co(svm_node_tex_image_mapping(co, node.projection));
+ 
+-  const float4 f = svm_image_texture(
+-      kg, sd, node.id, tex_co, node.flags, make_float4(missing, missing_alpha));
++  const float4 f = svm_image_texture_maybe_hex(
++      kg, sd, node.id, tex_co, node.flags, make_float4(missing, missing_alpha), node.hex);
+ 
+   if (stack_valid(node.out_offset)) {
+     stack_store_float3(stack, node.out_offset, make_float3(f));
+@@ -165,17 +294,20 @@ ccl_device_noinline void svm_node_tex_image_box(KernelGlobals kg,
+   if (weight.x > 0.0f) {
+     const dual2 uv = make_float2((signed_N.x < 0.0f) ? 1.0f - co.y() : co.y(), co.z());
+     f += weight.x *
+-         svm_image_texture(kg, sd, node.id, uv, node.flags, make_float4(missing, missing_alpha));
++         svm_image_texture_maybe_hex(
++             kg, sd, node.id, uv, node.flags, make_float4(missing, missing_alpha), node.hex);
+   }
+   if (weight.y > 0.0f) {
+     const dual2 uv = make_float2((signed_N.y > 0.0f) ? 1.0f - co.x() : co.x(), co.z());
+     f += weight.y *
+-         svm_image_texture(kg, sd, node.id, uv, node.flags, make_float4(missing, missing_alpha));
++         svm_image_texture_maybe_hex(
++             kg, sd, node.id, uv, node.flags, make_float4(missing, missing_alpha), node.hex);
+   }
+   if (weight.z > 0.0f) {
+     const dual2 uv = make_float2((signed_N.z > 0.0f) ? 1.0f - co.y() : co.y(), co.x());
+     f += weight.z *
+-         svm_image_texture(kg, sd, node.id, uv, node.flags, make_float4(missing, missing_alpha));
++         svm_image_texture_maybe_hex(
++             kg, sd, node.id, uv, node.flags, make_float4(missing, missing_alpha), node.hex);
+   }
+ 
+   if (stack_valid(node.out_offset)) {
+diff --git a/intern/cycles/kernel/svm/node_types.h b/intern/cycles/kernel/svm/node_types.h
+index bb14531..e15a07c 100644
+--- a/intern/cycles/kernel/svm/node_types.h
++++ b/intern/cycles/kernel/svm/node_types.h
+@@ -83,6 +83,19 @@ struct SVMNodeIntegerMath {
+ static_assert(alignof(SVMNodeIntegerMath) <= alignof(uint));
+ static_assert(sizeof(SVMNodeIntegerMath) % sizeof(uint) == 0);
+ 
++/* NODE_HEIGHT_BLEND */
++struct SVMNodeHeightBlend {
++  SVMInputFloat fac;
++  SVMInputFloat height_a;
++  SVMInputFloat height_b;
++  SVMInputFloat transition;
++  SVMStackOffset factor_offset;
++  SVMStackOffset height_offset;
++  uint8_t _pad[2];
++};
++static_assert(alignof(SVMNodeHeightBlend) <= alignof(uint));
++static_assert(sizeof(SVMNodeHeightBlend) % sizeof(uint) == 0);
++
+ /* NODE_CLAMP */
+ struct SVMNodeClamp {
+   NodeClampType clamp_type;
+@@ -750,6 +763,27 @@ struct SVMNodeTexGradient {
+ static_assert(alignof(SVMNodeTexGradient) <= alignof(uint));
+ static_assert(sizeof(SVMNodeTexGradient) % sizeof(uint) == 0);
+ 
++/* Material anti-tiling (custom build): hex tiling of an image texture. */
++enum SVMHexFlags : uint {
++  SVM_HEX_ENABLED = (1u << 0),
++  /* The texture is a tangent space normal map: rotate the normals with the tiles. */
++  SVM_HEX_NORMAL_MAP = (1u << 1),
++};
++
++struct SVMHexParams {
++  /* Hex tiles per repetition of the texture. */
++  float density;
++  /* Random rotation, 0..1 of +-180 degrees. */
++  float rotation;
++  /* Random offset, 0..1 of the texture size. */
++  float offset;
++  /* Seam contrast, 0.5 = neutral. */
++  float contrast;
++  uint seed;
++  uint flags; /* SVMHexFlags */
++};
++static_assert(sizeof(SVMHexParams) % sizeof(uint) == 0);
++
+ /* NODE_TEX_IMAGE / NODE_TEX_IMAGE_DERIVATIVE */
+ struct SVMNodeTexImage {
+   int id;
+@@ -760,6 +794,7 @@ struct SVMNodeTexImage {
+   SVMStackOffset co;
+   SVMStackOffset out_offset;
+   SVMStackOffset alpha_offset;
++  SVMHexParams hex;
+ };
+ static_assert(alignof(SVMNodeTexImage) <= alignof(uint));
+ static_assert(sizeof(SVMNodeTexImage) % sizeof(uint) == 0);
+@@ -774,6 +809,7 @@ struct SVMNodeTexImageBox {
+   SVMStackOffset co;
+   SVMStackOffset out_offset;
+   SVMStackOffset alpha_offset;
++  SVMHexParams hex;
+ };
+ static_assert(alignof(SVMNodeTexImageBox) <= alignof(uint));
+ static_assert(sizeof(SVMNodeTexImageBox) % sizeof(uint) == 0);
+diff --git a/intern/cycles/kernel/svm/node_types_template.h b/intern/cycles/kernel/svm/node_types_template.h
+index fe2ea3e..3a0f407 100644
+--- a/intern/cycles/kernel/svm/node_types_template.h
++++ b/intern/cycles/kernel/svm/node_types_template.h
+@@ -107,6 +107,7 @@ SHADER_NODE_TYPE(NODE_MIX_FLOAT)
+ SHADER_NODE_TYPE(NODE_MIX_VECTOR)
+ SHADER_NODE_TYPE(NODE_MIX_VECTOR_NON_UNIFORM)
+ SHADER_NODE_TYPE(NODE_SCENE_TIME)
++SHADER_NODE_TYPE(NODE_HEIGHT_BLEND)
+ SHADER_NODE_TYPE(NODE_NONE)
+ 
+ /* Padding for struct alignment. */
+diff --git a/intern/cycles/kernel/svm/svm.h b/intern/cycles/kernel/svm/svm.h
+index 9fd2fcf..df3ac5f 100644
+--- a/intern/cycles/kernel/svm/svm.h
++++ b/intern/cycles/kernel/svm/svm.h
+@@ -43,6 +43,7 @@
+ #include "kernel/svm/camera.h"
+ #include "kernel/svm/checker.h"
+ #include "kernel/svm/clamp.h"
++#include "kernel/svm/height_blend.h"
+ #include "kernel/svm/closure.h"
+ #include "kernel/svm/convert.h"
+ #include "kernel/svm/displace.h"
+@@ -618,6 +619,9 @@ ccl_device void svm_eval_nodes(KernelGlobals kg,
+       SVM_CASE(NODE_CLAMP)
+       svm_node_clamp(stack, svm_node_get<SVMNodeClamp>(kg, &offset));
+       break;
++      SVM_CASE(NODE_HEIGHT_BLEND)
++      svm_node_height_blend(stack, svm_node_get<SVMNodeHeightBlend>(kg, &offset));
++      break;
+ #ifdef __SHADER_RAYTRACE__
+       SVM_CASE(NODE_BEVEL)
+       svm_node_bevel<node_feature_mask>(
+diff --git a/intern/cycles/scene/shader_nodes.cpp b/intern/cycles/scene/shader_nodes.cpp
+index 5a73284..b81da17 100644
+--- a/intern/cycles/scene/shader_nodes.cpp
++++ b/intern/cycles/scene/shader_nodes.cpp
+@@ -33,6 +33,7 @@
+ #include "kernel/closure/bsdf_microfacet.h"
+ #include "kernel/svm/boolean_math.h"
+ #include "kernel/svm/color_util.h"
++#include "kernel/svm/height_blend.h"
+ #include "kernel/svm/integer_math.h"
+ #include "kernel/svm/mapping_util.h"
+ #include "kernel/svm/math_util.h"
+@@ -286,6 +287,14 @@ NODE_DEFINE(ImageTextureNode)
+   SOCKET_INT_ARRAY(tiles, "Tiles", array<int>());
+   SOCKET_BOOLEAN(animated, "Animated", false);
+ 
++  SOCKET_BOOLEAN(hex, "Hex Tiling", false);
++  SOCKET_BOOLEAN(hex_normal_map, "Hex Normal Map", false);
++  SOCKET_FLOAT(hex_density, "Hex Density", 1.0f);
++  SOCKET_FLOAT(hex_rotation, "Hex Rotation", 1.0f);
++  SOCKET_FLOAT(hex_offset, "Hex Offset", 1.0f);
++  SOCKET_FLOAT(hex_contrast, "Hex Contrast", 0.5f);
++  SOCKET_INT(hex_seed, "Hex Seed", 0);
++
+   SOCKET_IN_POINT(vector, "Vector", zero_float3(), SocketType::LINK_TEXTURE_UV);
+   SOCKET_IN_COLOR(missing, "Missing", IMAGE_MISSING_RGB);
+   SOCKET_IN_FLOAT(missing_alpha, "Missing Alpha", 1.0f);
+@@ -433,6 +442,20 @@ void ImageTextureNode::update_images(const SVMCompiler &compiler)
+   }
+ }
+ 
++SVMHexParams ImageTextureNode::hex_params() const
++{
++  SVMHexParams p = {};
++  if (hex && hex_density > 0.0f) {
++    p.flags = SVM_HEX_ENABLED | (hex_normal_map ? SVM_HEX_NORMAL_MAP : 0u);
++    p.density = hex_density;
++    p.rotation = clamp(hex_rotation, 0.0f, 1.0f);
++    p.offset = clamp(hex_offset, 0.0f, 1.0f);
++    p.contrast = clamp(hex_contrast, 0.0f, 1.0f);
++    p.seed = hash_uint(uint(hex_seed));
++  }
++  return p;
++}
++
+ void ImageTextureNode::compile(SVMCompiler &compiler)
+ {
+   ShaderInput *vector_in = input("Vector");
+@@ -472,6 +495,7 @@ void ImageTextureNode::compile(SVMCompiler &compiler)
+                           .co = vector_offset,
+                           .out_offset = compiler.output("Color"),
+                           .alpha_offset = compiler.output("Alpha"),
++                          .hex = hex_params(),
+                       });
+   }
+   else {
+@@ -486,6 +510,7 @@ void ImageTextureNode::compile(SVMCompiler &compiler)
+                           .co = vector_offset,
+                           .out_offset = compiler.output("Color"),
+                           .alpha_offset = compiler.output("Alpha"),
++                          .hex = hex_params(),
+                       });
+   }
+ 
+@@ -8030,6 +8055,53 @@ void NormalMapNode::compile(OSLCompiler &compiler)
+ 
+ /* Radial Tiling */
+ 
++/* Height Blend (custom build) */
++
++NODE_DEFINE(HeightBlendNode)
++{
++  NodeType *type = NodeType::add("height_blend", create, NodeType::SHADER);
++
++  SOCKET_IN_FLOAT(fac, "Factor", 0.5f);
++  SOCKET_IN_FLOAT(height_a, "Height A", 0.5f);
++  SOCKET_IN_FLOAT(height_b, "Height B", 0.5f);
++  SOCKET_IN_FLOAT(transition, "Transition", 0.1f);
++
++  SOCKET_OUT_FLOAT(factor, "Factor");
++  SOCKET_OUT_FLOAT(height, "Height");
++
++  return type;
++}
++
++HeightBlendNode::HeightBlendNode() : ShaderNode(get_node_type()) {}
++
++void HeightBlendNode::constant_fold(const ConstantFolder &folder)
++{
++  if (folder.all_inputs_constant()) {
++    float factor, height;
++    svm_height_blend(fac, height_a, height_b, transition, &factor, &height);
++    folder.make_constant(folder.output == output("Factor") ? factor : height);
++  }
++}
++
++void HeightBlendNode::compile(SVMCompiler &compiler)
++{
++  compiler.add_node(this,
++                    NODE_HEIGHT_BLEND,
++                    SVMNodeHeightBlend{
++                        .fac = compiler.input_float("Factor"),
++                        .height_a = compiler.input_float("Height A"),
++                        .height_b = compiler.input_float("Height B"),
++                        .transition = compiler.input_float("Transition"),
++                        .factor_offset = compiler.output("Factor"),
++                        .height_offset = compiler.output("Height"),
++                    });
++}
++
++void HeightBlendNode::compile(OSLCompiler &compiler)
++{
++  compiler.add(this, "node_height_blend");
++}
++
+ NODE_DEFINE(RadialTilingNode)
+ {
+   NodeType *type = NodeType::add("radial_tiling", create, NodeType::SHADER);
+diff --git a/intern/cycles/scene/shader_nodes.h b/intern/cycles/scene/shader_nodes.h
+index 7fc2f14..fd77c9c 100644
+--- a/intern/cycles/scene/shader_nodes.h
++++ b/intern/cycles/scene/shader_nodes.h
+@@ -138,6 +138,17 @@ class ImageTextureNode : public ImageSlotTextureNode {
+   NODE_SOCKET_API(float, missing_alpha)
+   NODE_SOCKET_API_ARRAY(array<int>, tiles)
+ 
++  /* Material anti-tiling (custom build), see svm_image_texture_hex(). */
++  NODE_SOCKET_API(bool, hex)
++  NODE_SOCKET_API(bool, hex_normal_map)
++  NODE_SOCKET_API(float, hex_density)
++  NODE_SOCKET_API(float, hex_rotation)
++  NODE_SOCKET_API(float, hex_offset)
++  NODE_SOCKET_API(float, hex_contrast)
++  NODE_SOCKET_API(int, hex_seed)
++
++  SVMHexParams hex_params() const;
++
+  protected:
+   void cull_tiles(Scene *scene, ShaderGraph *graph);
+ };
+@@ -1812,6 +1823,17 @@ class NormalMapNode : public ShaderNode {
+   NODE_SOCKET_API(int, base)
+ };
+ 
++class HeightBlendNode : public ShaderNode {
++ public:
++  SHADER_NODE_CLASS(HeightBlendNode)
++  void constant_fold(const ConstantFolder &folder) override;
++
++  NODE_SOCKET_API(float, fac)
++  NODE_SOCKET_API(float, height_a)
++  NODE_SOCKET_API(float, height_b)
++  NODE_SOCKET_API(float, transition)
++};
++
+ class RadialTilingNode : public ShaderNode {
+  public:
+   SHADER_NODE_CLASS(RadialTilingNode)
+diff --git a/scripts/startup/bl_ui/__init__.py b/scripts/startup/bl_ui/__init__.py
+index 3b5ec58..558dd1d 100644
+--- a/scripts/startup/bl_ui/__init__.py
++++ b/scripts/startup/bl_ui/__init__.py
+@@ -126,6 +126,7 @@ def register():
+ 
+     space_filebrowser.register_props()
+     properties_data_camera.register_props()
++    properties_material.register_props()
+     properties_paint_common.register()
+ 
+     from bpy.props import (
+diff --git a/scripts/startup/bl_ui/node_add_menu_shader.py b/scripts/startup/bl_ui/node_add_menu_shader.py
+index 08ba728..36f1d82 100644
+--- a/scripts/startup/bl_ui/node_add_menu_shader.py
++++ b/scripts/startup/bl_ui/node_add_menu_shader.py
+@@ -451,6 +451,7 @@ class NODE_MT_shader_node_math_base(node_add_menu.NodeMenu):
+         self.node_operator_with_searchable_enum(context, layout, "FunctionNodeBooleanMath", "operation")
+         self.node_operator(layout, "ShaderNodeClamp")
+         self.node_operator(layout, "ShaderNodeFloatCurve")
++        self.node_operator(layout, "ShaderNodeHeightBlend")
+         self.node_operator(layout, "ShaderNodeMapRange")
+         self.node_operator_with_searchable_enum(
+             context,
+diff --git a/scripts/startup/bl_ui/properties_material.py b/scripts/startup/bl_ui/properties_material.py
+index f0f73a8..dd91ab9 100644
+--- a/scripts/startup/bl_ui/properties_material.py
++++ b/scripts/startup/bl_ui/properties_material.py
+@@ -352,6 +352,106 @@ class EEVEE_MATERIAL_PT_settings_volume(MaterialButtonsPanel, Panel):
+         draw_material_volume_settings(layout, mat)
+ 
+ 
++def _anti_tiling_update(self, _context):
++    # Rebuild the shaders (Cycles and EEVEE) that read these settings.
++    tree = getattr(self.id_data, "node_tree", None)
++    if tree is not None:
++        tree.update_tag()
++
++
++def _anti_tiling_node_update(self, _context):
++    self.id_data.update_tag()
++
++
++class MaterialAntiTilingSettings(bpy.types.PropertyGroup):
++    """Material anti-tiling (custom build): hex tiling of the repeating image textures."""
++    enabled: bpy.props.BoolProperty(
++        name="Anti-tiling",
++        description="Hide the repetition of the image textures of this material: the texture is "
++        "laid out in hexagonal tiles, each with a random rotation and offset, blended along the "
++        "features of the texture (hex tiling). Applies to image textures set to Repeat with flat "
++        "or box projection, normal maps included; exclude single nodes on the node itself",
++        default=False,
++        update=_anti_tiling_update,
++    )
++    density: bpy.props.FloatProperty(
++        name="Tile Density",
++        description="Hexagonal tiles per repetition of the texture: higher breaks the pattern "
++        "into smaller pieces, lower keeps larger pieces of the original texture",
++        default=1.0, min=0.05, soft_max=4.0,
++        update=_anti_tiling_update,
++    )
++    rotation: bpy.props.FloatProperty(
++        name="Rotation",
++        description="Random rotation of the tiles (1 = any angle). Lower it for textures with "
++        "a direction (wood, layered rock, lit-from-above photos)",
++        default=1.0, min=0.0, max=1.0, subtype='FACTOR',
++        update=_anti_tiling_update,
++    )
++    offset: bpy.props.FloatProperty(
++        name="Offset",
++        description="Random offset of the tiles within the texture",
++        default=1.0, min=0.0, max=1.0, subtype='FACTOR',
++        update=_anti_tiling_update,
++    )
++    contrast: bpy.props.FloatProperty(
++        name="Seam Contrast",
++        description="How sharp the seams between tiles are: higher = sharper, more of each tile "
++        "stays untouched; lower = softer, wider blending",
++        default=0.5, min=0.0, max=1.0, subtype='FACTOR',
++        update=_anti_tiling_update,
++    )
++    seed: bpy.props.IntProperty(
++        name="Seed",
++        description="Another random layout of the tiles",
++        default=0, min=0, max=1000000,
++        update=_anti_tiling_update,
++    )
++
++
++class MATERIAL_PT_anti_tiling(MaterialButtonsPanel, Panel):
++    bl_label = "Anti-tiling"
++    bl_context = "material"
++    bl_options = {'DEFAULT_CLOSED'}
++    COMPAT_ENGINES = {
++        'BLENDER_RENDER',
++        'BLENDER_EEVEE',
++        'BLENDER_WORKBENCH',
++    }
++
++    @classmethod
++    def poll(cls, context):
++        return context.material and (context.engine in cls.COMPAT_ENGINES)
++
++    def draw_header(self, context):
++        self.layout.prop(context.material.anti_tiling, "enabled", text="")
++
++    def draw(self, context):
++        layout = self.layout
++        layout.use_property_split = True
++        layout.use_property_decorate = False
++        at = context.material.anti_tiling
++        layout.active = at.enabled
++
++        col = layout.column()
++        col.prop(at, "density")
++        col.prop(at, "rotation")
++        col.prop(at, "offset")
++        col.prop(at, "contrast")
++        col.prop(at, "seed")
++
++
++def register_props():
++    bpy.types.Material.anti_tiling = bpy.props.PointerProperty(type=MaterialAntiTilingSettings)
++    bpy.types.ShaderNodeTexImage.anti_tiling_exclude = bpy.props.BoolProperty(
++        name="Exclude from Anti-tiling",
++        description="Keep this texture as it is when the material's anti-tiling is on (decals, "
++        "labels, textures made for one object)",
++        default=False,
++        update=_anti_tiling_node_update,
++    )
++
++
+ class MATERIAL_PT_viewport(MaterialButtonsPanel, Panel):
+     bl_label = "Viewport Display"
+     bl_context = "material"
+@@ -449,6 +549,8 @@ classes = (
+     EEVEE_MATERIAL_PT_settings,
+     EEVEE_MATERIAL_PT_settings_surface,
+     EEVEE_MATERIAL_PT_settings_volume,
++    MaterialAntiTilingSettings,
++    MATERIAL_PT_anti_tiling,
+     MATERIAL_PT_lineart,
+     MATERIAL_PT_viewport,
+     EEVEE_MATERIAL_PT_viewport_settings,
+diff --git a/source/blender/blenkernel/BKE_material_anti_tiling.hh b/source/blender/blenkernel/BKE_material_anti_tiling.hh
+new file mode 100644
+index 0000000..2dc304d
+--- /dev/null
++++ b/source/blender/blenkernel/BKE_material_anti_tiling.hh
+@@ -0,0 +1,57 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++#pragma once
++
++/** \file
++ * \ingroup bke
++ *
++ * Material anti-tiling (custom build): hex tiling of the repeating image textures of a material
++ * (Heitz & Neyret 2018, Mikkelsen 2022). The settings are Python properties of the material
++ * (Material Properties > Anti-tiling) and of the Image Texture node (exclusion), shared by Cycles
++ * and EEVEE.
++ */
++
++struct bNode;
++struct bNodeTree;
++struct ID;
++struct Material;
++
++namespace blender::bke {
++
++struct MaterialAntiTiling {
++  bool enabled = false;
++  /** Hex tiles per repetition of the texture. */
++  float density = 1.0f;
++  /** Random rotation of the tiles, 0..1 of +-180 degrees. */
++  float rotation = 1.0f;
++  /** Random offset of the tiles, 0..1 of the texture size. */
++  float offset = 1.0f;
++  /** Sharpness of the seams between tiles, 0.5 = as in the paper. */
++  float contrast = 0.5f;
++  int seed = 0;
++};
++
++/** Settings of a material, `enabled` false for null. */
++MaterialAntiTiling material_anti_tiling_get(const Material *material);
++
++/** Settings of the material owning the node tree (an embedded material node tree), else off. */
++MaterialAntiTiling material_anti_tiling_get_for_tree(const bNodeTree *ntree);
++
++/** The Image Texture node is excluded by the user. */
++bool node_tex_image_anti_tiling_excluded(const bNode &node);
++
++/**
++ * The Image Texture node can be hex tiled: it has an image that repeats (extension Repeat), is
++ * not a UDIM image and is projected flat or box. Exclusion not included.
++ */
++bool node_tex_image_anti_tiling_supported(const bNode &node);
++
++/**
++ * The color output of the Image Texture node feeds a tangent space Normal Map node (through
++ * reroutes), so the tiles must rotate the normals with them.
++ */
++bool node_tex_image_feeds_tangent_normal_map(const bNodeTree &ntree, const bNode &node);
++
++}  // namespace blender::bke
+diff --git a/source/blender/blenkernel/CMakeLists.txt b/source/blender/blenkernel/CMakeLists.txt
+index aa7fa9d..550fac3 100644
+--- a/source/blender/blenkernel/CMakeLists.txt
++++ b/source/blender/blenkernel/CMakeLists.txt
+@@ -185,6 +185,7 @@ set(SRC
+   intern/mask_evaluate.cc
+   intern/mask_rasterize.cc
+   intern/material.cc
++  intern/material_anti_tiling.cc
+   intern/mball.cc
+   intern/mball_tessellate.cc
+   intern/mesh.cc
+@@ -456,6 +457,7 @@ set(SRC
+   BKE_main_namemap.hh
+   BKE_mask.hh
+   BKE_material.hh
++  BKE_material_anti_tiling.hh
+   BKE_mball.hh
+   BKE_mball_tessellate.hh
+   BKE_mesh.h
+diff --git a/source/blender/blenkernel/intern/material_anti_tiling.cc b/source/blender/blenkernel/intern/material_anti_tiling.cc
+new file mode 100644
+index 0000000..0fc2883
+--- /dev/null
++++ b/source/blender/blenkernel/intern/material_anti_tiling.cc
+@@ -0,0 +1,137 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/** \file
++ * \ingroup bke
++ */
++
++#include "BKE_material_anti_tiling.hh"
++
++#include "BLI_listbase.hh"
++#include "BLI_utildefines.hh"
++
++#include "DNA_ID.h"
++#include "DNA_image_types.h"
++#include "DNA_material_types.h"
++#include "DNA_node_types.h"
++
++#include "BKE_idprop.hh"
++#include "BKE_node.hh"
++#include "BKE_node_legacy_types.hh"
++
++namespace blender::bke {
++
++static const IDProperty *anti_tiling_group(const ID *id)
++{
++  if (id == nullptr || id->system_properties == nullptr) {
++    return nullptr;
++  }
++  return IDP_GetPropertyTypeFromGroup(id->system_properties, "anti_tiling", IDP_GROUP);
++}
++
++MaterialAntiTiling material_anti_tiling_get(const Material *material)
++{
++  MaterialAntiTiling s;
++  if (material == nullptr) {
++    return s;
++  }
++  const IDProperty *group = anti_tiling_group(&material->id);
++  if (group == nullptr) {
++    return s;
++  }
++  auto get_float = [&](const char *name, float &r_value) {
++    if (const IDProperty *prop = IDP_GetPropertyFromGroup(group, name)) {
++      if (ELEM(prop->type, IDP_FLOAT, IDP_DOUBLE, IDP_INT)) {
++        r_value = float(IDP_coerce_to_double_or_zero(prop));
++      }
++    }
++  };
++  auto get_int = [&](const char *name, int &r_value) {
++    if (const IDProperty *prop = IDP_GetPropertyFromGroup(group, name)) {
++      if (ELEM(prop->type, IDP_INT, IDP_BOOLEAN, IDP_FLOAT, IDP_DOUBLE)) {
++        r_value = IDP_coerce_to_int_or_zero(prop);
++      }
++    }
++  };
++  int enabled = 0;
++  get_int("enabled", enabled);
++  s.enabled = enabled != 0;
++  get_float("density", s.density);
++  get_float("rotation", s.rotation);
++  get_float("offset", s.offset);
++  get_float("contrast", s.contrast);
++  get_int("seed", s.seed);
++  if (!(s.density > 0.0f)) {
++    s.enabled = false;
++  }
++  return s;
++}
++
++MaterialAntiTiling material_anti_tiling_get_for_tree(const bNodeTree *ntree)
++{
++  if (ntree == nullptr || ntree->owner_id == nullptr || GS(ntree->owner_id->name) != ID_MA) {
++    return MaterialAntiTiling();
++  }
++  return material_anti_tiling_get(reinterpret_cast<const Material *>(ntree->owner_id));
++}
++
++bool node_tex_image_anti_tiling_excluded(const bNode &node)
++{
++  if (node.system_properties == nullptr) {
++    return false;
++  }
++  const IDProperty *prop = IDP_GetPropertyFromGroup(node.system_properties,
++                                                    "anti_tiling_exclude");
++  return prop != nullptr && ELEM(prop->type, IDP_INT, IDP_BOOLEAN) &&
++         IDP_coerce_to_int_or_zero(prop) != 0;
++}
++
++bool node_tex_image_anti_tiling_supported(const bNode &node)
++{
++  if (node.type_legacy != SH_NODE_TEX_IMAGE || node.storage == nullptr || node.id == nullptr) {
++    return false;
++  }
++  const NodeTexImage *tex = static_cast<const NodeTexImage *>(node.storage);
++  const Image *image = reinterpret_cast<const Image *>(node.id);
++  return tex->extension == SHD_IMAGE_EXTENSION_REPEAT && image->source != IMA_SRC_TILED &&
++         ELEM(tex->projection, SHD_PROJ_FLAT, SHD_PROJ_BOX);
++}
++
++static bool socket_feeds_tangent_normal_map(const bNodeTree &ntree,
++                                            const bNodeSocket *socket,
++                                            const int depth)
++{
++  if (depth > 32) {
++    return false;
++  }
++  for (const bNodeLink &link_ref : ntree.links) {
++    const bNodeLink *link = &link_ref;
++    if (link->fromsock != socket || link->tonode == nullptr || (link->flag & NODE_LINK_MUTED)) {
++      continue;
++    }
++    const bNode *to = link->tonode;
++    if (to->type_legacy == NODE_REROUTE) {
++      if (const bNodeSocket *out = to->outputs.first()) {
++        if (socket_feeds_tangent_normal_map(ntree, out, depth + 1)) {
++          return true;
++        }
++      }
++    }
++    else if (to->type_legacy == SH_NODE_NORMAL_MAP && to->storage != nullptr &&
++             static_cast<const NodeShaderNormalMap *>(to->storage)->space == SHD_SPACE_TANGENT &&
++             STREQ(link->tosock->identifier, "Color"))
++    {
++      return true;
++    }
++  }
++  return false;
++}
++
++bool node_tex_image_feeds_tangent_normal_map(const bNodeTree &ntree, const bNode &node)
++{
++  const bNodeSocket *color = node.outputs.first();
++  return color != nullptr && socket_feeds_tangent_normal_map(ntree, color, 0);
++}
++
++}  // namespace blender::bke
+diff --git a/source/blender/editors/space_node/drawnode.cc b/source/blender/editors/space_node/drawnode.cc
+index b6b28a5..c7e37a0 100644
+--- a/source/blender/editors/space_node/drawnode.cc
++++ b/source/blender/editors/space_node/drawnode.cc
+@@ -20,6 +20,7 @@
+ #include "BKE_context.hh"
+ #include "BKE_curve.hh"
+ #include "BKE_image.hh"
++#include "BKE_material_anti_tiling.hh"
+ #include "BKE_main.hh"
+ #include "BKE_main_invariants.hh"
+ #include "BKE_node.hh"
+@@ -396,6 +397,23 @@ static void node_shader_buts_tex_image(ui::Layout &layout, bContext *C, PointerR
+    * which redefines them in the node struct RNA to get proper updates.
+    */
+   node_buts_image_user(layout, C, &iuserptr, &imaptr, &iuserptr, false, true);
++
++  /* Material anti-tiling (custom build): shown in materials that use it and in node groups. */
++  const bNodeTree *ntree = reinterpret_cast<const bNodeTree *>(ptr->owner_id);
++  const bNode *node = static_cast<const bNode *>(ptr->data);
++  const bool in_group = ntree != nullptr && ntree->owner_id == nullptr;
++  if (node != nullptr && node->id != nullptr &&
++      (in_group || bke::material_anti_tiling_get_for_tree(ntree).enabled) &&
++      RNA_struct_find_property(ptr, "anti_tiling_exclude") != nullptr)
++  {
++    if (bke::node_tex_image_anti_tiling_supported(*node)) {
++      layout.prop(ptr, "anti_tiling_exclude", DEFAULT_FLAGS, std::nullopt, ICON_NONE);
++    }
++    else {
++      /* Clip / Extend / Mirror, UDIM, sphere or tube projection: left as is. */
++      layout.label(IFACE_("No anti-tiling (Repeat, flat or box only)"), ICON_INFO);
++    }
++  }
+ }
+ 
+ static void node_shader_buts_tex_image_ex(ui::Layout &layout, bContext *C, PointerRNA *ptr)
+diff --git a/source/blender/gpu/CMakeLists.txt b/source/blender/gpu/CMakeLists.txt
+index a3b00e5..783b29e 100644
+--- a/source/blender/gpu/CMakeLists.txt
++++ b/source/blender/gpu/CMakeLists.txt
+@@ -636,6 +636,7 @@ set(GLSL_SRC
+   shaders/material/gpu_shader_material_bump.bsl.hh
+   shaders/material/gpu_shader_material_camera.bsl.hh
+   shaders/material/gpu_shader_material_clamp.bsl.hh
++  shaders/material/gpu_shader_material_height_blend.bsl.hh
+   shaders/material/gpu_shader_material_combine_color.bsl.hh
+   shaders/material/gpu_shader_material_combine_transform.bsl.hh
+   shaders/material/gpu_shader_material_combine_xyz.bsl.hh
+diff --git a/source/blender/gpu/shaders/material/gpu_shader_material_height_blend.bsl.hh b/source/blender/gpu/shaders/material/gpu_shader_material_height_blend.bsl.hh
+new file mode 100644
+index 0000000..3cb885b
+--- /dev/null
++++ b/source/blender/gpu/shaders/material/gpu_shader_material_height_blend.bsl.hh
+@@ -0,0 +1,29 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++#pragma once
++
++#include "gpu_shader_compat.hh"
++
++/* Height Blend (custom build), see svm_node_height_blend() in Cycles. The mask lifts layer B and
++ * lowers layer A; the higher one wins, with a soft band of the transition width. */
++[[node]]
++void node_height_blend(float fac,
++                       float height_a,
++                       float height_b,
++                       float transition,
++                       float &factor,
++                       float &height)
++{
++  float t = max(transition, 0.0f);
++  float k = 1.0f + t;
++  float a = height_a + (1.0f - fac) * k;
++  float b = height_b + fac * k;
++  float m = max(a, b) - t;
++  float wa = max(a - m, 0.0f);
++  float wb = max(b - m, 0.0f);
++  float sum = wa + wb;
++  factor = (sum > 0.0f) ? wb / sum : ((b > a) ? 1.0f : 0.0f);
++  height = mix(height_a, height_b, factor);
++}
+diff --git a/source/blender/gpu/shaders/material/gpu_shader_material_tex_image.bsl.hh b/source/blender/gpu/shaders/material/gpu_shader_material_tex_image.bsl.hh
+index 39696b2..f415264 100644
+--- a/source/blender/gpu/shaders/material/gpu_shader_material_tex_image.bsl.hh
++++ b/source/blender/gpu/shaders/material/gpu_shader_material_tex_image.bsl.hh
+@@ -5,6 +5,7 @@
+ #pragma once
+ 
+ #include "gpu_shader_bicubic_sampler.bsl.hh"
++#include "gpu_shader_common_hash.bsl.hh"
+ #include "gpu_shader_material_interface.bsl.hh"
+ #include "gpu_shader_math_constants.bsl.hh"
+ #include "gpu_shader_tiled_image_lookup.bsl.hh"
+@@ -76,6 +77,164 @@ void node_tex_image_linear(
+   alpha = color.a;
+ }
+ 
++/* Material anti-tiling (custom build): hex tiling, see svm_image_texture_hex() in Cycles.
++ * hex = (density, rotation, offset, contrast), seed already hashed, normal_map 0 or 1. */
++float4 tex_hex_sample(sampler2D ima,
++                      float2 uv,
++                      float2 dx,
++                      float2 dy,
++                      float2 vertex,
++                      float density,
++                      float4 hex,
++                      uint seed,
++                      bool normal_map,
++                      float &r_lum)
++{
++  float2 cen = float2(vertex.x, (vertex.y + 0.57735027f * vertex.x) / 1.15470054f) /
++               (density * 3.46410162f);
++  uint hx = uint(int(vertex.x));
++  uint hy = uint(int(vertex.y));
++  float angle = (hash_uint3_to_float(hx, hy, seed) * 2.0f - 1.0f) * M_PI * hex.y;
++  float2 off = float2(hash_uint3_to_float(hx, hy, seed ^ 0x68bc21ebu),
++                      hash_uint3_to_float(hx, hy, seed ^ 0x02e5be93u)) *
++               hex.z;
++  float cs = cos(angle);
++  float sn = sin(angle);
++  float2 p = uv - cen;
++  float2 uv_i = float2(cs * p.x - sn * p.y, sn * p.x + cs * p.y) + cen + off;
++  float2 dx_i = float2(cs * dx.x - sn * dx.y, sn * dx.x + cs * dx.y);
++  float2 dy_i = float2(cs * dy.x - sn * dy.y, sn * dy.x + cs * dy.y);
++#if defined(GPU_FRAGMENT_SHADER) || defined(GLSL_CPP_STUBS)
++  float4 s = textureGrad(ima, uv_i, dx_i, dy_i);
++#else
++  float4 s = texture(ima, uv_i);
++#endif
++  if (normal_map) {
++    float nx = s.x * 2.0f - 1.0f;
++    float ny = s.y * 2.0f - 1.0f;
++    float rx = cs * nx + sn * ny;
++    float ry = -sn * nx + cs * ny;
++    s.x = rx * 0.5f + 0.5f;
++    s.y = ry * 0.5f + 0.5f;
++    r_lum = sqrt(rx * rx + ry * ry);
++  }
++  else {
++    r_lum = dot(s.xyz, float3(0.2126f, 0.7152f, 0.0722f));
++  }
++  return s;
++}
++
++float tex_hex_gain1(float x, float k)
++{
++  return (x < 0.5f) ? 0.5f * pow(2.0f * x, k) : 1.0f - 0.5f * pow(2.0f * (1.0f - x), k);
++}
++
++float4 tex_hex_lookup(
++    sampler2D ima, float2 uv, float2 dx, float2 dy, float4 hex, uint seed, bool normal_map)
++{
++  float density = max(hex.x, 1e-3f);
++  float2 st = uv * (density * 3.46410162f);
++  float2 skewed = float2(st.x, -0.57735027f * st.x + 1.15470054f * st.y);
++  float2 base = floor(skewed);
++  float2 f = skewed - base;
++  float z = 1.0f - f.x - f.y;
++  float3 w;
++  float2 v0, v1, v2;
++  if (z > 0.0f) {
++    w = float3(z, f.y, f.x);
++    v0 = base;
++    v1 = base + float2(0.0f, 1.0f);
++    v2 = base + float2(1.0f, 0.0f);
++  }
++  else {
++    w = float3(-z, 1.0f - f.y, 1.0f - f.x);
++    v0 = base + float2(1.0f, 1.0f);
++    v1 = base + float2(1.0f, 0.0f);
++    v2 = base + float2(0.0f, 1.0f);
++  }
++  float l0, l1, l2;
++  float4 c0 = tex_hex_sample(ima, uv, dx, dy, v0, density, hex, seed, normal_map, l0);
++  float4 c1 = tex_hex_sample(ima, uv, dx, dy, v1, density, hex, seed, normal_map, l1);
++  float4 c2 = tex_hex_sample(ima, uv, dx, dy, v2, density, hex, seed, normal_map, l2);
++  float3 w2 = w * w;
++  float3 w7 = w2 * w2 * w2 * w;
++  float3 lum = max(float3(l0, l1, l2), float3(0.0f));
++  float3 wl = max(w7 * (float3(0.4f) + 0.6f * lum), float3(1e-8f));
++  wl /= (wl.x + wl.y + wl.z);
++  float k = log(1.0f - clamp(hex.w, 0.01f, 0.99f)) / log(0.5f);
++  wl = float3(tex_hex_gain1(wl.x, k), tex_hex_gain1(wl.y, k), tex_hex_gain1(wl.z, k));
++  wl /= max(wl.x + wl.y + wl.z, 1e-8f);
++  return c0 * wl.x + c1 * wl.y + c2 * wl.z;
++}
++
++[[node]]
++void node_tex_image_hex(float3 co,
++                        sampler2D ima,
++                        [[resource_table]] KernelGlobals &kg,
++                        float4 hex,
++                        float seed_normal,
++                        float4 &color,
++                        float &alpha)
++{
++#if defined(GPU_FRAGMENT_SHADER) || defined(GLSL_CPP_STUBS)
++  float2 dx = gpu_dfdx(co.xy) * texture_lod_bias_get(kg);
++  float2 dy = gpu_dfdy(co.xy) * texture_lod_bias_get(kg);
++#else
++  float2 dx = float2(0.0f);
++  float2 dy = float2(0.0f);
++#endif
++  /* seed_normal = seed * 2 + normal map, the seed fits in the float exactly (< 2^23). */
++  int sn = int(seed_normal);
++  color = tex_hex_lookup(ima, co.xy, dx, dy, hex, hash_uint(uint(sn / 2)), (sn % 2) == 1);
++  alpha = color.a;
++}
++
++[[node]]
++void tex_box_sample_hex(float3 texco,
++                        float3 N,
++                        sampler2D ima,
++                        [[resource_table]] KernelGlobals &kg,
++                        float4 hex,
++                        float seed_normal,
++                        float4 &color1,
++                        float4 &color2,
++                        float4 &color3)
++{
++  int sn = int(seed_normal);
++  uint seed = hash_uint(uint(sn / 2));
++  bool normal_map = (sn % 2) == 1;
++  float2 uv[3];
++  /* X projection */
++  uv[0] = texco.yz;
++  if (N.x < 0.0f) {
++    uv[0].x = 1.0f - uv[0].x;
++  }
++  /* Y projection */
++  uv[1] = texco.xz;
++  if (N.y > 0.0f) {
++    uv[1].x = 1.0f - uv[1].x;
++  }
++  /* Z projection */
++  uv[2] = texco.yx;
++  if (N.z > 0.0f) {
++    uv[2].x = 1.0f - uv[2].x;
++  }
++  float4 c[3];
++  for (int i = 0; i < 3; i++) {
++#if defined(GPU_FRAGMENT_SHADER) || defined(GLSL_CPP_STUBS)
++    float2 dx = gpu_dfdx(uv[i]) * texture_lod_bias_get(kg);
++    float2 dy = gpu_dfdy(uv[i]) * texture_lod_bias_get(kg);
++#else
++    float2 dx = float2(0.0f);
++    float2 dy = float2(0.0f);
++#endif
++    c[i] = tex_hex_lookup(ima, uv[i], dx, dy, hex, seed, normal_map);
++  }
++  color1 = c[0];
++  color2 = c[1];
++  color3 = c[2];
++}
++
+ [[node]]
+ void node_tex_image_cubic(float3 co,
+                           sampler2D ima,
+diff --git a/source/blender/gpu/shaders/nodes/bsl_shader_linting.cc b/source/blender/gpu/shaders/nodes/bsl_shader_linting.cc
+index a7f1335..9b88506 100644
+--- a/source/blender/gpu/shaders/nodes/bsl_shader_linting.cc
++++ b/source/blender/gpu/shaders/nodes/bsl_shader_linting.cc
+@@ -63,6 +63,7 @@
+ #include "gpu_shader_material_bump.bsl.hh"                     /* IWYU pragma: export */
+ #include "gpu_shader_material_camera.bsl.hh"                   /* IWYU pragma: export */
+ #include "gpu_shader_material_clamp.bsl.hh"                    /* IWYU pragma: export */
++#include "gpu_shader_material_height_blend.bsl.hh"             /* IWYU pragma: export */
+ #include "gpu_shader_material_combine_color.bsl.hh"            /* IWYU pragma: export */
+ #include "gpu_shader_material_combine_transform.bsl.hh"        /* IWYU pragma: export */
+ #include "gpu_shader_material_combine_xyz.bsl.hh"              /* IWYU pragma: export */
+diff --git a/source/blender/nodes/shader/CMakeLists.txt b/source/blender/nodes/shader/CMakeLists.txt
+index d05df80..9e92d2e 100644
+--- a/source/blender/nodes/shader/CMakeLists.txt
++++ b/source/blender/nodes/shader/CMakeLists.txt
+@@ -79,6 +79,7 @@ set(SRC
+   nodes/node_shader_particle_info.cc
+   nodes/node_shader_point_info.cc
+   nodes/node_shader_radial_tiling.cc
++  nodes/node_shader_height_blend.cc
+   nodes/node_shader_raycast.cc
+   nodes/node_shader_rgb.cc
+   nodes/node_shader_rgb_to_bw.cc
+diff --git a/source/blender/nodes/shader/node_shader_register.cc b/source/blender/nodes/shader/node_shader_register.cc
+index a3b3bff..fbfeb1e 100644
+--- a/source/blender/nodes/shader/node_shader_register.cc
++++ b/source/blender/nodes/shader/node_shader_register.cc
+@@ -81,6 +81,7 @@ void register_shader_nodes()
+   register_node_type_sh_particle_info();
+   register_node_type_sh_point_info();
+   register_node_type_sh_radial_tiling();
++  register_node_type_sh_height_blend();
+   register_node_type_sh_raycast();
+   register_node_type_sh_rgb();
+   register_node_type_sh_rgbtobw();
+diff --git a/source/blender/nodes/shader/node_shader_register.hh b/source/blender/nodes/shader/node_shader_register.hh
+index e5f11a8..6446ff9 100644
+--- a/source/blender/nodes/shader/node_shader_register.hh
++++ b/source/blender/nodes/shader/node_shader_register.hh
+@@ -80,6 +80,7 @@ void register_node_type_sh_output_world();
+ void register_node_type_sh_particle_info();
+ void register_node_type_sh_point_info();
+ void register_node_type_sh_radial_tiling();
++void register_node_type_sh_height_blend();
+ void register_node_type_sh_raycast();
+ void register_node_type_sh_rgb();
+ void register_node_type_sh_rgbtobw();
+diff --git a/source/blender/nodes/shader/nodes/node_shader_height_blend.cc b/source/blender/nodes/shader/nodes/node_shader_height_blend.cc
+new file mode 100644
+index 0000000..fccda65
+--- /dev/null
++++ b/source/blender/nodes/shader/nodes/node_shader_height_blend.cc
+@@ -0,0 +1,79 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/** \file
++ * \ingroup shdnodes
++ *
++ * Height Blend (custom build): blend two layers by their height maps, the higher one wins with a
++ * soft band at the edge, like HeightLerp in Unreal or the height blend of terrain shaders. The
++ * Factor drives Mix Shader / Mix nodes, the Height output chains to the next Height Blend or to a
++ * single Bump / Displacement.
++ */
++
++#include "node_shader_util.hh"
++
++namespace blender {
++
++namespace nodes::node_shader_height_blend_cc {
++
++static void sh_node_height_blend_declare(NodeDeclarationBuilder &b)
++{
++  b.add_input<decl::Float>("Factor"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Where layer B covers layer A (a mask, e.g. slope or altitude): 0 = A, 1 = B");
++  b.add_input<decl::Float>("Height A"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .description("Height map of layer A (0..1)");
++  b.add_input<decl::Float>("Height B"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .description("Height map of layer B (0..1)");
++  b.add_input<decl::Float>("Transition"_ustr)
++      .default_value(0.1f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Width of the soft band where the layers meet: 0 = a sharp edge");
++  b.add_output<decl::Float>("Factor"_ustr)
++      .description("Blend factor for Mix Shader or Mix nodes: 0 = A, 1 = B");
++  b.add_output<decl::Float>("Height"_ustr)
++      .description("Height of the blended surface, for the next Height Blend or a Bump node");
++}
++
++static int gpu_shader_height_blend(GPUMaterial *mat,
++                                   bNode *node,
++                                   bNodeExecData * /*execdata*/,
++                                   GPUNodeStack *in,
++                                   GPUNodeStack *out)
++{
++  return GPU_stack_link(mat, node, "node_height_blend", in, out);
++}
++
++}  // namespace nodes::node_shader_height_blend_cc
++
++void register_node_type_sh_height_blend()
++{
++  namespace file_ns = nodes::node_shader_height_blend_cc;
++
++  static bke::bNodeType ntype;
++
++  sh_node_type_base(&ntype, "ShaderNodeHeightBlend"_ustr);
++  ntype.ui_name = "Height Blend";
++  ntype.ui_description =
++      "Blend two layers by their height maps: the higher one wins, with a soft band at the "
++      "edge (rock showing through snow, sand filling the gaps between stones)";
++  ntype.nclass = NODE_CLASS_CONVERTER;
++  ntype.declare = file_ns::sh_node_height_blend_declare;
++  ntype.gpu_fn = file_ns::gpu_shader_height_blend;
++
++  bke::node_register_type(ntype);
++}
++
++}  // namespace blender
+diff --git a/source/blender/nodes/shader/nodes/node_shader_tex_image.cc b/source/blender/nodes/shader/nodes/node_shader_tex_image.cc
+index 6ede65e..1e2a0d9 100644
+--- a/source/blender/nodes/shader/nodes/node_shader_tex_image.cc
++++ b/source/blender/nodes/shader/nodes/node_shader_tex_image.cc
+@@ -7,6 +7,9 @@
+  */
+ 
+ #include "node_shader_util.hh"
++
++#include "BKE_material_anti_tiling.hh"
++#include "BKE_node_runtime.hh"
+ #include "node_util.hh"
+ 
+ #include "BKE_image.hh"
+@@ -112,14 +115,45 @@ static int node_shader_gpu_tex_image(GPUMaterial *mat,
+   else {
+     const char *gpu_node_name = use_cubic ? "node_tex_image_cubic" : "node_tex_image_linear";
+ 
++    /* Material anti-tiling (custom build): hex tiling, see tex_hex_lookup(). */
++    const bke::MaterialAntiTiling anti_tiling = bke::material_anti_tiling_get(
++        GPU_material_get_material(mat));
++    const bool use_hex = anti_tiling.enabled && bke::node_tex_image_anti_tiling_supported(*node) &&
++                         !bke::node_tex_image_anti_tiling_excluded(*node);
++    float hex_params[4] = {anti_tiling.density,
++                           clamp_f(anti_tiling.rotation, 0.0f, 1.0f),
++                           clamp_f(anti_tiling.offset, 0.0f, 1.0f),
++                           clamp_f(anti_tiling.contrast, 0.0f, 1.0f)};
++    float hex_seed_normal = 0.0f;
++    if (use_hex) {
++      const bool normal_map = bke::node_tex_image_feeds_tangent_normal_map(node->owner_tree(),
++                                                                           *node);
++      hex_seed_normal = float(std::clamp(anti_tiling.seed, 0, (1 << 21) - 1) * 2 +
++                              (normal_map ? 1 : 0));
++    }
++
+     switch (tex->projection) {
+       case SHD_PROJ_FLAT: {
+         GPUNodeLink *gpu_image = GPU_image(mat, ima, iuser, sampler_state);
++        if (use_hex) {
++          GPU_stack_link(mat,
++                         node,
++                         "node_tex_image_hex",
++                         in,
++                         out,
++                         gpu_image,
++                         GPU_kernel_globals(),
++                         GPU_constant(hex_params),
++                         GPU_constant(&hex_seed_normal));
++          break;
++        }
+         GPU_stack_link(mat, node, gpu_node_name, in, out, gpu_image, GPU_kernel_globals());
+         break;
+       }
+       case SHD_PROJ_BOX: {
+-        gpu_node_name = use_cubic ? "tex_box_sample_cubic" : "tex_box_sample_linear";
++        gpu_node_name = use_hex   ? "tex_box_sample_hex" :
++                        use_cubic ? "tex_box_sample_cubic" :
++                                    "tex_box_sample_linear";
+         GPUNodeLink *vnor, *wnor, *col1, *col2, *col3;
+         GPUNodeLink *blend = GPU_uniform(&tex->projection_blend);
+         GPUNodeLink *gpu_image = GPU_image(mat, ima, iuser, sampler_state);
+@@ -130,15 +164,30 @@ static int node_shader_gpu_tex_image(GPUMaterial *mat,
+                  GPU_kernel_globals(),
+                  GPU_shading_data(),
+                  &wnor);
+-        GPU_link(mat,
+-                 gpu_node_name,
+-                 in[0].link,
+-                 wnor,
+-                 gpu_image,
+-                 GPU_kernel_globals(),
+-                 &col1,
+-                 &col2,
+-                 &col3);
++        if (use_hex) {
++          GPU_link(mat,
++                   gpu_node_name,
++                   in[0].link,
++                   wnor,
++                   gpu_image,
++                   GPU_kernel_globals(),
++                   GPU_constant(hex_params),
++                   GPU_constant(&hex_seed_normal),
++                   &col1,
++                   &col2,
++                   &col3);
++        }
++        else {
++          GPU_link(mat,
++                   gpu_node_name,
++                   in[0].link,
++                   wnor,
++                   gpu_image,
++                   GPU_kernel_globals(),
++                   &col1,
++                   &col2,
++                   &col3);
++        }
+         GPU_link(mat, "tex_box_blend", wnor, col1, col2, col3, blend, &out[0].link, &out[1].link);
+         break;
+       }

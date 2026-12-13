@@ -118,6 +118,17 @@ referencyjna kończy się pół teksela wcześniej).
   przy każdym podwojeniu promienia: niższy skupia ją przy świetle z delikatną, szeroką otoczką (jak
   odblask w prawdziwym obiektywie), 1 rozkłada równo w szeroką mgiełkę (jak wcześniej). Zmiana suwaków tylko przerysowuje
   (nowa opcja `NO_DEG_UPDATE` dla `bpy.props`), więc nie restartuje renderu Cycles w viewporcie.
+- **Height Blend** (węzeł shadera, Add > Utilities > Math, patch 0010). Mieszanie dwóch warstw po
+  ich mapach wysokości, jak HeightLerp w Unrealu: maska (Factor) podnosi warstwę B i obniża A, wyższa
+  wygrywa, z miękką strefą o szerokości Transition (0 = ostra krawędź). Wyjście Factor do Mix Shader /
+  Mixów, wyjście Height do kolejnego Height Blend albo do jednego Bumpa. Cycles (SVM i OSL) i EEVEE.
+- **Anti-tiling materiału** (Material Properties > Anti-tiling, patch 0010). Hex tiling (Heitz &
+  Neyret 2018, Mikkelsen 2022): tekstura obrazkowa układana w sześciokątne kafle z losowym obrotem i
+  przesunięciem, zszyte wzdłuż cech tekstury. Działa na wszystkie tekstury obrazkowe materiału (także w
+  grupach) z Extension = Repeat i projekcją Flat lub Box; pomija Clip/Extend/Mirror, UDIM i projekcje
+  Sphere/Tube. Normal mapy (podłączone do węzła Normal Map w trybie Tangent) są wykrywane same, a ich
+  normalne obracają się z kaflami. Pojedyncze tekstury można wykluczyć checkboxem na węźle. Suwaki: Tile
+  Density, Rotation, Offset, Seam Contrast, Seed. Cycles (SVM) i EEVEE; w Cycles z OSL bez anti-tilingu.
 - **Lens Effects i Volume Effects kamery (jak w Octane).** Podpanele w Bloom & Glare.
   **Lens Flare Intensity / Extent**: flara z obrazu (technika ekranowa Kawase / Chapman): kolorowe
   „duchy” jasnego światła odbite przez środek kadru i pierścień halo, robione z tego samego światła co
