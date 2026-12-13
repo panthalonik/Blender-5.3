@@ -32,6 +32,10 @@ def scene_with_plane(res=(256, 256)):
     sc.view_settings.view_transform = 'Standard'
     w = bpy.data.worlds.new("w")
     w.color = (0, 0, 0)
+    if w.node_tree is not None:                 # new worlds have a grey background node
+        for n in w.node_tree.nodes:
+            if n.type == 'BACKGROUND':
+                n.inputs["Strength"].default_value = 0.0
     sc.world = w
     bpy.ops.mesh.primitive_plane_add(size=2.0)
     plane = bpy.context.object
