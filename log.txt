@@ -1,0 +1,11 @@
+PASS the Flow Brush add-on ships with the build and enables
+Traceback (most recent call last):
+  File "D:\a\Blender-5.3\Blender-5.3\tests\flow_brush.py", line 189, in <module>
+    s = bpy.context.scene.flow_brush
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'Scene' object has no attribute 'flow_brush'
+
+Error: script failed, file: 'tests/flow_brush.py', exiting.
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-14 17:12:16)
+
+Blender quit
