@@ -491,10 +491,10 @@ index c4d0914..afca4aa 100644
     * Note that the cache might contain invalid shaders to prevent Blender from attempting to keep
 diff --git a/source/blender/imbuf/opencolorio/intern/imager.cc b/source/blender/imbuf/opencolorio/intern/imager.cc
 new file mode 100644
-index 0000000..a021519
+index 0000000..6b79759
 --- /dev/null
 +++ b/source/blender/imbuf/opencolorio/intern/imager.cc
-@@ -0,0 +1,394 @@
+@@ -0,0 +1,417 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later */
@@ -773,6 +773,13 @@ index 0000000..a021519
 +                -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s);
 +}
 +
++bool in_gamut(const float3 c)
++{
++  constexpr float eps = 1e-6f;
++  return c.x >= -eps && c.y >= -eps && c.z >= -eps && c.x <= 1.0f + eps && c.y <= 1.0f + eps &&
++         c.z <= 1.0f + eps;
++}
++
 +float3 evaluate(const ImagerParameters &params, const ToneScale &ts, float3 rgb)
 +{
 +  const float lift = std::clamp(params.black_lift, 0.0f, 0.5f);
@@ -818,7 +825,23 @@ index 0000000..a021519
 +  a += shadow * params.shadow_tint + highlight * params.highlight_tint;
 +  b += shadow * params.shadow_warmth + highlight * params.highlight_warmth;
 +
-+  const float3 out = oklab_to_linear(float3(L, a, b));
++  L = std::clamp(L, 0.0f, 1.0f);
++  float3 out = oklab_to_linear(float3(L, a, b));
++  if (!in_gamut(out)) {
++    /* Out of the display gamut: lower chroma at constant lightness and hue, rather than clip
++     * the channels, which would shift the hue and put creases into the LUT. */
++    float lo = 0.0f, hi = 1.0f;
++    for (int i = 0; i < 12; i++) {
++      const float mid = 0.5f * (lo + hi);
++      if (in_gamut(oklab_to_linear(float3(L, a * mid, b * mid)))) {
++        lo = mid;
++      }
++      else {
++        hi = mid;
++      }
++    }
++    out = oklab_to_linear(float3(L, a * lo, b * lo));
++  }
 +  return float3(lift + (1.0f - lift) * std::clamp(out.x, 0.0f, 1.0f),
 +                lift + (1.0f - lift) * std::clamp(out.y, 0.0f, 1.0f),
 +                lift + (1.0f - lift) * std::clamp(out.z, 0.0f, 1.0f));

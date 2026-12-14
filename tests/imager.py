@@ -109,6 +109,23 @@ DEFAULT = dict(
 )
 
 
+def to_gamut(L, a, b, iterations=12):
+    """Oklab to linear Rec.709 in 0..1: colors outside the gamut lose chroma at constant
+    lightness and hue (bisection on the chroma scale), instead of clipping per channel."""
+    out = from_oklab(np.stack([L, a, b], -1))
+    inside = np.all((out >= -1e-6) & (out <= 1.0 + 1e-6), axis=-1)
+    if np.all(inside):
+        return np.clip(out, 0.0, 1.0)
+    lo = np.zeros(L.shape); hi = np.ones(L.shape)
+    for _ in range(iterations):
+        mid = 0.5 * (lo + hi)
+        o = from_oklab(np.stack([L, a * mid, b * mid], -1))
+        ok = np.all((o >= -1e-6) & (o <= 1.0 + 1e-6), axis=-1)
+        lo = np.where(ok, mid, lo); hi = np.where(ok, hi, mid)
+    s = np.where(inside, 1.0, lo)
+    return np.clip(from_oklab(np.stack([L, a * s, b * s], -1)), 0.0, 1.0)
+
+
 def smoothstep(e0, e1, x):
     t = np.clip((x - e0) / (e1 - e0), 0, 1)
     return t * t * (3 - 2 * t)
@@ -153,9 +170,13 @@ def imager(rgb, **kw):
     sh = (1 - smoothstep(0.0, 0.35, L))[..., None]
     hl = smoothstep(0.55, 1.0, L)[..., None]
     ab = np.stack([a, b], -1) + sh * np.array(S["shadow_tint"]) + hl * np.array(S["highlight_tint"])
-    out = from_oklab(np.stack([L, ab[..., 0], ab[..., 1]], -1))
-    out = np.clip(out, 0.0, 1.0)
+    out = to_gamut(np.minimum(np.maximum(L, 0.0), 1.0), ab[..., 0], ab[..., 1])
     return S["black_lift"] + (1.0 - S["black_lift"]) * out
+
+
+def srgb_decode(x):
+    x = np.clip(x, 0, 1)
+    return np.where(x <= 0.04045, x / 12.92, np.power((x + 0.055) / 1.055, 2.4))
 
 
 def srgb_encode(x):
@@ -329,12 +350,12 @@ def save_views(name):
         # imager() applies the gamut compression itself, like the transform in Blender.
         ref = srgb_encode(imager(linear, **ref_params(vs.imager)))
         d = np.abs(out - ref) * 255
-        # OpenColorIO's CPU path uses a fast log2 for the shaper: small errors next to the
-        # steepest parts of the LUT (bright neon), invisible elsewhere.
-        far = (d.max(axis=-1) > 4.0).mean() * 100
-        check(d.max() <= 8.0 and d.mean() <= 0.5 and far < 0.5,
-              f"{name} {preset}: matches the reference, max {d.max():.2f}/255, "
-              f"mean {d.mean():.3f}/255, over 4/255: {far:.3f}% ({dt:.2f} s)")
+        # Perceptual difference (Oklab distance x 100, about 2 is just noticeable): the 3D LUT
+        # is least exact where a channel leaves zero, which sRGB encoding magnifies.
+        de = np.linalg.norm(to_oklab(srgb_decode(out)) - to_oklab(srgb_decode(ref)), axis=-1) * 100
+        check(de.max() <= 2.0 and de.mean() <= 0.3 and d.mean() <= 0.5,
+              f"{name} {preset}: matches the reference, dE max {de.max():.2f} mean {de.mean():.3f}, "
+              f"code values max {d.max():.2f}/255 mean {d.mean():.3f}/255 ({dt:.2f} s)")
     bw = res["BLACK_WHITE"]
     check(np.abs(bw - bw.mean(axis=-1, keepdims=True)).max() * 255 <= 1.0,
           f"{name}: Black & White has no color")
