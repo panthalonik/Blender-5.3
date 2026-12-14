@@ -1,0 +1,7 @@
+FAILURES:
+colors_neon NATURAL: matches the reference, max 8.65/255, mean 0.386/255, over 4/255: 8.053% (0.04 s)
+colors_neon GOLDEN_FILM: matches the reference, max 11.34/255, mean 0.420/255, over 4/255: 8.370% (0.04 s)
+colors_neon VIVID: matches the reference, max 26.29/255, mean 0.592/255, over 4/255: 9.058% (0.04 s)
+colors_neon SOFT_MATTE: matches the reference, max 6.83/255, mean 0.322/255, over 4/255: 6.147% (0.09 s)
+colors_neon CINEMATIC: matches the reference, max 8.30/255, mean 0.375/255, over 4/255: 7.586% (0.04 s)
+colors_neon NEUTRAL: matches the reference, max 11.16/255, mean 0.473/255, over 4/255: 9.806% (0.04 s)
