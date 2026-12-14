@@ -1,0 +1,1520 @@
+diff --git a/scripts/addons_core/paint_flow_brush/__init__.py b/scripts/addons_core/paint_flow_brush/__init__.py
+new file mode 100644
+index 00000000..c4a8a395
+--- /dev/null
++++ b/scripts/addons_core/paint_flow_brush/__init__.py
+@@ -0,0 +1,816 @@
++# SPDX-FileCopyrightText: 2026 Blender Authors
++#
++# SPDX-License-Identifier: GPL-2.0-or-later
++
++bl_info = {
++    "name": "Flow Brush",
++    "author": "Blender 5.3 custom build",
++    "version": (1, 0, 0),
++    "blender": (5, 3, 0),
++    "location": "Texture Paint > Toolbar > Flow, Sidebar > Flow",
++    "description": "Paint leaks, drips, rain streaks, rust and dust that flow over the surface "
++                   "under gravity, into grayscale masks",
++    "warning": "",
++    "doc_url": "",
++    "support": 'OFFICIAL',
++    "category": "Paint",
++}
++
++if "bpy" in locals():
++    import importlib
++    importlib.reload(surface)
++    importlib.reload(sim)
++    importlib.reload(raster)
++    importlib.reload(presets)
++else:
++    from . import surface, sim, raster, presets
++
++import math
++import random
++import time
++
++import bpy
++import numpy as np
++from bpy.props import (
++    BoolProperty,
++    EnumProperty,
++    FloatProperty,
++    FloatVectorProperty,
++    IntProperty,
++    PointerProperty,
++)
++from mathutils import Vector
++
++TOOL_ID = "paint.flow_brush_tool"
++UNDO_MEMORY = 768 * 1024 * 1024
++
++_undo = []
++_redo = []
++_cursor = {"region": 0, "x": 0, "y": 0}
++_cursor_handle = None
++_active_op = None
++
++
++# -----------------------------------------------------------------------------
++# Settings
++
++
++def _apply_preset(self, context):
++    p = presets.PRESETS.get(self.preset)
++    if p is None:
++        return
++    for k, v in p[2].items():
++        setattr(self, k, v)
++
++
++class FlowBrushSettings(bpy.types.PropertyGroup):
++    preset: EnumProperty(name="Preset", items=[(k, v[0], v[1]) for k, v in presets.PRESETS.items()],
++                         default="LEAKS", update=_apply_preset)
++
++    radius: IntProperty(name="Radius", description="Emission area around the cursor, in pixels",
++                        default=40, min=1, soft_max=500, subtype='PIXEL')
++    rate: FloatProperty(name="Rate", description="Streams started per second while the button is held",
++                        default=12.0, min=0.0, soft_max=200.0)
++    drag_rate: FloatProperty(name="Drag Rate",
++                             description="Extra streams per brush radius of cursor movement",
++                             default=3.0, min=0.0, soft_max=30.0)
++    use_pressure: BoolProperty(name="Pressure", description="Tablet pressure scales the rate",
++                               default=True)
++    scale: FloatProperty(name="Scale", description="Multiplier for all world-space sizes "
++                         "(presets are made for objects of about 1-3 m)",
++                         default=1.0, min=1e-4, soft_min=0.01, soft_max=100.0)
++
++    width: FloatProperty(name="Width", default=0.012, min=1e-5, soft_max=0.5, subtype='DISTANCE',
++                         unit='LENGTH', precision=4)
++    width_jitter: FloatProperty(name="Width Jitter", default=0.4, min=0.0, max=1.0, subtype='FACTOR')
++    length: FloatProperty(name="Length", description="Average distance a stream runs",
++                          default=0.6, min=1e-4, soft_max=10.0, subtype='DISTANCE', unit='LENGTH')
++    length_jitter: FloatProperty(name="Length Jitter", default=0.6, min=0.0, max=1.0, subtype='FACTOR')
++    wobble: FloatProperty(name="Wobble", description="How much the streams meander",
++                          default=0.25, min=0.0, max=1.0, subtype='FACTOR')
++    wobble_scale: FloatProperty(name="Wobble Scale", description="Length of the meanders",
++                                default=0.08, min=1e-5, soft_max=1.0, subtype='DISTANCE', unit='LENGTH')
++    branching: FloatProperty(name="Branching", default=0.15, min=0.0, max=1.0, subtype='FACTOR')
++    inertia: FloatProperty(name="Inertia", description="Streams keep their direction instead of "
++                           "turning straight down", default=0.3, min=0.0, max=0.95, subtype='FACTOR')
++    flat_angle: FloatProperty(name="Stop Angle", description="Surfaces flatter than this stop "
++                              "the flow (it pools there)", default=math.radians(6.0),
++                              min=0.0, max=math.radians(80.0), subtype='ANGLE')
++    drip_off: FloatProperty(name="Drip Off", description="Chance to drop off overhangs",
++                            default=0.5, min=0.0, max=1.0, subtype='FACTOR')
++
++    taper: FloatProperty(name="Taper", description="Streams get thinner as they run out",
++                         default=0.6, min=0.0, max=1.0, subtype='FACTOR')
++    tip: FloatProperty(name="Drop Tip", description="Size of the drop at the end of a stream",
++                       default=0.2, min=0.0, max=3.0)
++    pool: FloatProperty(name="Pool", description="Size of the puddle where a stream stops on "
++                        "a flat surface", default=0.2, min=0.0, max=3.0)
++    trail: FloatProperty(name="Trail", description="Strength of the path behind a stream "
++                         "(low values leave mostly drops and pools)",
++                         default=1.0, min=0.0, max=1.0, subtype='FACTOR')
++    fade: FloatProperty(name="Fade", description="Streams get fainter as they run out",
++                        default=0.5, min=0.0, max=1.0, subtype='FACTOR')
++
++    strength: FloatProperty(name="Strength", default=0.9, min=0.0, max=1.0, subtype='FACTOR')
++    value: FloatProperty(name="Value", description="Gray value painted into the mask "
++                         "(Ctrl paints the inverse)", default=1.0, min=0.0, max=1.0, subtype='FACTOR')
++    hardness: FloatProperty(name="Hardness", default=0.4, min=0.0, max=1.0, subtype='FACTOR')
++    grain: FloatProperty(name="Grain", description="Breaks the strokes up with fine noise",
++                         default=0.0, min=0.0, max=1.0, subtype='FACTOR')
++    speed: FloatProperty(name="Speed", description="Animation speed of the flow while painting "
++                         "(does not change the result)", default=0.8, min=0.01, soft_max=10.0)
++
++    gravity_mode: EnumProperty(name="Gravity", items=(
++        ('WORLD', "World", "Flow along world -Z"),
++        ('VIEW', "View", "Flow towards the bottom of the screen"),
++        ('OBJECT', "Object", "Flow along the object's local -Z"),
++        ('CUSTOM', "Custom", "Custom direction"),
++    ), default='WORLD')
++    gravity: FloatVectorProperty(name="Direction", default=(0.0, 0.0, -1.0), subtype='DIRECTION', size=3)
++    seed: IntProperty(name="Seed", description="Random seed (0: different for every stroke)",
++                      default=0, min=0)
++    live_update: BoolProperty(name="Live Update", description="Update the texture while the "
++                              "flow runs (otherwise only at the end of the stroke)", default=True)
++    show_paths: BoolProperty(name="Show Paths", description="Draw the stream paths while painting",
++                             default=True)
++
++
++def sim_params(s):
++    return sim.Params.from_settings(s).scaled(s.scale)
++
++
++# -----------------------------------------------------------------------------
++# Target image
++
++
++def find_target(context, obj):
++    """Return (image, uv_map_name or None, error message)."""
++    if obj is None or obj.type != 'MESH':
++        return None, None, "Active object is not a mesh"
++    ip = context.scene.tool_settings.image_paint
++    if ip.mode == 'IMAGE':
++        if ip.canvas is None:
++            return None, None, "No canvas image set (Texture Slots > Single Image)"
++        return ip.canvas, None, ""
++    mat = obj.active_material
++    if mat is None:
++        return None, None, "Object has no material: use New Mask"
++    images = list(mat.texture_paint_images)
++    slots = list(mat.texture_paint_slots)
++    if images and 0 <= mat.paint_active_slot < len(images):
++        uv = slots[mat.paint_active_slot].uv_layer if mat.paint_active_slot < len(slots) else ""
++        return images[mat.paint_active_slot], (uv or None), ""
++    if mat.use_nodes and mat.node_tree:
++        node = mat.node_tree.nodes.active
++        if node and node.type == 'TEX_IMAGE' and node.image:
++            return node.image, None, ""
++    return None, None, "No paint slot image: use New Mask or add an Image Texture"
++
++
++# -----------------------------------------------------------------------------
++# Undo (own stack: Python pixel edits are not captured by the image undo)
++
++
++def _undo_memory():
++    return sum(r["before"].nbytes + r["after"].nbytes for r in _undo + _redo)
++
++
++def push_undo(rec):
++    if rec is None:
++        return
++    _undo.append(rec)
++    _redo.clear()
++    while len(_undo) > 1 and _undo_memory() > UNDO_MEMORY:
++        _undo.pop(0)
++
++
++def _apply_record(rec, key):
++    img = bpy.data.images.get(rec["image"])
++    if img is None:
++        return False
++    w, h = img.size
++    ch = img.channels
++    buf = np.empty(w * h * ch, np.float32)
++    img.pixels.foreach_get(buf)
++    buf = buf.reshape(h, w, ch)
++    x0, y0, x1, y1 = rec["box"]
++    other = "after" if key == "before" else "before"
++    if buf.shape[2] != rec[other].shape[2] or (x1 > w or y1 > h):
++        return False
++    # Only undo when the pixels still are what the flow stroke left (no other painting since).
++    if np.abs(buf[y0:y1, x0:x1] - rec[other]).max() > 0.006:
++        return False
++    buf[y0:y1, x0:x1] = rec[key]
++    img.pixels.foreach_set(buf.reshape(-1))
++    img.update()
++    return True
++
++
++class PAINT_OT_flow_undo(bpy.types.Operator):
++    """Undo the last Flow stroke (falls back to the normal undo)"""
++    bl_idname = "paint.flow_undo"
++    bl_label = "Undo Flow Stroke"
++    bl_options = {'INTERNAL'}
++
++    def invoke(self, context, event):
++        return self.execute(context)
++
++    def execute(self, context):
++        if not _undo:
++            return {'PASS_THROUGH'}
++        rec = _undo[-1]
++        if not _apply_record(rec, "before"):
++            _undo.clear()
++            _redo.clear()
++            return {'PASS_THROUGH'}
++        _redo.append(_undo.pop())
++        _redraw(context)
++        return {'FINISHED'}
++
++
++class PAINT_OT_flow_redo(bpy.types.Operator):
++    """Redo the last undone Flow stroke (falls back to the normal redo)"""
++    bl_idname = "paint.flow_redo"
++    bl_label = "Redo Flow Stroke"
++    bl_options = {'INTERNAL'}
++
++    def invoke(self, context, event):
++        return self.execute(context)
++
++    def execute(self, context):
++        if not _redo:
++            return {'PASS_THROUGH'}
++        rec = _redo[-1]
++        if not _apply_record(rec, "after"):
++            _redo.clear()
++            return {'PASS_THROUGH'}
++        _undo.append(_redo.pop())
++        _redraw(context)
++        return {'FINISHED'}
++
++
++def _redraw(context):
++    for win in context.window_manager.windows:
++        for area in win.screen.areas:
++            if area.type in {'VIEW_3D', 'IMAGE_EDITOR'}:
++                area.tag_redraw()
++
++
++# -----------------------------------------------------------------------------
++# Scripting API
++
++
++def paint_stroke(obj, image, points, gravity=(0.0, 0.0, -1.0), settings=None, seed=1,
++                 uv_name=None, depsgraph=None, composite=True, **overrides):
++    """Run a complete flow stroke without UI. `points` are world-space start points.
++    `settings` is a FlowBrushSettings (defaults to the scene's), overrides are Params fields.
++    Returns statistics."""
++    t0 = time.perf_counter()
++    if depsgraph is None:
++        depsgraph = bpy.context.evaluated_depsgraph_get()
++    s = settings if settings is not None else bpy.context.scene.flow_brush
++    prm = sim_params(s)
++    for k, v in overrides.items():
++        if k in ("hardness", "grain", "value"):
++            continue
++        setattr(prm, k, v)
++    surf = surface.get_surface(obj, depsgraph, uv_name)
++    t1 = time.perf_counter()
++    simu = sim.Simulation(surf, gravity, prm, seed=seed)
++    for p in points:
++        simu.spawn(Vector(p))
++    simu.run_to_end()
++    t2 = time.perf_counter()
++    canvas = raster.Canvas(image, surf)
++    t3 = time.perf_counter()
++    canvas.add_samples(simu.take_samples(), overrides.get("hardness", s.hardness))
++    t4 = time.perf_counter()
++    if composite:
++        canvas.composite(overrides.get("value", s.value), 1.0, overrides.get("grain", s.grain))
++        canvas.write()
++        push_undo(canvas.undo_record())
++    t5 = time.perf_counter()
++    return {
++        "streams": len(simu.streams),
++        "steps": simu.steps_done,
++        "samples": sum(len(st.samples) for st in simu.streams),
++        "path_length": sum(sum((st.path[i + 1] - st.path[i]).length for i in range(len(st.path) - 1))
++                           for st in simu.streams),
++        "t_surface": t1 - t0, "t_sim": t2 - t1, "t_read": t3 - t2, "t_raster": t4 - t3,
++        "t_write": t5 - t4, "streams_list": simu.streams, "step": simu.step,
++    }
++
++
++# -----------------------------------------------------------------------------
++# Interactive operator
++
++
++def _gravity_vector(s, context, obj):
++    if s.gravity_mode == 'VIEW':
++        rv3d = context.region_data
++        if rv3d is not None:
++            return -(rv3d.view_rotation @ Vector((0.0, 1.0, 0.0)))
++    elif s.gravity_mode == 'OBJECT':
++        return -(obj.matrix_world.to_3x3() @ Vector((0.0, 0.0, 1.0)))
++    elif s.gravity_mode == 'CUSTOM':
++        return Vector(s.gravity)
++    return Vector((0.0, 0.0, -1.0))
++
++
++class PAINT_OT_flow_brush(bpy.types.Operator):
++    """Paint liquid flowing over the surface under gravity (hold to keep pouring)"""
++    bl_idname = "paint.flow_brush"
++    bl_label = "Flow Brush"
++    bl_options = {'BLOCKING'}
++
++    erase: BoolProperty(name="Inverse", description="Paint the inverse value", default=False,
++                        options={'SKIP_SAVE'})
++
++    @classmethod
++    def poll(cls, context):
++        ob = context.active_object
++        return (context.area is not None and context.area.type == 'VIEW_3D' and
++                ob is not None and ob.type == 'MESH')
++
++    # -- helpers --
++
++    def _ray(self, context, x, y):
++        from bpy_extras import view3d_utils
++        region = context.region
++        rv3d = context.region_data
++        o = view3d_utils.region_2d_to_origin_3d(region, rv3d, (x, y))
++        d = view3d_utils.region_2d_to_vector_3d(region, rv3d, (x, y))
++        hit = self.surf.bvh.ray_cast(o, d)
++        return hit[0]
++
++    def _spawn(self, context, count):
++        s = self.s
++        r = s.radius
++        for _ in range(count):
++            for _attempt in range(4):
++                a = self.rng.random() * 2.0 * math.pi
++                d = r * math.sqrt(self.rng.random())
++                loc = self._ray(context, self.mx + d * math.cos(a), self.my + d * math.sin(a))
++                if loc is not None:
++                    self.sim.spawn(loc)
++                    break
++
++    def invoke(self, context, event):
++        global _active_op
++        obj = context.active_object
++        image, uv_name, err = find_target(context, obj)
++        if image is None:
++            self.report({'WARNING'}, err)
++            return {'CANCELLED'}
++        s = context.scene.flow_brush
++        self.s = s
++        context.window.cursor_set('WAIT')
++        try:
++            dg = context.evaluated_depsgraph_get()
++            self.surf = surface.get_surface(obj, dg, uv_name)
++            self.canvas = raster.Canvas(image, self.surf)
++        except Exception as ex:
++            context.window.cursor_set('DEFAULT')
++            self.report({'ERROR'}, str(ex))
++            return {'CANCELLED'}
++        context.window.cursor_set('PAINT_BRUSH')
++        seed = s.seed if s.seed else random.randrange(1, 1 << 30)
++        self.rng = random.Random(seed ^ 0x5F3759DF)
++        self.sim = sim.Simulation(self.surf, _gravity_vector(s, context, obj), sim_params(s), seed)
++        self.value = (1.0 - s.value) if self.erase else s.value
++        self.mx, self.my = event.mouse_region_x, event.mouse_region_y
++        self.emitting = True
++        self.emit_acc = 1.0
++        self.queue = []
++        self.pressure = 1.0
++        self.last_t = time.perf_counter()
++        self.last_write = self.last_t
++        npx = self.canvas.w * self.canvas.h
++        self.write_interval = 0.08 if npx <= 2048 * 2048 else 0.25
++        self.region = context.region
++        self._spawn(context, 1)
++        wm = context.window_manager
++        self.timer = wm.event_timer_add(1.0 / 60.0, window=context.window)
++        self.draw_handle = bpy.types.SpaceView3D.draw_handler_add(
++            _draw_paths, (self,), 'WINDOW', 'POST_VIEW')
++        _active_op = self
++        wm.modal_handler_add(self)
++        return {'RUNNING_MODAL'}
++
++    def _cleanup(self, context):
++        global _active_op
++        _active_op = None
++        context.window_manager.event_timer_remove(self.timer)
++        bpy.types.SpaceView3D.draw_handler_remove(self.draw_handle, 'WINDOW')
++        context.window.cursor_set('DEFAULT')
++        _redraw(context)
++
++    def _tick(self, context):
++        now = time.perf_counter()
++        dt = min(now - self.last_t, 0.1)
++        self.last_t = now
++        s = self.s
++        if self.emitting:
++            p = self.pressure if s.use_pressure else 1.0
++            self.emit_acc += s.rate * dt * p
++            n = int(self.emit_acc)
++            if n:
++                self.emit_acc -= n
++                self._spawn(context, min(n, 64))
++        alive = len(self.sim.alive)
++        # Simulate only while the rasterizer keeps up, so a tick stays short on any machine.
++        if alive and len(self.queue) < 4000:
++            steps = s.speed * s.scale * dt / self.sim.step
++            budget = 2000.0 / alive
++            self.sim.advance(max(1.0, min(steps, budget)))
++        self.queue.extend(self.sim.take_samples())
++        t_end = time.perf_counter() + 0.02
++        while self.queue and time.perf_counter() < t_end:
++            chunk = self.queue[:1200]
++            del self.queue[:1200]
++            self.canvas.add_samples(chunk, s.hardness)
++        if s.live_update and self.canvas.dirty and now - self.last_write > self.write_interval:
++            self.canvas.composite(self.value, 1.0, s.grain)
++            self.canvas.write()
++            self.last_write = time.perf_counter()
++        context.area.tag_redraw()
++
++    def modal(self, context, event):
++        if event.type == 'TIMER':
++            self._tick(context)
++            if not self.emitting and not self.sim.alive and not self.queue:
++                s = self.s
++                self.canvas.add_samples(self.sim.take_samples(), s.hardness)
++                self.canvas.composite(self.value, 1.0, s.grain)
++                self.canvas.write()
++                push_undo(self.canvas.undo_record())
++                self._cleanup(context)
++                return {'FINISHED'}
++        elif event.type in {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE'}:
++            nx, ny = event.mouse_region_x, event.mouse_region_y
++            if self.emitting:
++                moved = math.hypot(nx - self.mx, ny - self.my)
++                self.emit_acc += self.s.drag_rate * moved / max(self.s.radius, 1)
++            self.mx, self.my = nx, ny
++            self.pressure = event.pressure if event.pressure > 0.0 else 1.0
++            _cursor.update(region=context.region.as_pointer(), x=nx, y=ny)
++        elif event.type == 'LEFTMOUSE' and event.value == 'RELEASE':
++            self.emitting = False
++        elif event.type in {'ESC', 'RIGHTMOUSE'} and event.value == 'PRESS':
++            self.canvas.restore()
++            self._cleanup(context)
++            return {'CANCELLED'}
++        return {'RUNNING_MODAL'}
++
++
++def _draw_paths(op):
++    import gpu
++    from gpu_extras.batch import batch_for_shader
++    if not op.s.show_paths:
++        return
++    coords = []
++    for st in op.sim.alive[:2000]:
++        path = st.path[-80:]
++        for i in range(len(path) - 1):
++            coords.append(path[i])
++            coords.append(path[i + 1])
++    if not coords:
++        return
++    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
++    batch = batch_for_shader(shader, 'LINES', {"pos": coords})
++    gpu.state.blend_set('ALPHA')
++    gpu.state.depth_test_set('LESS_EQUAL')
++    shader.uniform_float("color", (0.35, 0.8, 1.0, 0.8))
++    batch.draw(shader)
++    gpu.state.depth_test_set('NONE')
++    gpu.state.blend_set('NONE')
++
++
++def _tool_active(context):
++    try:
++        tool = context.workspace.tools.from_space_view3d_mode(context.mode, create=False)
++    except Exception:
++        return False
++    return tool is not None and tool.idname == TOOL_ID
++
++
++def _draw_cursor():
++    import gpu
++    from gpu_extras.batch import batch_for_shader
++    context = bpy.context
++    region = context.region
++    if region is None or region.as_pointer() != _cursor["region"]:
++        return
++    if context.mode != 'PAINT_TEXTURE' or not _tool_active(context):
++        return
++    s = context.scene.flow_brush
++    r = s.radius
++    x, y = _cursor["x"], _cursor["y"]
++    seg = 48
++    pts = [(x + r * math.cos(2 * math.pi * i / seg), y + r * math.sin(2 * math.pi * i / seg))
++           for i in range(seg + 1)]
++    # Gravity hint: a short line from the center in the flow direction (screen space).
++    rv3d = context.region_data
++    g = Vector(s.gravity) if s.gravity_mode == 'CUSTOM' else Vector((0.0, 0.0, -1.0))
++    if s.gravity_mode == 'VIEW':
++        gx, gy = 0.0, -1.0
++    else:
++        obj = context.active_object
++        if s.gravity_mode == 'OBJECT' and obj is not None:
++            g = -(obj.matrix_world.to_3x3() @ Vector((0.0, 0.0, 1.0)))
++        v = rv3d.view_rotation.inverted() @ g if rv3d else g
++        gx, gy = v.x, v.y
++    gl = math.hypot(gx, gy)
++    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
++    gpu.state.blend_set('ALPHA')
++    gpu.state.line_width_set(1.5)
++    shader.uniform_float("color", (1.0, 1.0, 1.0, 0.75))
++    batch_for_shader(shader, 'LINE_STRIP', {"pos": pts}).draw(shader)
++    if gl > 1e-3:
++        gx, gy = gx / gl, gy / gl
++        L = r * 0.6
++        shader.uniform_float("color", (0.35, 0.8, 1.0, 0.9))
++        line = [(x, y), (x + gx * L, y + gy * L),
++                (x + gx * L, y + gy * L), (x + gx * L * 0.75 - gy * L * 0.15, y + gy * L * 0.75 + gx * L * 0.15),
++                (x + gx * L, y + gy * L), (x + gx * L * 0.75 + gy * L * 0.15, y + gy * L * 0.75 - gx * L * 0.15)]
++        batch_for_shader(shader, 'LINES', {"pos": line}).draw(shader)
++    gpu.state.line_width_set(1.0)
++    gpu.state.blend_set('NONE')
++
++
++class PAINT_OT_flow_track(bpy.types.Operator):
++    bl_idname = "paint.flow_track"
++    bl_label = "Flow Brush Cursor"
++    bl_options = {'INTERNAL'}
++
++    def invoke(self, context, event):
++        if context.region is not None:
++            _cursor.update(region=context.region.as_pointer(),
++                           x=event.mouse_region_x, y=event.mouse_region_y)
++            context.region.tag_redraw()
++        return {'PASS_THROUGH'}
++
++
++# -----------------------------------------------------------------------------
++# Helpers
++
++
++class PAINT_OT_flow_new_mask(bpy.types.Operator):
++    """Create a black grayscale mask image and an Image Texture node to paint into"""
++    bl_idname = "paint.flow_new_mask"
++    bl_label = "New Mask"
++    bl_options = {'REGISTER', 'UNDO'}
++
++    name: bpy.props.StringProperty(name="Name", default="Flow Mask")
++    size: EnumProperty(name="Size", items=(
++        ('1024', "1024", ""), ('2048', "2048", ""), ('4096', "4096", ""), ('8192', "8192", "")),
++        default='2048')
++    float_buffer: BoolProperty(name="32-bit Float", default=False)
++
++    @classmethod
++    def poll(cls, context):
++        ob = context.active_object
++        return ob is not None and ob.type == 'MESH'
++
++    def invoke(self, context, event):
++        return context.window_manager.invoke_props_dialog(self)
++
++    def execute(self, context):
++        ob = context.active_object
++        if not ob.data.uv_layers:
++            self.report({'ERROR'}, "The mesh needs a UV map")
++            return {'CANCELLED'}
++        size = int(self.size)
++        img = bpy.data.images.new(self.name, size, size, alpha=False, float_buffer=self.float_buffer)
++        img.generated_color = (0.0, 0.0, 0.0, 1.0)
++        try:
++            img.colorspace_settings.name = 'Non-Color'
++        except TypeError:
++            pass
++        mat = ob.active_material
++        if mat is None:
++            mat = bpy.data.materials.new(ob.name + " Material")
++            ob.data.materials.append(mat)
++            ob.active_material_index = len(ob.material_slots) - 1
++        mat.use_nodes = True
++        nodes = mat.node_tree.nodes
++        node = nodes.new('ShaderNodeTexImage')
++        node.image = img
++        node.label = self.name
++        xs = [n.location.x for n in nodes if n != node]
++        node.location = ((min(xs) if xs else 0.0) - 400.0, -300.0 - 50.0 * len(nodes))
++        for n in nodes:
++            n.select = False
++        node.select = True
++        nodes.active = node
++        context.scene.tool_settings.image_paint.mode = 'MATERIAL'
++        if context.mode == 'PAINT_TEXTURE':
++            # Re-enter the mode so the paint slots pick up the new node.
++            bpy.ops.object.mode_set(mode='OBJECT')
++            bpy.ops.object.mode_set(mode='TEXTURE_PAINT')
++        for i, im in enumerate(mat.texture_paint_images):
++            if im == img:
++                mat.paint_active_slot = i
++                break
++        return {'FINISHED'}
++
++
++class PAINT_OT_flow_fit_scale(bpy.types.Operator):
++    """Set the Scale so the preset sizes match the size of the active object"""
++    bl_idname = "paint.flow_fit_scale"
++    bl_label = "Fit Scale to Object"
++    bl_options = {'REGISTER', 'UNDO'}
++
++    @classmethod
++    def poll(cls, context):
++        ob = context.active_object
++        return ob is not None and ob.type == 'MESH'
++
++    def execute(self, context):
++        ob = context.active_object
++        dims = ob.dimensions
++        diag = dims.length
++        if diag <= 0.0:
++            return {'CANCELLED'}
++        context.scene.flow_brush.scale = diag / 2.0
++        return {'FINISHED'}
++
++
++# -----------------------------------------------------------------------------
++# UI
++
++
++def draw_settings(layout, s, compact=False):
++    if compact:
++        layout.prop(s, "preset", text="")
++        layout.prop(s, "radius")
++        layout.prop(s, "rate")
++        layout.prop(s, "strength")
++        layout.prop(s, "width")
++        layout.prop(s, "length")
++        layout.prop(s, "gravity_mode", text="")
++        return
++    col = layout.column()
++    col.use_property_split = True
++    col.use_property_decorate = False
++    col.prop(s, "preset")
++    col.prop(s, "scale")
++    col.operator("paint.flow_fit_scale", icon='FULLSCREEN_ENTER')
++    col.separator()
++    col.prop(s, "radius")
++    row = col.row(align=True)
++    row.prop(s, "rate")
++    row.prop(s, "use_pressure", text="", icon='STYLUS_PRESSURE')
++    col.prop(s, "drag_rate")
++    col.prop(s, "strength")
++    col.prop(s, "value")
++    col.prop(s, "hardness")
++    col.prop(s, "grain")
++
++
++class VIEW3D_PT_flow_brush(bpy.types.Panel):
++    bl_space_type = 'VIEW_3D'
++    bl_region_type = 'UI'
++    bl_category = "Flow"
++    bl_label = "Flow Brush"
++
++    @classmethod
++    def poll(cls, context):
++        ob = context.active_object
++        return ob is not None and ob.type == 'MESH'
++
++    def draw(self, context):
++        layout = self.layout
++        s = context.scene.flow_brush
++        image, _uv, err = find_target(context, context.active_object)
++        box = layout.box()
++        if image is not None:
++            box.label(text=image.name, icon='IMAGE_DATA')
++        else:
++            box.label(text=err, icon='ERROR')
++        box.operator("paint.flow_new_mask", icon='ADD')
++        if context.mode != 'PAINT_TEXTURE':
++            layout.label(text="Texture Paint mode, toolbar: Flow", icon='INFO')
++        draw_settings(layout, s)
++        row = layout.row(align=True)
++        row.operator("paint.flow_undo", text="Undo", icon='LOOP_BACK')
++        row.operator("paint.flow_redo", text="Redo", icon='LOOP_FORWARDS')
++
++
++class VIEW3D_PT_flow_brush_stream(bpy.types.Panel):
++    bl_space_type = 'VIEW_3D'
++    bl_region_type = 'UI'
++    bl_category = "Flow"
++    bl_label = "Streams"
++    bl_parent_id = "VIEW3D_PT_flow_brush"
++
++    def draw(self, context):
++        s = context.scene.flow_brush
++        col = self.layout.column()
++        col.use_property_split = True
++        col.use_property_decorate = False
++        col.prop(s, "width")
++        col.prop(s, "width_jitter")
++        col.prop(s, "length")
++        col.prop(s, "length_jitter")
++        col.prop(s, "taper")
++        col.prop(s, "fade")
++        col.prop(s, "trail")
++        col.prop(s, "tip")
++        col.prop(s, "pool")
++
++
++class VIEW3D_PT_flow_brush_motion(bpy.types.Panel):
++    bl_space_type = 'VIEW_3D'
++    bl_region_type = 'UI'
++    bl_category = "Flow"
++    bl_label = "Motion"
++    bl_parent_id = "VIEW3D_PT_flow_brush"
++
++    def draw(self, context):
++        s = context.scene.flow_brush
++        col = self.layout.column()
++        col.use_property_split = True
++        col.use_property_decorate = False
++        col.prop(s, "gravity_mode")
++        if s.gravity_mode == 'CUSTOM':
++            col.prop(s, "gravity")
++        col.prop(s, "wobble")
++        col.prop(s, "wobble_scale")
++        col.prop(s, "inertia")
++        col.prop(s, "branching")
++        col.prop(s, "flat_angle")
++        col.prop(s, "drip_off")
++        col.separator()
++        col.prop(s, "speed")
++        col.prop(s, "seed")
++        col.prop(s, "live_update")
++        col.prop(s, "show_paths")
++
++
++class FlowTool(bpy.types.WorkSpaceTool):
++    bl_space_type = 'VIEW_3D'
++    bl_context_mode = 'PAINT_TEXTURE'
++    bl_idname = TOOL_ID
++    bl_label = "Flow"
++    bl_description = ("Pour liquid at the cursor: leaks, drips, rain streaks, rust and dust run "
++                      "down the surface under gravity.\nCtrl: paint the inverse value, F: radius, "
++                      "Ctrl+Z: undo the last flow stroke")
++    bl_icon = "brush.paint_texture.smear"
++    bl_widget = None
++    bl_keymap = (
++        ("paint.flow_brush", {"type": 'LEFTMOUSE', "value": 'PRESS'}, None),
++        ("paint.flow_brush", {"type": 'LEFTMOUSE', "value": 'PRESS', "ctrl": True},
++         {"properties": [("erase", True)]}),
++        ("paint.flow_track", {"type": 'MOUSEMOVE', "value": 'ANY', "any": True}, None),
++        ("paint.flow_undo", {"type": 'Z', "value": 'PRESS', "ctrl": True}, None),
++        ("paint.flow_redo", {"type": 'Z', "value": 'PRESS', "ctrl": True, "shift": True}, None),
++        ("wm.radial_control", {"type": 'F', "value": 'PRESS'},
++         {"properties": [("data_path_primary", "scene.flow_brush.radius")]}),
++    )
++
++    def draw_settings(context, layout, tool):
++        draw_settings(layout, context.scene.flow_brush, compact=True)
++
++
++classes = (
++    FlowBrushSettings,
++    PAINT_OT_flow_undo,
++    PAINT_OT_flow_redo,
++    PAINT_OT_flow_brush,
++    PAINT_OT_flow_track,
++    PAINT_OT_flow_new_mask,
++    PAINT_OT_flow_fit_scale,
++    VIEW3D_PT_flow_brush,
++    VIEW3D_PT_flow_brush_stream,
++    VIEW3D_PT_flow_brush_motion,
++)
++
++
++def register():
++    global _cursor_handle
++    for c in classes:
++        bpy.utils.register_class(c)
++    bpy.types.Scene.flow_brush = PointerProperty(type=FlowBrushSettings)
++    try:
++        bpy.utils.register_tool(FlowTool, separator=True)
++    except Exception as ex:  # Background mode or no toolbar.
++        print("Flow Brush: tool not registered:", ex)
++    _cursor_handle = bpy.types.SpaceView3D.draw_handler_add(_draw_cursor, (), 'WINDOW', 'POST_PIXEL')
++
++
++def unregister():
++    global _cursor_handle
++    if _cursor_handle is not None:
++        bpy.types.SpaceView3D.draw_handler_remove(_cursor_handle, 'WINDOW')
++        _cursor_handle = None
++    try:
++        bpy.utils.unregister_tool(FlowTool)
++    except Exception:
++        pass
++    del bpy.types.Scene.flow_brush
++    for c in reversed(classes):
++        bpy.utils.unregister_class(c)
++    surface.clear_cache()
++    _undo.clear()
++    _redo.clear()
+diff --git a/scripts/addons_core/paint_flow_brush/presets.py b/scripts/addons_core/paint_flow_brush/presets.py
+new file mode 100644
+index 00000000..9cd90891
+--- /dev/null
++++ b/scripts/addons_core/paint_flow_brush/presets.py
+@@ -0,0 +1,34 @@
++# SPDX-FileCopyrightText: 2026 Blender Authors
++#
++# SPDX-License-Identifier: GPL-2.0-or-later
++
++import math
++
++# Widths and lengths are in meters for an object of roughly human scale (1-3 m).
++PRESETS = {
++    "LEAKS": ("Leaks", "Long thin leaks running down from where you paint", dict(
++        rate=12.0, drag_rate=3.0, width=0.012, width_jitter=0.4, length=1.1, length_jitter=0.6,
++        wobble=0.25, wobble_scale=0.08, branching=0.15, taper=0.6, tip=0.2, pool=0.2,
++        fade=0.45, strength=0.9, hardness=0.4, grain=0.0, flat_angle=math.radians(6.0),
++        drip_off=0.5, inertia=0.3, speed=0.8, value=1.0, trail=1.0)),
++    "DRIPS": ("Paint Drips", "Heavy drips with rounded heads at the end", dict(
++        rate=6.0, drag_rate=2.0, width=0.02, width_jitter=0.35, length=0.25, length_jitter=0.7,
++        wobble=0.08, wobble_scale=0.1, branching=0.0, taper=0.15, tip=0.9, pool=0.5,
++        fade=0.0, strength=1.0, hardness=0.85, grain=0.0, flat_angle=math.radians(5.0),
++        drip_off=0.7, inertia=0.5, speed=0.5, value=1.0, trail=1.0)),
++    "RAIN": ("Rain Streaks", "Many faint straight streaks, build them up with several strokes", dict(
++        rate=80.0, drag_rate=10.0, width=0.006, width_jitter=0.5, length=0.5, length_jitter=0.8,
++        wobble=0.06, wobble_scale=0.15, branching=0.0, taper=0.7, tip=0.0, pool=0.0,
++        fade=0.6, strength=0.5, hardness=0.2, grain=0.2, flat_angle=math.radians(10.0),
++        drip_off=0.3, inertia=0.6, speed=1.5, value=1.0, trail=1.0)),
++    "RUST": ("Rust Streaks", "Wide soft stains spreading down from a source", dict(
++        rate=8.0, drag_rate=3.0, width=0.05, width_jitter=0.5, length=0.5, length_jitter=0.5,
++        wobble=0.4, wobble_scale=0.12, branching=0.3, taper=0.8, tip=0.0, pool=0.3,
++        fade=0.85, strength=0.6, hardness=0.0, grain=0.35, flat_angle=math.radians(8.0),
++        drip_off=0.3, inertia=0.2, speed=0.6, value=1.0, trail=1.0)),
++    "DUST": ("Dust", "Dust slides off steep faces and settles on ledges and flat tops", dict(
++        rate=120.0, drag_rate=15.0, width=0.03, width_jitter=0.6, length=0.15, length_jitter=0.8,
++        wobble=0.6, wobble_scale=0.03, branching=0.0, taper=0.3, tip=0.0, pool=0.8,
++        fade=0.0, strength=0.7, hardness=0.0, grain=0.55, flat_angle=math.radians(25.0),
++        drip_off=0.9, inertia=0.0, speed=2.0, value=1.0, trail=0.15)),
++}
+diff --git a/scripts/addons_core/paint_flow_brush/raster.py b/scripts/addons_core/paint_flow_brush/raster.py
+new file mode 100644
+index 00000000..5c74dc5a
+--- /dev/null
++++ b/scripts/addons_core/paint_flow_brush/raster.py
+@@ -0,0 +1,244 @@
++# SPDX-FileCopyrightText: 2026 Blender Authors
++#
++# SPDX-License-Identifier: GPL-2.0-or-later
++
++"""Texture-space splatting of stream samples and compositing into an image."""
++
++import numpy as np
++
++MIN_PIXEL_RADIUS = 0.7
++MAX_KERNEL = 384
++CHUNK_ELEMENTS = 1 << 21
++
++
++def _grain_tile(seed=7, size=256):
++    rng = np.random.default_rng(seed)
++    t = rng.random((size, size), dtype=np.float32)
++    # Cheap blur so the grain is not single-pixel noise.
++    for _ in range(2):
++        t = (t + np.roll(t, 1, 0) + np.roll(t, -1, 0) + np.roll(t, 1, 1) + np.roll(t, -1, 1)) / 5.0
++    t -= t.min()
++    t /= max(float(t.max()), 1e-6)
++    return t
++
++
++class Canvas:
++    """Stroke coverage for one image. Coverage is combined with max() inside a stroke and
++    mixed into the image when committing, like the stroke opacity of a paint brush."""
++
++    def __init__(self, image, surface):
++        self.image = image
++        self.w, self.h = image.size
++        if self.w == 0 or self.h == 0:
++            raise ValueError("Image has no pixels")
++        self.surface = surface
++        self.channels = image.channels
++        n = self.w * self.h * self.channels
++        buf = np.empty(n, np.float32)
++        image.pixels.foreach_get(buf)
++        self.buf = buf.reshape(self.h, self.w, self.channels)
++        self.base = self.buf.copy()
++        self.cov = np.zeros((self.h, self.w), np.float32)
++        self.box = None  # (x0, y0, x1, y1) exclusive, whole stroke
++        self.pending = None  # Area splatted since the last composite.
++        self.touched = []  # Pixel indices splatted since the last composite.
++        self.last = {}  # Stream id -> last (cx, cy, rpx)
++        self.metric = surface.metrics(self.w, self.h)
++        self.dirty = False
++
++    # -- Splatting ----------------------------------------------------------
++
++    def add_samples(self, recs, hardness=0.5, interpolate=True):
++        """recs: list of (stream_id, (tri, b1, b2, radius_world, value))."""
++        if not recs:
++            return
++        s = self.surface
++        m00, m01, m11, valid = self.metric
++        sid = np.fromiter((r[0] for r in recs), np.int64, len(recs))
++        tri = np.fromiter((r[1][0] for r in recs), np.int64, len(recs))
++        b1 = np.fromiter((r[1][1] for r in recs), np.float64, len(recs))
++        b2 = np.fromiter((r[1][2] for r in recs), np.float64, len(recs))
++        rad = np.fromiter((r[1][3] for r in recs), np.float64, len(recs))
++        val = np.fromiter((r[1][4] for r in recs), np.float64, len(recs))
++        ok = valid[tri]
++        uv = s.uv[tri]
++        u = uv[:, 0, 0] + b1 * (uv[:, 1, 0] - uv[:, 0, 0]) + b2 * (uv[:, 2, 0] - uv[:, 0, 0])
++        v = uv[:, 0, 1] + b1 * (uv[:, 1, 1] - uv[:, 0, 1]) + b2 * (uv[:, 2, 1] - uv[:, 0, 1])
++        cx = u * self.w
++        cy = v * self.h
++        a, b, c = m00[tri], m01[tri], m11[tri]
++
++        if interpolate:
++            cx, cy, a, b, c, rad, val, ok = self._interpolate(sid, cx, cy, a, b, c, rad, val, ok)
++        self._splat(cx[ok], cy[ok], a[ok], b[ok], c[ok], rad[ok], val[ok], hardness)
++
++    def _interpolate(self, sid, cx, cy, a, b, c, rad, val, ok):
++        """Fill gaps between consecutive samples of the same stream in pixel space, so a
++        coarse simulation step still gives continuous streaks. Seams are not bridged."""
++        det = np.maximum(a * c - b * b, 1e-30)
++        rpx = rad * np.sqrt(np.minimum(a, c) / det)  # smallest pixel half extent
++        rpx = np.maximum(rpx, MIN_PIXEL_RADIUS)
++        pcx = np.empty_like(cx)
++        pcy = np.empty_like(cy)
++        prr = np.empty_like(cx)
++        has = np.zeros(len(cx), bool)
++        last = self.last
++        for i in range(len(cx)):
++            k = int(sid[i])
++            prev = last.get(k)
++            if prev is not None:
++                pcx[i], pcy[i], prr[i] = prev
++                has[i] = True
++            if ok[i]:
++                last[k] = (cx[i], cy[i], rpx[i])
++        dx = cx - pcx
++        dy = cy - pcy
++        dist = np.sqrt(dx * dx + dy * dy)
++        spacing = 0.6 * np.minimum(rpx, prr)
++        need = has & ok & (dist > spacing) & (dist < 6.0 * np.maximum(rpx, prr) + 6.0)
++        if not need.any():
++            return cx, cy, a, b, c, rad, val, ok
++        idx = np.nonzero(need)[0]
++        cnt = np.minimum(np.ceil(dist[idx] / spacing[idx]).astype(np.int64) - 1, 512)
++        cnt = np.maximum(cnt, 0)
++        rep = np.repeat(idx, cnt)
++        # Fractions 1/(n+1) .. n/(n+1) per gap.
++        offs = np.arange(cnt.sum()) - np.repeat(np.cumsum(cnt) - cnt, cnt)
++        t = (offs + 1) / np.repeat(cnt + 1, cnt)
++        icx = pcx[rep] + (cx[rep] - pcx[rep]) * t
++        icy = pcy[rep] + (cy[rep] - pcy[rep]) * t
++        cat = np.concatenate
++        return (cat((cx, icx)), cat((cy, icy)), cat((a, a[rep])), cat((b, b[rep])),
++                cat((c, c[rep])), cat((rad, rad[rep])), cat((val, val[rep])),
++                cat((ok, np.ones(len(rep), bool))))
++
++    def _splat(self, cx, cy, a, b, c, r, val, hardness):
++        if len(cx) == 0:
++            return
++        w, h = self.w, self.h
++        det = np.maximum(a * c - b * b, 1e-30)
++        ex = r * np.sqrt(c / det)
++        ey = r * np.sqrt(a / det)
++        emin = np.minimum(ex, ey)
++        # Keep thin streaks visible: grow sub-pixel footprints to a minimum size and dim
++        # them instead, so they keep their weight.
++        grow = np.maximum(1.0, MIN_PIXEL_RADIUS / np.maximum(emin, 1e-9))
++        r = r * grow
++        val = val / grow
++        ex *= grow
++        ey *= grow
++        kx = np.minimum(np.ceil(ex).astype(np.int64), MAX_KERNEL)
++        ky = np.minimum(np.ceil(ey).astype(np.int64), MAX_KERNEL)
++        k = np.maximum(kx, ky)
++        inv_r2 = 1.0 / (r * r)
++        hard = min(max(hardness, 0.0), 0.98)
++        flat = self.cov.reshape(-1)
++        # Repeat UVs outside 0..1 into the image, then clip footprints at the image border.
++        cx = np.mod(cx, w)
++        cy = np.mod(cy, h)
++
++        x0 = np.floor(cx - k).min()
++        x1 = np.floor(cx + k).max() + 1
++        y0 = np.floor(cy - k).min()
++        y1 = np.floor(cy + k).max() + 1
++        self._grow_box(int(x0), int(y0), int(x1) + 1, int(y1) + 1)
++
++        order = np.argsort(k, kind="stable")
++        ks = k[order]
++        bounds = np.flatnonzero(np.diff(ks)) + 1
++        groups = np.split(order, bounds)
++        f32 = np.float32
++        cx32, cy32 = cx.astype(f32), cy.astype(f32)
++        a32, b32, c32 = a.astype(f32), (2.0 * b).astype(f32), c.astype(f32)
++        ir32, val32 = inv_r2.astype(f32), val.astype(f32)
++        inv_soft = f32(1.0 / (1.0 - hard))
++        for grp in groups:
++            kk = int(k[grp[0]])
++            side = 2 * kk + 1
++            per = side * side
++            step = max(1, CHUNK_ELEMENTS // per)
++            o = np.arange(-kk, kk + 1, dtype=np.int32)
++            ox = np.tile(o, side)[None, :]
++            oy = np.repeat(o, side)[None, :]
++            for s0 in range(0, len(grp), step):
++                g = grp[s0:s0 + step]
++                fx = np.floor(cx32[g])
++                fy = np.floor(cy32[g])
++                ix = fx.astype(np.int32)[:, None] + ox
++                iy = fy.astype(np.int32)[:, None] + oy
++                qx = (fx + f32(0.5) - cx32[g])[:, None] + ox.astype(f32)
++                qy = (fy + f32(0.5) - cy32[g])[:, None] + oy.astype(f32)
++                d2 = a32[g][:, None] * qx * qx
++                d2 += b32[g][:, None] * qx * qy
++                d2 += c32[g][:, None] * qy * qy
++                d2 *= ir32[g][:, None]
++                m = d2 < 1.0
++                if kk:
++                    m &= (ix >= 0) & (ix < w) & (iy >= 0) & (iy < h)
++                if not m.any():
++                    continue
++                rows = np.nonzero(m)[0]
++                t = np.minimum((f32(1.0) - np.sqrt(d2[m])) * inv_soft, f32(1.0))
++                wgt = t * t * (f32(3.0) - f32(2.0) * t) * val32[g][rows]
++                lin = iy[m].astype(np.int64) * w + ix[m]
++                np.maximum.at(flat, lin, wgt)
++                self.touched.append(lin)
++        self.dirty = True
++
++    def _grow_box(self, x0, y0, x1, y1):
++        x0, y0 = max(x0, 0), max(y0, 0)
++        x1, y1 = min(x1, self.w), min(y1, self.h)
++        if x1 <= x0 or y1 <= y0:
++            return
++        self.box = _union(self.box, (x0, y0, x1, y1))
++        self.pending = _union(self.pending, (x0, y0, x1, y1))
++
++    # -- Compositing --------------------------------------------------------
++
++    def composite(self, value=1.0, opacity=1.0, grain=0.0):
++        """Mix the coverage into the pixel buffer (from the pre-stroke pixels). Only pixels
++        splatted since the last call are updated: coverage only grows during a stroke."""
++        if not self.touched:
++            return
++        idx = np.unique(np.concatenate(self.touched))
++        self.touched = []
++        self.pending = None
++        a = np.minimum(self.cov.reshape(-1)[idx] * opacity, 1.0)
++        if grain > 0.0:
++            tile = _GRAIN
++            g = tile[(idx // self.w) % tile.shape[0], (idx % self.w) % tile.shape[1]]
++            a = a * np.clip(1.0 - grain + grain * 2.0 * g, 0.0, 1.0)
++        nc = min(self.channels, 3)
++        base = self.base.reshape(-1, self.channels)[idx, :nc]
++        self.buf.reshape(-1, self.channels)[idx, :nc] = base + (np.float32(value) - base) * a[:, None]
++
++    def write(self):
++        self.image.pixels.foreach_set(self.buf.reshape(-1))
++        self.image.update()
++        self.dirty = False
++
++    def restore(self):
++        self.pending = None
++        self.touched = []
++        self.buf[...] = self.base
++        self.write()
++
++    def undo_record(self):
++        if self.box is None:
++            return None
++        x0, y0, x1, y1 = self.box
++        return {
++            "image": self.image.name,
++            "box": self.box,
++            "before": self.base[y0:y1, x0:x1].copy(),
++            "after": self.buf[y0:y1, x0:x1].copy(),
++        }
++
++
++def _union(a, b):
++    if a is None:
++        return b
++    return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
++
++
++_GRAIN = _grain_tile()
+diff --git a/scripts/addons_core/paint_flow_brush/sim.py b/scripts/addons_core/paint_flow_brush/sim.py
+new file mode 100644
+index 00000000..bd8d2b85
+--- /dev/null
++++ b/scripts/addons_core/paint_flow_brush/sim.py
+@@ -0,0 +1,263 @@
++# SPDX-FileCopyrightText: 2026 Blender Authors
++#
++# SPDX-License-Identifier: GPL-2.0-or-later
++
++"""Liquid streams walking over a triangle surface under gravity."""
++
++import math
++import random
++from mathutils import Vector
++
++# Sample record: (triangle, b1, b2, radius_world, value)
++
++
++class Params:
++    """Plain copy of the brush settings, in world units."""
++
++    __slots__ = (
++        "width", "width_jitter", "length", "length_jitter", "wobble", "wobble_scale",
++        "branching", "taper", "tip", "pool", "fade", "strength", "flat_angle",
++        "drip_off", "inertia", "trail", "max_streams",
++    )
++
++    def __init__(self, **kw):
++        self.width = 0.01
++        self.width_jitter = 0.3
++        self.length = 0.3
++        self.length_jitter = 0.5
++        self.wobble = 0.3
++        self.wobble_scale = 0.05
++        self.branching = 0.0
++        self.taper = 0.5
++        self.tip = 0.3
++        self.pool = 0.0
++        self.fade = 0.3
++        self.strength = 1.0
++        self.flat_angle = math.radians(8.0)
++        self.drip_off = 0.6
++        self.inertia = 0.3
++        self.trail = 1.0
++        self.max_streams = 4000
++        for k, v in kw.items():
++            setattr(self, k, v)
++
++    @classmethod
++    def from_settings(cls, s):
++        return cls(
++            width=s.width, width_jitter=s.width_jitter, length=s.length,
++            length_jitter=s.length_jitter, wobble=s.wobble, wobble_scale=s.wobble_scale,
++            branching=s.branching, taper=s.taper, tip=s.tip, pool=s.pool, fade=s.fade,
++            strength=s.strength, flat_angle=s.flat_angle, drip_off=s.drip_off,
++            inertia=s.inertia, trail=s.trail,
++        )
++
++    def scaled(self, k):
++        """Copy with all world-space sizes multiplied by k."""
++        p = Params(**{a: getattr(self, a) for a in self.__slots__})
++        p.width *= k
++        p.length *= k
++        p.wobble_scale *= k
++        return p
++
++
++class Stream:
++    __slots__ = ("p", "tri", "n", "dir", "mass", "width", "decay", "angle", "wjit",
++                 "alive", "path", "samples", "rng", "stuck", "speed")
++
++    def __init__(self, p, tri, n, width, length, rng, mass=1.0, direction=None, angle=0.0):
++        self.p = p
++        self.tri = tri
++        self.n = n
++        self.dir = direction
++        self.mass = mass
++        self.width = width
++        self.decay = 1.0 / max(length, 1e-6)
++        self.angle = angle
++        self.wjit = 0.0
++        self.alive = True
++        self.path = [p.copy()]
++        self.samples = []
++        self.rng = rng
++        self.stuck = 0
++        self.speed = 0.75 + 0.5 * rng.random()
++
++
++class Simulation:
++    def __init__(self, surface, gravity, params, seed=0):
++        self.s = surface
++        g = Vector(gravity)
++        self.g = g.normalized() if g.length > 1e-9 else Vector((0.0, 0.0, -1.0))
++        self.prm = params
++        self.rng = random.Random(seed)
++        self.streams = []
++        self.alive = []
++        self.flat_sin = math.sin(params.flat_angle)
++        # Step along the surface: fine enough for the stream width and the model detail.
++        self.step = max(params.width * 0.6, surface.diagonal * 0.0012)
++        self.pending = []  # New samples since the last take_samples().
++        self.steps_done = 0
++
++    # -- Emission -----------------------------------------------------------
++
++    def spawn(self, location, mass=1.0):
++        hit = self.s.bvh.find_nearest(location)
++        if hit[0] is None:
++            return None
++        loc, nrm, tri, _ = hit
++        prm = self.prm
++        if len(self.streams) >= prm.max_streams:
++            return None
++        rng = self.rng
++        width = prm.width * max(0.2, 1.0 + prm.width_jitter * (2.0 * rng.random() - 1.0))
++        length = prm.length * max(0.05, 1.0 + prm.length_jitter * (2.0 * rng.random() - 1.0))
++        st = Stream(loc, tri, nrm, width, length, random.Random(rng.random()), mass=mass,
++                    angle=(rng.random() * 2.0 - 1.0) * 0.5 * prm.wobble)
++        self.streams.append(st)
++        self.alive.append(st)
++        self._deposit(st, st.width, self._value(st) * prm.trail)
++        return st
++
++    # -- Simulation ---------------------------------------------------------
++
++    def _value(self, st):
++        prm = self.prm
++        return prm.strength * ((1.0 - prm.fade) + prm.fade * max(st.mass, 0.0))
++
++    def _radius(self, st):
++        prm = self.prm
++        m = max(st.mass, 0.0)
++        return 0.5 * st.width * ((1.0 - prm.taper) + prm.taper * math.sqrt(m)) * (1.0 + st.wjit)
++
++    def _deposit(self, st, diameter, value):
++        b1, b2 = self.s.bary(st.tri, st.p)
++        rec = (st.tri, b1, b2, 0.5 * diameter, value)
++        st.samples.append(rec)
++        self.pending.append((id(st), rec))
++
++    def _finish(self, st, blob, pool=False):
++        """End a stream with a tip or a pool of the given size factor."""
++        if blob > 0.0:
++            d = self._radius(st) * 2.0 * (1.0 + blob)
++            if not pool or d < self.step * 1.5:
++                self._deposit(st, d, self._value(st))
++            else:
++                # Irregular puddle: a few overlapping blobs around the stopping point.
++                rng = st.rng
++                n = st.n
++                t1 = n.orthogonal().normalized()
++                t2 = n.cross(t1)
++                center = st.p.copy()
++                for i in range(5):
++                    a = rng.random() * 6.2831853
++                    rr = 0.5 * d * math.sqrt(rng.random()) * (0.0 if i == 0 else 1.0)
++                    q = center + (t1 * math.cos(a) + t2 * math.sin(a)) * rr
++                    hit = self.s.bvh.find_nearest(q)
++                    if hit[0] is None:
++                        continue
++                    st.p, st.tri = hit[0], hit[2]
++                    self._deposit(st, d * (0.45 + 0.35 * rng.random()), self._value(st) * (0.7 + 0.3 * rng.random()))
++                st.p = center
++        st.alive = False
++
++    def step_stream(self, st):
++        prm = self.prm
++        g = self.g
++        n = st.n
++        gn = n.dot(g)
++        gt = g - n * gn
++        gl = gt.length
++        rng = st.rng
++
++        if gl < self.flat_sin:
++            if gn < 0.0:
++                # Flat ground: the liquid stops and pools.
++                self._finish(st, prm.pool * 2.0 * max(st.mass, 0.1), pool=True)
++            else:
++                # Ceiling: it drips off.
++                self._finish(st, prm.tip)
++            return
++        if gn > 0.0 and gn > (1.0 - prm.drip_off) and rng.random() < prm.drip_off * 0.25:
++            # Overhang facing down: drops fall off the surface.
++            self._finish(st, prm.tip)
++            return
++
++        down = gt / gl
++        side = n.cross(down)
++        # Meander: a damped random walk of the heading angle per travelled length.
++        scale = max(prm.wobble_scale, 1e-5)
++        k = self.step / scale
++        st.angle = st.angle * math.exp(-k) + rng.gauss(0.0, 1.0) * prm.wobble * 1.4 * math.sqrt(k)
++        st.angle = max(-1.3, min(1.3, st.angle))
++        target = down * math.cos(st.angle) + side * math.sin(st.angle)
++        if st.dir is not None and prm.inertia > 0.0:
++            d = st.dir - n * st.dir.dot(n)
++            if d.length > 1e-9:
++                target = target * (1.0 - prm.inertia) + d.normalized() * prm.inertia
++        if target.length < 1e-9:
++            target = down
++        target.normalize()
++
++        q = st.p + target * self.step
++        hit = self.s.bvh.find_nearest(q)
++        if hit[0] is None or hit[3] > self.step * 2.5:
++            self._finish(st, prm.tip)
++            return
++        loc, nrm, tri, _ = hit
++        moved = (loc - st.p).length
++        if moved < self.step * 0.15:
++            st.stuck += 1
++            if st.stuck > 3:
++                self._finish(st, prm.pool * 2.0 * max(st.mass, 0.1), pool=True)
++                return
++        else:
++            st.stuck = 0
++        st.dir = (loc - st.p).normalized() if moved > 1e-12 else st.dir
++        st.p = loc
++        st.n = nrm
++        st.tri = tri
++        st.path.append(loc.copy())
++        st.mass -= moved * st.decay
++        st.wjit = st.wjit * 0.9 + 0.1 * prm.width_jitter * (2.0 * rng.random() - 1.0)
++
++        if st.mass <= 0.0:
++            st.mass = 0.0
++            self._finish(st, prm.tip)
++            return
++        self._deposit(st, 2.0 * self._radius(st), self._value(st) * prm.trail)
++
++        if prm.branching > 0.0 and st.mass > 0.25:
++            chance = prm.branching * moved * st.decay * 3.0
++            if rng.random() < chance and len(self.streams) < prm.max_streams:
++                share = 0.35 + 0.2 * rng.random()
++                child = Stream(st.p.copy(), st.tri, st.n, st.width * 0.75, 1.0 / st.decay, random.Random(rng.random()),
++                               mass=st.mass * share, direction=st.dir,
++                               angle=st.angle + (0.9 if rng.random() < 0.5 else -0.9))
++                child.path = [st.p.copy()]
++                st.mass *= 1.0 - 0.5 * share
++                self.streams.append(child)
++                self.alive.append(child)
++
++    def advance(self, steps):
++        """Advance every live stream by about `steps` steps (scaled by its own speed)."""
++        if not self.alive:
++            return 0
++        done = 0
++        for st in self.alive:
++            n = max(1, int(steps * st.speed + st.rng.random()))
++            for _ in range(n):
++                if not st.alive:
++                    break
++                self.step_stream(st)
++                done += 1
++        self.alive = [st for st in self.alive if st.alive]
++        self.steps_done += done
++        return done
++
++    def run_to_end(self, max_steps=2_000_000):
++        while self.alive and self.steps_done < max_steps:
++            self.advance(64)
++
++    def take_samples(self):
++        p = self.pending
++        self.pending = []
++        return p
+diff --git a/scripts/addons_core/paint_flow_brush/surface.py b/scripts/addons_core/paint_flow_brush/surface.py
+new file mode 100644
+index 00000000..46b131de
+--- /dev/null
++++ b/scripts/addons_core/paint_flow_brush/surface.py
+@@ -0,0 +1,133 @@
++# SPDX-FileCopyrightText: 2026 Blender Authors
++#
++# SPDX-License-Identifier: GPL-2.0-or-later
++
++"""Triangle surface of an evaluated mesh: BVH for walking on it, UVs and per-triangle
++metrics for turning world-space brush footprints into texture-space ellipses."""
++
++import numpy as np
++from mathutils import Vector
++from mathutils.bvhtree import BVHTree
++
++_cache = {}
++
++
++def _uv_array(me, uv_name):
++    uvl = me.uv_layers.get(uv_name) if uv_name else None
++    if uvl is None:
++        uvl = me.uv_layers.active
++    if uvl is None:
++        return None
++    uv = np.empty(len(me.loops) * 2, np.float32)
++    try:
++        uvl.uv.foreach_get("vector", uv)
++    except Exception:
++        uvl.data.foreach_get("uv", uv)
++    return uv.reshape(-1, 2)
++
++
++class Surface:
++    def __init__(self, obj, depsgraph, uv_name=None):
++        ob_eval = obj.evaluated_get(depsgraph)
++        me = ob_eval.data
++        n = len(me.loop_triangles)
++        if n == 0:
++            raise ValueError("Mesh has no faces")
++        tri_v = np.empty(n * 3, np.int32)
++        tri_l = np.empty(n * 3, np.int32)
++        me.loop_triangles.foreach_get("vertices", tri_v)
++        me.loop_triangles.foreach_get("loops", tri_l)
++        co = np.empty(len(me.vertices) * 3, np.float32)
++        me.vertices.foreach_get("co", co)
++        uv = _uv_array(me, uv_name)
++        if uv is None:
++            raise ValueError("Mesh has no UV map")
++
++        mat = np.array(obj.matrix_world, dtype=np.float64)
++        co = co.reshape(-1, 3).astype(np.float64) @ mat[:3, :3].T + mat[:3, 3]
++        tv = tri_v.reshape(-1, 3)
++        self.p0 = co[tv[:, 0]]
++        self.e1 = co[tv[:, 1]] - self.p0
++        self.e2 = co[tv[:, 2]] - self.p0
++        self.uv = uv[tri_l.reshape(-1, 3)].astype(np.float64)  # (n, 3, 2)
++        nrm = np.cross(self.e1, self.e2)
++        ln = np.linalg.norm(nrm, axis=1)
++        self.normal = nrm / np.maximum(ln, 1e-30)[:, None]
++        self.area = 0.5 * ln
++        # Gram matrix of the edge basis, used for barycentrics and metrics.
++        self.g11 = np.einsum("ij,ij->i", self.e1, self.e1)
++        self.g12 = np.einsum("ij,ij->i", self.e1, self.e2)
++        self.g22 = np.einsum("ij,ij->i", self.e2, self.e2)
++        lo, hi = co.min(axis=0), co.max(axis=0)
++        self.diagonal = float(np.linalg.norm(hi - lo))
++        self.bvh = BVHTree.FromPolygons(co.tolist(), tv.tolist(), all_triangles=True)
++        self.num_tris = n
++        self._metric_size = None
++
++    # Barycentric (b1, b2) of point p in triangle t, p0 + b1*e1 + b2*e2.
++    def bary(self, t, p):
++        d = np.array((p[0], p[1], p[2])) - self.p0[t]
++        d1 = d @ self.e1[t]
++        d2 = d @ self.e2[t]
++        g11, g12, g22 = self.g11[t], self.g12[t], self.g22[t]
++        den = g11 * g22 - g12 * g12
++        if den <= 1e-30:
++            return 0.0, 0.0
++        return (g22 * d1 - g12 * d2) / den, (g11 * d2 - g12 * d1) / den
++
++    def metrics(self, width, height):
++        """Per-triangle quadratic form M (pixel space): world_dist^2 = q^T M q."""
++        if self._metric_size == (width, height):
++            return self._metric
++        du1 = (self.uv[:, 1, 0] - self.uv[:, 0, 0]) * width
++        du2 = (self.uv[:, 2, 0] - self.uv[:, 0, 0]) * width
++        dv1 = (self.uv[:, 1, 1] - self.uv[:, 0, 1]) * height
++        dv2 = (self.uv[:, 2, 1] - self.uv[:, 0, 1]) * height
++        # P = [[du1, du2], [dv1, dv2]] maps barycentric to pixel offsets.
++        det = du1 * dv2 - du2 * dv1
++        valid = np.abs(det) > 1e-12
++        sdet = np.where(valid, det, 1.0)
++        # Pinv = [[dv2, -du2], [-dv1, du1]] / det
++        a, b, c, d = dv2 / sdet, -du2 / sdet, -dv1 / sdet, du1 / sdet
++        # M = Pinv^T G Pinv, G = [[g11, g12], [g12, g22]]
++        g11, g12, g22 = self.g11, self.g12, self.g22
++        m00 = a * (g11 * a + g12 * c) + c * (g12 * a + g22 * c)
++        m01 = a * (g11 * b + g12 * d) + c * (g12 * b + g22 * d)
++        m11 = b * (g11 * b + g12 * d) + d * (g12 * b + g22 * d)
++        valid &= (m00 * m11 - m01 * m01) > 1e-30
++        self._metric = (m00, m01, m11, valid)
++        self._metric_size = (width, height)
++        return self._metric
++
++    def uv_at(self, t, b1, b2):
++        uv = self.uv[t]
++        return uv[0] + b1 * (uv[1] - uv[0]) + b2 * (uv[2] - uv[0])
++
++
++def surface_key(obj, depsgraph, uv_name):
++    me = obj.evaluated_get(depsgraph).data
++    nv = len(me.vertices)
++    co = np.empty(nv * 3, np.float32)
++    me.vertices.foreach_get("co", co)
++    return (obj.name, nv, len(me.loop_triangles),
++            float(co.sum()), float(np.abs(co).sum()),
++            tuple(round(v, 6) for row in obj.matrix_world for v in row), uv_name or "")
++
++
++def get_surface(obj, depsgraph, uv_name=None):
++    key = surface_key(obj, depsgraph, uv_name)
++    surf = _cache.get(obj.name)
++    if surf is not None and surf[0] == key:
++        return surf[1]
++    s = Surface(obj, depsgraph, uv_name)
++    _cache.clear()  # Keep only one heavy surface in memory.
++    _cache[obj.name] = (key, s)
++    return s
++
++
++def clear_cache():
++    _cache.clear()
++
++
++def to_vec(a):
++    return Vector((float(a[0]), float(a[1]), float(a[2])))
