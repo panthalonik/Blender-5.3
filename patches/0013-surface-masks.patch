@@ -44,6 +44,84 @@ index 615e5a14..0b778bae 100644
    else if (b_node.is_type("ShaderNodeHeightBlend"_ustr)) {
      node = graph->create_node<HeightBlendNode>();
    }
+diff --git a/intern/cycles/device/optix/device_impl.cpp b/intern/cycles/device/optix/device_impl.cpp
+index fb4338a2..c475bd78 100644
+--- a/intern/cycles/device/optix/device_impl.cpp
++++ b/intern/cycles/device/optix/device_impl.cpp
+@@ -768,6 +768,10 @@ bool OptiXDevice::load_kernels(const uint64_t kernel_features)
+       group_descs[PG_CALL_SVM_BEVEL].callables.moduleDC = shader_raytrace_module;
+       group_descs[PG_CALL_SVM_BEVEL].callables.entryFunctionNameDC =
+           "__direct_callable__svm_node_bevel";
++      group_descs[PG_CALL_SVM_SURFACE_MASK].kind = OPTIX_PROGRAM_GROUP_KIND_CALLABLES;
++      group_descs[PG_CALL_SVM_SURFACE_MASK].callables.moduleDC = shader_raytrace_module;
++      group_descs[PG_CALL_SVM_SURFACE_MASK].callables.entryFunctionNameDC =
++          "__direct_callable__svm_node_surface_mask";
+     }
+   }
+ 
+@@ -890,6 +894,7 @@ bool OptiXDevice::load_kernels(const uint64_t kernel_features)
+       pipeline_groups.push_back(groups[PG_RGEN_SHADE_SURFACE_RAYTRACE]);
+       pipeline_groups.push_back(groups[PG_CALL_SVM_AO]);
+       pipeline_groups.push_back(groups[PG_CALL_SVM_BEVEL]);
++      pipeline_groups.push_back(groups[PG_CALL_SVM_SURFACE_MASK]);
+     }
+     if (use_mnee) {
+       pipeline_groups.push_back(groups[PG_RGEN_INTERSECT_MNEE]);
+@@ -913,8 +918,9 @@ bool OptiXDevice::load_kernels(const uint64_t kernel_features)
+     const unsigned int css = std::max(stack_size[PG_RGEN_SHADE_SURFACE_RAYTRACE].cssRG,
+                                       stack_size[PG_RGEN_INTERSECT_MNEE].cssRG) +
+                              link_options.maxTraceDepth * trace_css;
+-    const unsigned int dss = std::max(stack_size[PG_CALL_SVM_AO].dssDC,
+-                                      stack_size[PG_CALL_SVM_BEVEL].dssDC);
++    const unsigned int dss = std::max(std::max(stack_size[PG_CALL_SVM_AO].dssDC,
++                                               stack_size[PG_CALL_SVM_BEVEL].dssDC),
++                                      stack_size[PG_CALL_SVM_SURFACE_MASK].dssDC);
+ 
+     /* Set stack size depending on pipeline options. */
+     optix_assert(optixPipelineSetStackSize(
+@@ -1238,6 +1244,9 @@ bool OptiXDevice::load_osl_kernels()
+     if (groups[PG_CALL_SVM_BEVEL] != nullptr) {
+       pipeline_groups.push_back(groups[PG_CALL_SVM_BEVEL]);
+     }
++    if (groups[PG_CALL_SVM_SURFACE_MASK] != nullptr) {
++      pipeline_groups.push_back(groups[PG_CALL_SVM_SURFACE_MASK]);
++    }
+     if (groups[PG_RGEN_INTERSECT_MNEE] != nullptr) {
+       pipeline_groups.push_back(groups[PG_RGEN_INTERSECT_MNEE]);
+     }
+@@ -1296,8 +1305,9 @@ bool OptiXDevice::load_osl_kernels()
+     const unsigned int css = std::max(stack_size[PG_RGEN_SHADE_SURFACE_RAYTRACE].cssRG,
+                                       stack_size[PG_RGEN_INTERSECT_MNEE].cssRG) +
+                              link_options.maxTraceDepth * trace_css;
+-    unsigned int dss = std::max(stack_size[PG_CALL_SVM_AO].dssDC,
+-                                stack_size[PG_CALL_SVM_BEVEL].dssDC);
++    unsigned int dss = std::max(std::max(stack_size[PG_CALL_SVM_AO].dssDC,
++                                         stack_size[PG_CALL_SVM_BEVEL].dssDC),
++                                stack_size[PG_CALL_SVM_SURFACE_MASK].dssDC);
+     for (unsigned int i = 0; i < osl_stack_size.size(); ++i) {
+       dss = std::max(dss, osl_stack_size[i].dssDC);
+     }
+diff --git a/intern/cycles/device/optix/device_impl.h b/intern/cycles/device/optix/device_impl.h
+index fe211574..f57c15df 100644
+--- a/intern/cycles/device/optix/device_impl.h
++++ b/intern/cycles/device/optix/device_impl.h
+@@ -79,6 +79,7 @@ enum {
+   /* Callable */
+   PG_CALL_SVM_AO,
+   PG_CALL_SVM_BEVEL,
++  PG_CALL_SVM_SURFACE_MASK,
+ 
+   NUM_PROGRAM_GROUPS
+ };
+@@ -88,7 +89,7 @@ static const int NUM_MISS_PROGRAM_GROUPS = 1;
+ static const int HIT_PROGAM_GROUP_OFFSET = PG_HITD;
+ static const int NUM_HIT_PROGRAM_GROUPS = 28;
+ static const int CALLABLE_PROGRAM_GROUPS_BASE = PG_CALL_SVM_AO;
+-static const int NUM_CALLABLE_PROGRAM_GROUPS = 2;
++static const int NUM_CALLABLE_PROGRAM_GROUPS = 3;
+ 
+ /* List of OptiX pipelines. */
+ enum { PIP_SHADE, PIP_INTERSECT, NUM_PIPELINES };
 diff --git a/intern/cycles/kernel/CMakeLists.txt b/intern/cycles/kernel/CMakeLists.txt
 index d3062818..e822db9e 100644
 --- a/intern/cycles/kernel/CMakeLists.txt
@@ -56,6 +134,41 @@ index d3062818..e822db9e 100644
    svm/radial_tiling_shared.h
    svm/raycast.h
    svm/scene_time.h
+diff --git a/intern/cycles/kernel/osl/camera.h b/intern/cycles/kernel/osl/camera.h
+index c2209334..e91e4e9d 100644
+--- a/intern/cycles/kernel/osl/camera.h
++++ b/intern/cycles/kernel/osl/camera.h
+@@ -63,7 +63,7 @@ ccl_device_inline packed_float3 osl_eval_camera(KernelGlobals kg,
+ 
+   float output[21] = {0.0f};
+ #  ifdef __KERNEL_OPTIX__
+-  optixDirectCall<void>(/*NUM_CALLABLE_PROGRAM_GROUPS*/ 2,
++  optixDirectCall<void>(/*NUM_CALLABLE_PROGRAM_GROUPS*/ 3,
+                         /*shaderglobals_ptr*/ &globals,
+                         /*groupdata_ptr*/ (void *)nullptr,
+                         /*userdata_base_ptr*/ (void *)nullptr,
+diff --git a/intern/cycles/kernel/osl/osl.h b/intern/cycles/kernel/osl/osl.h
+index b4ca06fd..a642bbcf 100644
+--- a/intern/cycles/kernel/osl/osl.h
++++ b/intern/cycles/kernel/osl/osl.h
+@@ -244,7 +244,7 @@ ccl_device_inline void osl_eval_nodes(KernelGlobals kg,
+       }
+ 
+       /* Execute bump shader. */
+-      unsigned int optix_dc_index = 2 /* NUM_CALLABLE_PROGRAM_GROUPS */ + 1 /* camera program */ +
++      unsigned int optix_dc_index = 3 /* NUM_CALLABLE_PROGRAM_GROUPS */ + 1 /* camera program */ +
+                                     (shader + SHADER_TYPE_BUMP * kernel_data.max_shaders);
+       optixDirectCall<void>(optix_dc_index,
+                             /* shaderglobals_ptr = */ &globals,
+@@ -267,7 +267,7 @@ ccl_device_inline void osl_eval_nodes(KernelGlobals kg,
+     }
+   }
+ 
+-  unsigned int optix_dc_index = 2 /* NUM_CALLABLE_PROGRAM_GROUPS */ + 1 /* camera program */ +
++  unsigned int optix_dc_index = 3 /* NUM_CALLABLE_PROGRAM_GROUPS */ + 1 /* camera program */ +
+                                 (shader + type * kernel_data.max_shaders);
+   optixDirectCall<void>(optix_dc_index,
+                         /* shaderglobals_ptr = */ &globals,
 diff --git a/intern/cycles/kernel/osl/shaders/CMakeLists.txt b/intern/cycles/kernel/osl/shaders/CMakeLists.txt
 index 56e0add9..aab8032f 100644
 --- a/intern/cycles/kernel/osl/shaders/CMakeLists.txt
@@ -262,10 +375,10 @@ index 3a0f407c..7e4a7781 100644
  /* Padding for struct alignment. */
 diff --git a/intern/cycles/kernel/svm/surface_mask.h b/intern/cycles/kernel/svm/surface_mask.h
 new file mode 100644
-index 00000000..ee1081b0
+index 00000000..ba7aa80c
 --- /dev/null
 +++ b/intern/cycles/kernel/svm/surface_mask.h
-@@ -0,0 +1,472 @@
+@@ -0,0 +1,508 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -322,196 +435,6 @@ index 00000000..ee1081b0
 +  return noise_fbm(p * scale, clamp(detail, 0.0f, 15.0f), 0.5f, 2.0f, true);
 +}
 +
-+#ifdef __SHADER_RAYTRACE__
-+
-+/* Distance to the first hit along a ray, or tmax. */
-+ccl_device_inline float surface_mask_trace(KernelGlobals kg,
-+                                           const ccl_private ShaderData *sd,
-+                                           const float3 P,
-+                                           const float3 D,
-+                                           const float tmax,
-+                                           const bool only_local)
-+{
-+  Ray ray;
-+  ray.P = P;
-+  ray.D = D;
-+  ray.tmin = 0.0f;
-+  ray.tmax = tmax;
-+  ray.time = sd->time;
-+  ray.self.object = sd->object;
-+  ray.self.prim = sd->prim;
-+  ray.self.light_object = OBJECT_NONE;
-+  ray.self.light_prim = PRIM_NONE;
-+  ray.dP = differential_zero_compact();
-+  ray.dD = differential_zero_compact();
-+
-+  if (only_local) {
-+    LocalIntersection local_isect;
-+    scene_intersect_local(kg, &ray, &local_isect, sd->object, nullptr, 1);
-+    return (local_isect.num_hits > 0) ? local_isect.hits[0].t : tmax;
-+  }
-+  Intersection isect;
-+  if (!scene_intersect(kg, &ray, PATH_RAY_VISIBILITY_RAYCAST, &isect)) {
-+    return tmax;
-+  }
-+  return isect.t;
-+}
-+
-+/* Cosine weighted rays around N. Mean of (1 - (t / max_dist)^2), so close geometry counts more:
-+ * 0 open, 0.5 at the bottom of a right-angled crease, about 0.24 at a quarter of max_dist from it. With `inside`, rays go along -N
-+ * and the result is the mean distance through the object divided by max_dist instead. */
-+ccl_device float surface_mask_rays(KernelGlobals kg,
-+                                   ConstIntegratorState state,
-+                                   const ccl_private ShaderData *sd,
-+                                   const float3 N,
-+                                   const float max_dist,
-+                                   const int num_samples,
-+                                   const bool only_local,
-+                                   const bool inside)
-+{
-+  if (!(max_dist > 0.0f) || num_samples < 1) {
-+    return inside ? 1.0f : 0.0f;
-+  }
-+
-+  float3 T;
-+  float3 B;
-+  const float3 axis = inside ? -N : N;
-+  make_orthonormals(axis, &T, &B);
-+
-+  RNGState rng_state;
-+  path_state_rng_load(state, &rng_state);
-+
-+  float sum = 0.0f;
-+  for (int sample = 0; sample < num_samples; sample++) {
-+    const float2 rand_disk = path_branched_rng_2D(
-+        kg, &rng_state, sample, num_samples, PRNG_SURFACE_AO);
-+    const float2 d = sample_uniform_disk(rand_disk);
-+    float3 D = to_global(make_float3(d.x, d.y, safe_sqrtf(1.0f - dot(d, d))), T, B, axis);
-+    /* With smooth shading the normal leans away from the face: rays below the face would hit the
-+     * neighboring triangles and show cavities on smooth surfaces. Mirror them above it. */
-+    const float3 Ng = inside ? -sd->Ng : sd->Ng;
-+    const float below = dot(D, Ng);
-+    if (below < 0.0f) {
-+      D -= 2.0f * below * Ng;
-+    }
-+    const float t = surface_mask_trace(kg, sd, sd->P, D, max_dist, only_local);
-+    sum += inside ? t / max_dist : 1.0f - sqr(t / max_dist);
-+  }
-+  return sum / float(num_samples);
-+}
-+
-+/* Distance to an edge, as 1 at the edge falling linearly to 0 at `width`.
-+ *
-+ * Rays run parallel to the face from a point below it (convex edges) or above it (concave
-+ * edges, `concave`) in evenly spread directions; the closest exit through the surface is the
-+ * distance to the edge. The depth is half the width (less in thin parts), so gentle bends such as
-+ * the facets of a low-poly smooth-shaded mesh are not edges: a ray at depth h leaves a bend of
-+ * angle a about h / tan(a) beyond it, at 22.5 degrees past the width. Surfaces curving with a
-+ * radius below the width count as edges. */
-+ccl_device float surface_mask_edge(KernelGlobals kg,
-+                                   ConstIntegratorState state,
-+                                   const ccl_private ShaderData *sd,
-+                                   const float width,
-+                                   const int num_samples,
-+                                   const bool concave)
-+{
-+  if (!(width > 0.0f) || num_samples < 1) {
-+    return 0.0f;
-+  }
-+  /* Geometric normal: the rays must be parallel to the actual face. */
-+  float3 Ng = sd->Ng;
-+  if (sd->runtime_flag & SR_BACKFACING) {
-+    Ng = -Ng;
-+  }
-+  const float3 side = concave ? Ng : -Ng;
-+  float depth = 0.5f * width;
-+  if (!concave) {
-+    /* Stay inside thin parts: at most a bit under half their thickness. */
-+    const float thickness = surface_mask_trace(kg, sd, sd->P, -Ng, width, true);
-+    depth = fminf(depth, 0.45f * thickness);
-+  }
-+  const float3 origin = sd->P + side * depth;
-+
-+  float3 T;
-+  float3 B;
-+  make_orthonormals(Ng, &T, &B);
-+
-+  RNGState rng_state;
-+  path_state_rng_load(state, &rng_state);
-+  const float offset = path_branched_rng_1D(kg, &rng_state, 0, 1, PRNG_SURFACE_BEVEL);
-+
-+  Ray ray;
-+  ray.P = origin;
-+  ray.tmin = 0.0f;
-+  ray.time = sd->time;
-+  /* The ray starts off the surface: the own triangle may be hit where the face ends. */
-+  ray.self.object = OBJECT_NONE;
-+  ray.self.prim = PRIM_NONE;
-+  ray.self.light_object = OBJECT_NONE;
-+  ray.self.light_prim = PRIM_NONE;
-+  ray.dP = differential_zero_compact();
-+  ray.dD = differential_zero_compact();
-+
-+  float closest = width;
-+  for (int sample = 0; sample < num_samples; sample++) {
-+    const float angle = M_2PI_F * (float(sample) + offset) / float(num_samples);
-+    ray.D = T * cosf(angle) + B * sinf(angle);
-+    ray.tmax = closest;
-+    LocalIntersection local_isect;
-+    scene_intersect_local(kg, &ray, &local_isect, sd->object, nullptr, 1);
-+    if (local_isect.num_hits > 0) {
-+      closest = fminf(closest, local_isect.hits[0].t);
-+    }
-+  }
-+  return 1.0f - closest / width;
-+}
-+
-+/* Upward rays in a narrow cone from just off the surface: 1 right under an overhang, fading to
-+ * 0 at max_dist. */
-+ccl_device float surface_mask_overhang(KernelGlobals kg,
-+                                       ConstIntegratorState state,
-+                                       const ccl_private ShaderData *sd,
-+                                       const float3 N,
-+                                       const float3 up,
-+                                       const float max_dist,
-+                                       const int num_samples,
-+                                       const bool only_local)
-+{
-+  if (!(max_dist > 0.0f) || num_samples < 1) {
-+    return 0.0f;
-+  }
-+  float3 T;
-+  float3 B;
-+  make_orthonormals(up, &T, &B);
-+
-+  RNGState rng_state;
-+  path_state_rng_load(state, &rng_state);
-+
-+  float sum = 0.0f;
-+  for (int sample = 0; sample < num_samples; sample++) {
-+    const float2 rand_disk = path_branched_rng_2D(
-+        kg, &rng_state, sample, num_samples, PRNG_SURFACE_AO);
-+    /* Cone of about 15 degrees. */
-+    const float2 d = sample_uniform_disk(rand_disk) * 0.26f;
-+    float3 D = normalize(to_global(make_float3(d.x, d.y, 1.0f), T, B, up));
-+    /* Along a wall half of the cone points into it: keep the rays off the surface, or the wall
-+     * itself would count as an overhang. */
-+    const float off = dot(D, sd->Ng) - 0.05f;
-+    if (off < 0.0f) {
-+      D = normalize(D - off * sd->Ng);
-+    }
-+    const float t = surface_mask_trace(kg, sd, sd->P, D, max_dist, only_local);
-+    sum += 1.0f - t / max_dist;
-+  }
-+  return sum / float(num_samples);
-+}
-+
-+ccl_device_inline bool surface_mask_camera_ray(ConstIntegratorState state)
-+{
-+  return INTEGRATOR_STATE(state, path, bounce) == 0;
-+}
-+
-+#endif /* __SHADER_RAYTRACE__ */
 +
 +/* Vertical streaks along gravity, in object space. */
 +ccl_device float surface_mask_streaks(const float3 P,
@@ -553,6 +476,360 @@ index 00000000..ee1081b0
 +  return line * smoothstep(0.3f, 0.7f, strength);
 +}
 +
++
++#ifdef __SHADER_RAYTRACE__
++
++/* Inputs of the mask, loaded from the SVM stack. On OptiX the evaluation is a direct callable,
++ * like AO and Bevel: the ray tracing stays out of the shading kernel, which keeps its compile
++ * time short, and all the mask rays go through one trace call site. */
++struct SurfaceMaskParams {
++  float in[14];
++  float3 vec;
++  float3 N;
++  uint type;
++  uint samples;
++  uint flags;
++};
++
++/* Kinds of rays, traced in phases. */
++enum SurfaceMaskRay {
++  SURFACE_MASK_RAY_NONE = 0,
++  /* Into the object along -Ng: the thickness under the point, to place the edge rays. */
++  SURFACE_MASK_RAY_DEPTH,
++  /* Parallel to the face under it (convex edges) or above it (concave edges). */
++  SURFACE_MASK_RAY_EDGE_IN,
++  SURFACE_MASK_RAY_EDGE_OUT,
++  /* Cosine weighted hemisphere around N (cavities) or around -N (thickness). */
++  SURFACE_MASK_RAY_HEMI,
++  SURFACE_MASK_RAY_INSIDE,
++  /* Narrow cone up, along a wall (overhangs). */
++  SURFACE_MASK_RAY_UP,
++};
++
++#  ifdef __KERNEL_OPTIX__
++extern "C" __device__ float2 __direct_callable__svm_node_surface_mask(
++#  else
++ccl_device float2 svm_surface_mask_eval(
++#  endif
++    KernelGlobals kg,
++    ConstIntegratorState state,
++    ccl_private ShaderData *sd,
++    const ccl_private SurfaceMaskParams *p)
++{
++  const uint type = p->type;
++  const int samples = int(p->samples);
++  const bool only_local = (p->flags & SURFACE_MASK_ONLY_LOCAL) != 0;
++  const float3 N = p->N;
++
++  /* Outward geometric normal: Cycles flips it towards the viewer on back faces. */
++  float3 Ng = sd->Ng;
++  if (sd->runtime_flag & SR_BACKFACING) {
++    Ng = -Ng;
++  }
++
++  float3 P_obj = sd->P;
++  object_inverse_position_transform(kg, sd, &P_obj);
++
++  /* Inputs used by the ray phases. */
++  float edge_width = 0.0f;
++  float hemi_dist = 0.0f;
++  float inside_dist = 0.0f;
++  float up_dist = 0.0f;
++  float3 up = make_float3(0.0f, 0.0f, 1.0f);
++  float steep = 0.0f;
++  float leak_source = 0.0f;
++
++  SurfaceMaskRay phases[3] = {
++      SURFACE_MASK_RAY_NONE, SURFACE_MASK_RAY_NONE, SURFACE_MASK_RAY_NONE};
++  switch (type) {
++    case SURFACE_MASK_EDGE:
++      edge_width = p->in[0];
++      phases[0] = SURFACE_MASK_RAY_DEPTH;
++      phases[1] = SURFACE_MASK_RAY_EDGE_IN;
++      if (p->flags & SURFACE_MASK_CONCAVE) {
++        phases[2] = SURFACE_MASK_RAY_EDGE_OUT;
++      }
++      break;
++    case SURFACE_MASK_CAVITY:
++      hemi_dist = p->in[0];
++      phases[0] = SURFACE_MASK_RAY_HEMI;
++      break;
++    case SURFACE_MASK_THICKNESS:
++      inside_dist = p->in[0];
++      phases[0] = SURFACE_MASK_RAY_INSIDE;
++      break;
++    case SURFACE_MASK_DIRT_WEAR:
++      if (p->in[1] > 0.0f) {
++        hemi_dist = p->in[2];
++        phases[0] = SURFACE_MASK_RAY_HEMI;
++      }
++      edge_width = p->in[7];
++      phases[1] = SURFACE_MASK_RAY_DEPTH;
++      phases[2] = SURFACE_MASK_RAY_EDGE_IN;
++      break;
++    case SURFACE_MASK_LEAKS: {
++      float3 gravity = p->vec;
++      if (is_zero(gravity)) {
++        gravity = make_float3(0.0f, 0.0f, -1.0f);
++      }
++      up = -normalize(gravity);
++      /* Only on steep faces: streaks run down, not across. */
++      steep = smoothstep(0.25f, 0.75f, 1.0f - fabsf(dot(N, up)));
++      leak_source = saturatef(p->in[6]);
++      if (steep > 0.0f && p->in[5] > 0.0f) {
++        up_dist = p->in[7];
++        phases[0] = SURFACE_MASK_RAY_UP;
++      }
++      break;
++    }
++    default:
++      break;
++  }
++
++  RNGState rng_state;
++  path_state_rng_load(state, &rng_state);
++  const float edge_offset = path_branched_rng_1D(kg, &rng_state, 0, 1, PRNG_SURFACE_BEVEL);
++
++  float3 T;
++  float3 B;
++  make_orthonormals(Ng, &T, &B);
++
++  /* Results of the phases. */
++  float depth = 0.5f * edge_width;
++  float edge_in = edge_width;
++  float edge_out = edge_width;
++  float hemi_sum = 0.0f;
++  float inside_sum = 0.0f;
++  float up_sum = 0.0f;
++
++  for (int phase = 0; phase < 3; phase++) {
++    const SurfaceMaskRay kind = phases[phase];
++    if (kind == SURFACE_MASK_RAY_NONE) {
++      continue;
++    }
++    const int count = (kind == SURFACE_MASK_RAY_DEPTH) ? 1 : samples;
++    for (int sample = 0; sample < count; sample++) {
++      float3 origin = sd->P;
++      float3 D;
++      float tmax;
++      bool local = true;
++      bool self = true;
++
++      switch (kind) {
++        case SURFACE_MASK_RAY_DEPTH:
++          D = -Ng;
++          tmax = edge_width;
++          break;
++        case SURFACE_MASK_RAY_EDGE_IN:
++        case SURFACE_MASK_RAY_EDGE_OUT: {
++          /* Half the width deep (gentle bends such as the facets of a low-poly smooth mesh are
++           * left past the width), inside thin parts at most a bit under half their thickness. */
++          const bool in = (kind == SURFACE_MASK_RAY_EDGE_IN);
++          const float h = in ? fminf(0.5f * edge_width, 0.45f * depth) : 0.5f * edge_width;
++          origin = sd->P + (in ? -Ng : Ng) * h;
++          const float angle = M_2PI_F * (float(sample) + edge_offset) / float(count);
++          D = T * cosf(angle) + B * sinf(angle);
++          tmax = in ? edge_in : edge_out;
++          /* The ray starts off the surface: the own triangle may be hit where the face ends. */
++          self = false;
++          break;
++        }
++        case SURFACE_MASK_RAY_HEMI:
++        case SURFACE_MASK_RAY_INSIDE: {
++          const bool inside = (kind == SURFACE_MASK_RAY_INSIDE);
++          const float3 axis = inside ? -N : N;
++          float3 AT;
++          float3 AB;
++          make_orthonormals(axis, &AT, &AB);
++          const float2 rand_disk = path_branched_rng_2D(
++              kg, &rng_state, sample, count, PRNG_SURFACE_AO);
++          const float2 d = sample_uniform_disk(rand_disk);
++          D = to_global(make_float3(d.x, d.y, safe_sqrtf(1.0f - dot(d, d))), AT, AB, axis);
++          /* With smooth shading the normal leans away from the face: rays below the face would
++           * hit the neighboring triangles. Mirror them above it. */
++          const float3 face = inside ? -Ng : Ng;
++          const float below = dot(D, face);
++          if (below < 0.0f) {
++            D -= 2.0f * below * face;
++          }
++          tmax = inside ? inside_dist : hemi_dist;
++          local = inside || only_local;
++          break;
++        }
++        case SURFACE_MASK_RAY_UP:
++        default: {
++          float3 UT;
++          float3 UB;
++          make_orthonormals(up, &UT, &UB);
++          const float2 rand_disk = path_branched_rng_2D(
++              kg, &rng_state, sample, count, PRNG_SURFACE_AO);
++          /* Cone of about 15 degrees, kept off the wall the point is on. */
++          const float2 d = sample_uniform_disk(rand_disk) * 0.26f;
++          D = normalize(to_global(make_float3(d.x, d.y, 1.0f), UT, UB, up));
++          const float off = dot(D, Ng) - 0.05f;
++          if (off < 0.0f) {
++            D = normalize(D - off * Ng);
++          }
++          tmax = up_dist;
++          local = only_local;
++          break;
++        }
++      }
++
++      float t = tmax;
++      if (tmax > 0.0f) {
++        Ray ray;
++        ray.P = origin;
++        ray.D = D;
++        ray.tmin = 0.0f;
++        ray.tmax = tmax;
++        ray.time = sd->time;
++        ray.self.object = self ? sd->object : OBJECT_NONE;
++        ray.self.prim = self ? sd->prim : PRIM_NONE;
++        ray.self.light_object = OBJECT_NONE;
++        ray.self.light_prim = PRIM_NONE;
++        ray.dP = differential_zero_compact();
++        ray.dD = differential_zero_compact();
++        if (local) {
++          LocalIntersection local_isect;
++          scene_intersect_local(kg, &ray, &local_isect, sd->object, nullptr, 1);
++          if (local_isect.num_hits > 0) {
++            t = local_isect.hits[0].t;
++          }
++        }
++        else {
++          Intersection isect;
++          if (scene_intersect(kg, &ray, PATH_RAY_VISIBILITY_RAYCAST, &isect)) {
++            t = isect.t;
++          }
++        }
++      }
++
++      switch (kind) {
++        case SURFACE_MASK_RAY_DEPTH:
++          depth = t;
++          break;
++        case SURFACE_MASK_RAY_EDGE_IN:
++          edge_in = fminf(edge_in, t);
++          break;
++        case SURFACE_MASK_RAY_EDGE_OUT:
++          edge_out = fminf(edge_out, t);
++          break;
++        case SURFACE_MASK_RAY_HEMI:
++          /* Close geometry counts more: 0 open, 0.5 at the bottom of a right-angled crease. */
++          hemi_sum += (hemi_dist > 0.0f) ? 1.0f - sqr(t / hemi_dist) : 0.0f;
++          break;
++        case SURFACE_MASK_RAY_INSIDE:
++          inside_sum += (inside_dist > 0.0f) ? t / inside_dist : 1.0f;
++          break;
++        case SURFACE_MASK_RAY_UP:
++        default:
++          up_sum += (up_dist > 0.0f) ? 1.0f - t / up_dist : 0.0f;
++          break;
++      }
++    }
++  }
++
++  const float inv_samples = 1.0f / float(max(samples, 1));
++  /* 1 at the edge, falling linearly to 0 at the width. */
++  const float edge = (edge_width > 0.0f) ?
++                         fmaxf(1.0f - edge_in / edge_width,
++                               (p->flags & SURFACE_MASK_CONCAVE) ? 1.0f - edge_out / edge_width :
++                                                                   0.0f) :
++                         0.0f;
++  const float cavity = saturatef(hemi_sum * inv_samples * 2.0f);
++
++  float out0 = 0.0f;
++  float out1 = 0.0f;
++  switch (type) {
++    case SURFACE_MASK_EDGE: {
++      const float breakup = p->in[3];
++      const float noise = (breakup > 0.0f) ? surface_mask_noise(P_obj, p->in[4], p->in[5]) : 0.5f;
++      out0 = surface_mask_shape(edge, p->in[1], p->in[2], breakup, noise);
++      out1 = edge;
++      break;
++    }
++    case SURFACE_MASK_CAVITY: {
++      const float breakup = p->in[3];
++      const float noise = (breakup > 0.0f) ? surface_mask_noise(P_obj, p->in[4], p->in[5]) : 0.5f;
++      out0 = surface_mask_shape(cavity, p->in[1], p->in[2], breakup, noise);
++      out1 = cavity;
++      break;
++    }
++    case SURFACE_MASK_THICKNESS: {
++      const float thickness = (inside_dist > 0.0f && samples > 0) ? inside_sum * inv_samples :
++                                                                     1.0f;
++      const float contrast = saturatef(p->in[1]);
++      out0 = saturatef((thickness - 0.5f) * (1.0f + 4.0f * contrast) + 0.5f);
++      out1 = 1.0f - out0;
++      break;
++    }
++    case SURFACE_MASK_DIRT_WEAR: {
++      const float seed = p->in[12];
++      const float3 seed_offset = make_float3(seed * 13.7f, seed * 3.1f, seed * 27.9f);
++      const float scale = p->in[10];
++      const float detail = p->in[11];
++      const float sharpness = p->in[8];
++      const float breakup = p->in[9];
++
++      /* Dirt: cavities, near the ground and dust on top, combined like screen. */
++      const float dirt_cavity = cavity * saturatef(p->in[1]);
++      const float ground_height = p->in[4];
++      const float height = sd->P.z - object_location(kg, sd).z;
++      const float ground = (ground_height > 0.0f) ?
++                               (1.0f - smoothstep(0.0f, ground_height, height)) *
++                                   saturatef(p->in[3]) :
++                               0.0f;
++      const float top = sqr(fmaxf(N.z, 0.0f)) * saturatef(p->in[5]);
++      const float dirt = 1.0f - (1.0f - dirt_cavity) * (1.0f - ground) * (1.0f - top);
++      const float dirt_noise = (breakup > 0.0f) ?
++                                   surface_mask_noise(P_obj + seed_offset, scale, detail) :
++                                   0.5f;
++      out0 = surface_mask_shape(dirt, p->in[0], sharpness, breakup, dirt_noise);
++
++      /* Wear: convex edges. */
++      const float wear_noise = (breakup > 0.0f) ?
++                                   surface_mask_noise(P_obj + seed_offset +
++                                                          make_float3(41.3f, 17.9f, 5.2f),
++                                                      scale,
++                                                      detail) :
++                                   0.5f;
++      out1 = surface_mask_shape(edge, p->in[6], sharpness, breakup, wear_noise);
++      break;
++    }
++    case SURFACE_MASK_LEAKS: {
++      if (phases[0] == SURFACE_MASK_RAY_UP) {
++        leak_source = saturatef(leak_source + saturatef(p->in[5]) * up_sum * inv_samples);
++      }
++      /* The source sets how much of the streak pattern shows (thicker and more streaks right
++       * under an overhang, thinning out below it), not how bright it is. */
++      const float coverage = saturatef(leak_source * steep) * saturatef(p->in[0]);
++      if (coverage > 0.0f) {
++        float3 up_obj = up;
++        object_inverse_dir_transform(kg, sd, &up_obj);
++        up_obj = safe_normalize(up_obj);
++        const float streak = surface_mask_streaks(
++            P_obj, up_obj, p->in[1], p->in[2], p->in[3], p->in[4], p->in[9]);
++        out1 = streak * leak_source * steep;
++        const float soft = mix(0.5f, 0.01f, saturatef(p->in[8]));
++        const float t = 1.0f - coverage;
++        out0 = smoothstep(t, t + soft, streak) * saturatef(coverage * 8.0f);
++      }
++      break;
++    }
++    default:
++      break;
++  }
++  return make_float2(out0, out1);
++}
++
++ccl_device_inline bool surface_mask_camera_ray(ConstIntegratorState state)
++{
++  return INTEGRATOR_STATE(state, path, bounce) == 0;
++}
++
++#endif /* __SHADER_RAYTRACE__ */
++
 +template<uint64_t node_feature_mask, typename ConstIntegratorGenericState>
 +#if defined(__KERNEL_OPTIX__)
 +ccl_device_inline
@@ -568,163 +845,35 @@ index 00000000..ee1081b0
 +  const uint type = node.type;
 +  /* Without ray tracing (shadows, other kernels): the neutral value of each mask. */
 +  float out0 = (type == SURFACE_MASK_THICKNESS) ? 1.0f : 0.0f;
-+  float out1 = 0.0f;
++  float out1 = (type == SURFACE_MASK_THICKNESS) ? 0.0f : 0.0f;
 +
 +#ifdef __SHADER_RAYTRACE__
 +  IF_KERNEL_NODES_FEATURE (RAYTRACE) {
 +    if (sd->object != OBJECT_NONE && kernel_data.bvh.bvh_layout != BVH_LAYOUT_NONE) {
-+      const bool camera = surface_mask_camera_ray(state);
-+      const int samples = camera ? int(node.samples) : max(int(node.samples) / 4, 1);
-+      const bool only_local = (node.flags & SURFACE_MASK_ONLY_LOCAL) != 0;
-+
-+      float3 N = sd->N;
++      SurfaceMaskParams p;
++      p.type = type;
++      p.flags = node.flags;
++      p.samples = surface_mask_camera_ray(state) ? uint(node.samples) :
++                                                   uint(max(int(node.samples) / 4, 1));
++      for (int i = 0; i < 14; i++) {
++        p.in[i] = stack_load(stack, node.in[i]);
++      }
++      p.vec = (type == SURFACE_MASK_LEAKS) ? stack_load(stack, node.vector_in) :
++                                             make_float3(0.0f, 0.0f, 0.0f);
++      p.N = sd->N;
 +      if (stack_valid(node.normal_offset)) {
-+        N = safe_normalize(stack_load_float3(stack, node.normal_offset));
-+        if (is_zero(N)) {
-+          N = sd->N;
++        const float3 N = safe_normalize(stack_load_float3(stack, node.normal_offset));
++        if (!is_zero(N)) {
++          p.N = N;
 +        }
 +      }
-+
-+      float3 P_obj = sd->P;
-+      object_inverse_position_transform(kg, sd, &P_obj);
-+
-+      switch (type) {
-+        case SURFACE_MASK_EDGE: {
-+          const float width = stack_load(stack, node.in[0]);
-+          float curvature = surface_mask_edge(kg, state, sd, width, samples, false);
-+          if (node.flags & SURFACE_MASK_CONCAVE) {
-+            curvature = fmaxf(curvature, surface_mask_edge(kg, state, sd, width, samples, true));
-+          }
-+          const float breakup = stack_load(stack, node.in[3]);
-+          const float noise = (breakup > 0.0f) ?
-+                                  surface_mask_noise(P_obj,
-+                                                     stack_load(stack, node.in[4]),
-+                                                     stack_load(stack, node.in[5])) :
-+                                  0.5f;
-+          out0 = surface_mask_shape(curvature,
-+                                    stack_load(stack, node.in[1]),
-+                                    stack_load(stack, node.in[2]),
-+                                    breakup,
-+                                    noise);
-+          out1 = curvature;
-+          break;
-+        }
-+        case SURFACE_MASK_CAVITY: {
-+          const float occ = surface_mask_rays(
-+              kg, state, sd, N, stack_load(stack, node.in[0]), samples, only_local, false);
-+          const float cavity = saturatef(occ * 2.0f);
-+          const float breakup = stack_load(stack, node.in[3]);
-+          const float noise = (breakup > 0.0f) ?
-+                                  surface_mask_noise(P_obj,
-+                                                     stack_load(stack, node.in[4]),
-+                                                     stack_load(stack, node.in[5])) :
-+                                  0.5f;
-+          out0 = surface_mask_shape(cavity,
-+                                    stack_load(stack, node.in[1]),
-+                                    stack_load(stack, node.in[2]),
-+                                    breakup,
-+                                    noise);
-+          out1 = cavity;
-+          break;
-+        }
-+        case SURFACE_MASK_THICKNESS: {
-+          const float thickness = surface_mask_rays(
-+              kg, state, sd, N, stack_load(stack, node.in[0]), samples, true, true);
-+          const float contrast = saturatef(stack_load(stack, node.in[1]));
-+          out0 = saturatef((thickness - 0.5f) * (1.0f + 4.0f * contrast) + 0.5f);
-+          out1 = 1.0f - out0;
-+          break;
-+        }
-+        case SURFACE_MASK_DIRT_WEAR: {
-+          const float seed = stack_load(stack, node.in[12]);
-+          const float3 seed_offset = make_float3(seed * 13.7f, seed * 3.1f, seed * 27.9f);
-+          const float scale = stack_load(stack, node.in[10]);
-+          const float detail = stack_load(stack, node.in[11]);
-+          const float sharpness = stack_load(stack, node.in[8]);
-+          const float breakup = stack_load(stack, node.in[9]);
-+
-+          /* Dirt: cavities, near the ground and dust on top, combined like screen. */
-+          const float w_cavity = saturatef(stack_load(stack, node.in[1]));
-+          const float cavity_dist = stack_load(stack, node.in[2]);
-+          const float occ = surface_mask_rays(
-+              kg, state, sd, N, cavity_dist, samples, only_local, false);
-+          const float cavity = saturatef(occ * 2.0f) * w_cavity;
-+
-+          const float ground_height = stack_load(stack, node.in[4]);
-+          const float height = sd->P.z - object_location(kg, sd).z;
-+          const float ground = (ground_height > 0.0f) ?
-+                                   (1.0f - smoothstep(0.0f, ground_height, height)) *
-+                                       saturatef(stack_load(stack, node.in[3])) :
-+                                   0.0f;
-+          const float top = sqr(fmaxf(N.z, 0.0f)) * saturatef(stack_load(stack, node.in[5]));
-+          const float dirt = 1.0f - (1.0f - cavity) * (1.0f - ground) * (1.0f - top);
-+
-+          const float dirt_noise = (breakup > 0.0f) ?
-+                                       surface_mask_noise(P_obj + seed_offset, scale, detail) :
-+                                       0.5f;
-+          out0 = surface_mask_shape(
-+              dirt, stack_load(stack, node.in[0]), sharpness, breakup, dirt_noise);
-+
-+          /* Wear: convex edges. The cavity rays tell convex from concave. */
-+          const float edge_width = stack_load(stack, node.in[7]);
-+          const float edge = surface_mask_edge(kg, state, sd, edge_width, samples, false);
-+          const float wear_noise = (breakup > 0.0f) ?
-+                                       surface_mask_noise(P_obj + seed_offset +
-+                                                              make_float3(41.3f, 17.9f, 5.2f),
-+                                                          scale,
-+                                                          detail) :
-+                                       0.5f;
-+          out1 = surface_mask_shape(
-+              edge, stack_load(stack, node.in[6]), sharpness, breakup, wear_noise);
-+          break;
-+        }
-+        case SURFACE_MASK_LEAKS: {
-+          float3 gravity = stack_load(stack, node.vector_in);
-+          if (is_zero(gravity)) {
-+            gravity = make_float3(0.0f, 0.0f, -1.0f);
-+          }
-+          const float3 up = -normalize(gravity);
-+          float3 up_obj = up;
-+          object_inverse_dir_transform(kg, sd, &up_obj);
-+          up_obj = safe_normalize(up_obj);
-+
-+          /* Only on steep faces: streaks run down, not across. */
-+          const float steep = smoothstep(0.25f, 0.75f, 1.0f - fabsf(dot(N, up)));
-+          float source = 0.0f;
-+          if (steep > 0.0f) {
-+            const float w_steep = saturatef(stack_load(stack, node.in[6]));
-+            const float w_overhang = saturatef(stack_load(stack, node.in[5]));
-+            float overhang = 0.0f;
-+            if (w_overhang > 0.0f) {
-+              overhang = surface_mask_overhang(
-+                  kg, state, sd, N, up, stack_load(stack, node.in[7]), samples, only_local);
-+            }
-+            source = saturatef(w_steep + w_overhang * overhang);
-+          }
-+          /* The source sets how much of the streak pattern shows (thicker and more streaks right
-+           * under an overhang, thinning out below it), not how bright it is. */
-+          float raw = 0.0f;
-+          out0 = 0.0f;
-+          const float coverage = saturatef(source * steep) * saturatef(stack_load(stack, node.in[0]));
-+          if (coverage > 0.0f) {
-+            const float streak = surface_mask_streaks(P_obj,
-+                                                      up_obj,
-+                                                      stack_load(stack, node.in[1]),
-+                                                      stack_load(stack, node.in[2]),
-+                                                      stack_load(stack, node.in[3]),
-+                                                      stack_load(stack, node.in[4]),
-+                                                      stack_load(stack, node.in[9]));
-+            raw = streak * source * steep;
-+            const float soft = mix(0.5f, 0.01f, saturatef(stack_load(stack, node.in[8])));
-+            const float t = 1.0f - coverage;
-+            out0 = smoothstep(t, t + soft, streak) * saturatef(coverage * 8.0f);
-+          }
-+          out1 = raw;
-+          break;
-+        }
-+        default:
-+          break;
-+      }
++#  ifdef __KERNEL_OPTIX__
++      const float2 r = optixDirectCall<float2>(2, kg, state, sd, &p);
++#  else
++      const float2 r = svm_surface_mask_eval(kg, state, sd, &p);
++#  endif
++      out0 = r.x;
++      out1 = r.y;
 +    }
 +  }
 +#endif
