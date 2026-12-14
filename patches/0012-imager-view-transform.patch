@@ -1,0 +1,1265 @@
+diff --git a/release/datafiles/colormanagement/config.ocio b/release/datafiles/colormanagement/config.ocio
+index 3f12394..03f087b 100644
+--- a/release/datafiles/colormanagement/config.ocio
++++ b/release/datafiles/colormanagement/config.ocio
+@@ -62,6 +62,7 @@ roles:
+ displays:
+   sRGB:
+     - !<View> {name: Standard, view_transform: Standard, display_colorspace: sRGB}
++    - !<View> {name: Imager, view_transform: Standard, display_colorspace: sRGB}
+     - !<View> {name: ACES 1.3, view_transform: ACES 1.3 Rec.1886, display_colorspace: sRGB}
+     - !<View> {name: ACES 2.0, view_transform: ACES 2.0 Rec.1886, display_colorspace: sRGB}
+     - !<View> {name: Khronos PBR Neutral, view_transform: Khronos PBR Neutral sRGB, display_colorspace: sRGB}
+@@ -72,6 +73,7 @@ displays:
+     - !<View> {name: Raw, colorspace: Non-Color}
+   Display P3:
+     - !<View> {name: Standard, view_transform: Standard, display_colorspace: Display P3}
++    - !<View> {name: Imager, view_transform: Standard, display_colorspace: Display P3}
+     - !<View> {name: ACES 1.3, view_transform: ACES 1.3 Display P3, display_colorspace: Display P3}
+     - !<View> {name: ACES 2.0, view_transform: ACES 2.0 Display P3, display_colorspace: Display P3}
+     - !<View> {name: AgX, view_transform: AgX Base Display P3, display_colorspace: Display P3}
+@@ -79,6 +81,7 @@ displays:
+     - !<View> {name: Raw, colorspace: Non-Color}
+   Rec.1886:
+     - !<View> {name: Standard, view_transform: Standard, display_colorspace: Rec.1886}
++    - !<View> {name: Imager, view_transform: Standard, display_colorspace: Rec.1886}
+     - !<View> {name: ACES 1.3, view_transform: ACES 1.3 Rec.1886, display_colorspace: Rec.1886}
+     - !<View> {name: ACES 2.0, view_transform: ACES 2.0 Rec.1886, display_colorspace: Rec.1886}
+     - !<View> {name: AgX, view_transform: AgX Base Rec.1886, display_colorspace: Rec.1886}
+@@ -86,6 +89,7 @@ displays:
+     - !<View> {name: Raw, colorspace: Non-Color}
+   Rec.2020:
+     - !<View> {name: Standard, view_transform: Standard, display_colorspace: Rec.2020}
++    - !<View> {name: Imager, view_transform: Standard, display_colorspace: Rec.2020}
+     - !<View> {name: ACES 1.3, view_transform: ACES 1.3 Display P3, display_colorspace: Rec.2020}
+     - !<View> {name: ACES 2.0, view_transform: ACES 2.0 Display P3, display_colorspace: Rec.2020}
+     - !<View> {name: AgX, view_transform: AgX Base Rec.2020, display_colorspace: Rec.2020}
+@@ -117,7 +121,7 @@ displays:
+     - !<View> {name: False Color, view_transform: AgX False Color Rec.709, display_colorspace: Rec.2100-HLG}
+     - !<View> {name: Raw, colorspace: Non-Color}
+ active_displays: [sRGB, Display P3, Rec.1886, Rec.2020, Rec.2100-PQ, Rec.2100-HLG]
+-active_views: [Standard, ACES 1.3, ACES 1.3 - HDR 1000 nits, ACES 1.3 - HDR 2000 nits, ACES 1.3 - HDR 4000 nits, ACES 1.3 - SDR, ACES 2.0, ACES 2.0 - HDR 500 nits, ACES 2.0 - HDR 1000 nits, ACES 2.0 - HDR 2000 nits, ACES 2.0 - HDR 4000 nits, ACES 2.0 - SDR, Khronos PBR Neutral, AgX, AgX - HDR 1000 nits, AgX - SDR, Filmic, Filmic Log, False Color, Raw]
++active_views: [Standard, Imager, ACES 1.3, ACES 1.3 - HDR 1000 nits, ACES 1.3 - HDR 2000 nits, ACES 1.3 - HDR 4000 nits, ACES 1.3 - SDR, ACES 2.0, ACES 2.0 - HDR 500 nits, ACES 2.0 - HDR 1000 nits, ACES 2.0 - HDR 2000 nits, ACES 2.0 - HDR 4000 nits, ACES 2.0 - SDR, Khronos PBR Neutral, AgX, AgX - HDR 1000 nits, AgX - SDR, Filmic, Filmic Log, False Color, Raw]
+ inactive_colorspaces: [Luminance Compensation Rec.2020]
+ 
+ display_colorspaces:
+diff --git a/scripts/startup/bl_ui/properties_render.py b/scripts/startup/bl_ui/properties_render.py
+index 3e252e9..724e113 100644
+--- a/scripts/startup/bl_ui/properties_render.py
++++ b/scripts/startup/bl_ui/properties_render.py
+@@ -92,6 +92,53 @@ class RENDER_PT_color_management(RenderButtonsPanel, Panel):
+         col.prop(view, "gamma")
+ 
+ 
++class RENDER_PT_color_management_imager(RenderButtonsPanel, Panel):
++    bl_label = "Imager"
++    bl_parent_id = "RENDER_PT_color_management"
++    COMPAT_ENGINES = {
++        'BLENDER_RENDER',
++        'BLENDER_EEVEE',
++        'BLENDER_WORKBENCH',
++    }
++
++    @classmethod
++    def poll(cls, context):
++        return (
++            context.engine in cls.COMPAT_ENGINES and
++            context.scene.view_settings.view_transform == 'Imager'
++        )
++
++    def draw(self, context):
++        layout = self.layout
++        layout.use_property_split = True
++        layout.use_property_decorate = False  # No animation.
++
++        imager = context.scene.view_settings.imager
++
++        layout.prop(imager, "preset")
++
++        col = layout.column(align=True)
++        col.prop(imager, "brightness")
++        col.prop(imager, "contrast")
++        col.prop(imager, "highlight_range")
++        col.prop(imager, "black_depth")
++        col.prop(imager, "black_lift")
++
++        col = layout.column(align=True)
++        col.prop(imager, "saturation")
++        col.prop(imager, "fade_start")
++        col.prop(imager, "fade_to_white")
++        col.prop(imager, "golden_highlights")
++        col.prop(imager, "blue_correction")
++
++        col = layout.column(align=True)
++        col.prop(imager, "shadow_warmth", text="Shadows Warmth")
++        col.prop(imager, "shadow_tint", text="Tint")
++        col = layout.column(align=True)
++        col.prop(imager, "highlight_warmth", text="Highlights Warmth")
++        col.prop(imager, "highlight_tint", text="Tint")
++
++
+ class RENDER_PT_color_management_working_space(RenderButtonsPanel, Panel):
+     bl_label = "Working Space"
+     bl_parent_id = "RENDER_PT_color_management"
+@@ -1243,6 +1290,7 @@ classes = (
+     RENDER_PT_color_management_curves,
+     RENDER_PT_color_management_white_balance_presets,
+     RENDER_PT_color_management_white_balance,
++    RENDER_PT_color_management_imager,
+     RENDER_PT_color_management_working_space,
+     RENDER_PT_color_management_advanced,
+ )
+diff --git a/source/blender/blenkernel/intern/colortools.cc b/source/blender/blenkernel/intern/colortools.cc
+index 802f66e..e495dd6 100644
+--- a/source/blender/blenkernel/intern/colortools.cc
++++ b/source/blender/blenkernel/intern/colortools.cc
+@@ -2091,6 +2091,7 @@ void BKE_color_managed_view_settings_init(ColorManagedViewSettings *view_setting
+   view_settings->exposure = 0.0f;
+   view_settings->temperature = 6500.0f;
+   view_settings->tint = 10.0f;
++  view_settings->imager = ColorManagedImager{};
+   view_settings->curve_mapping = nullptr;
+ 
+   IMB_colormanagement_validate_settings(display_settings, view_settings);
+@@ -2120,6 +2121,7 @@ void BKE_color_managed_view_settings_copy_keep_curve_mapping(
+   new_settings->gamma = settings->gamma;
+   new_settings->temperature = settings->temperature;
+   new_settings->tint = settings->tint;
++  new_settings->imager = settings->imager;
+ }
+ 
+ void BKE_color_managed_view_settings_free(ColorManagedViewSettings *settings)
+diff --git a/source/blender/imbuf/IMB_colormanagement.hh b/source/blender/imbuf/IMB_colormanagement.hh
+index 24ed7ee..69d7fa4 100644
+--- a/source/blender/imbuf/IMB_colormanagement.hh
++++ b/source/blender/imbuf/IMB_colormanagement.hh
+@@ -420,6 +420,14 @@ const char *IMB_colormanagement_display_get_default_view_transform_name(
+ const ColorSpace *IMB_colormangement_display_get_color_space(
+     const ColorManagedViewSettings *view_settings,
+     const ColorManagedDisplaySettings *display_settings);
++/** Presets of the Imager view transform, and their values in the order of the offsets in
++ * #ColorManagedImager. */
++int IMB_colormanagement_imager_presets_num();
++const char *IMB_colormanagement_imager_preset_identifier(int preset);
++const char *IMB_colormanagement_imager_preset_name(int preset);
++const char *IMB_colormanagement_imager_preset_description(int preset);
++float IMB_colormanagement_imager_preset_value(int preset, int field);
++
+ bool IMB_colormanagement_display_is_hdr(const ColorManagedDisplaySettings *display_settings,
+                                         const char *view_name);
+ bool IMB_colormanagement_display_is_wide_gamut(const ColorManagedDisplaySettings *display_settings,
+diff --git a/source/blender/imbuf/intern/colormanagement.cc b/source/blender/imbuf/intern/colormanagement.cc
+index c98baca..ec459ba 100644
+--- a/source/blender/imbuf/intern/colormanagement.cc
++++ b/source/blender/imbuf/intern/colormanagement.cc
+@@ -71,6 +71,7 @@
+ #include "CLG_log.h"
+ 
+ #include "OCIO_api.hh"
++#include "OCIO_imager.hh"
+ 
+ namespace blender {
+ 
+@@ -721,6 +722,49 @@ static bool get_display_emulation(const ColorManagedDisplaySettings &display_set
+   return true;
+ }
+ 
++/* Parameters of the Imager when it is the view transform: the preset plus the user's offsets. */
++static std::optional<ocio::ImagerParameters> view_settings_imager(
++    const ColorManagedViewSettings &view_settings)
++{
++  if (!STREQ(view_settings.view_transform, ocio::IMAGER_VIEW_NAME)) {
++    return std::nullopt;
++  }
++  ocio::ImagerParameters params = ocio::imager_preset(view_settings.imager.preset).parameters;
++  for (int i = 0; i < ocio::IMAGER_FIELDS_NUM; i++) {
++    const ocio::ImagerField field = ocio::ImagerField(i);
++    ocio::imager_set(params, field, ocio::imager_get(params, field) + view_settings.imager.offset[i]);
++  }
++  return params;
++}
++
++int IMB_colormanagement_imager_presets_num()
++{
++  return ocio::imager_presets_num();
++}
++
++const char *IMB_colormanagement_imager_preset_identifier(const int preset)
++{
++  return ocio::imager_preset(preset).identifier;
++}
++
++const char *IMB_colormanagement_imager_preset_name(const int preset)
++{
++  return ocio::imager_preset(preset).name;
++}
++
++const char *IMB_colormanagement_imager_preset_description(const int preset)
++{
++  return ocio::imager_preset(preset).description;
++}
++
++float IMB_colormanagement_imager_preset_value(const int preset, const int field)
++{
++  if (field < 0 || field >= ocio::IMAGER_FIELDS_NUM) {
++    return 0.0f;
++  }
++  return ocio::imager_get(ocio::imager_preset(preset).parameters, ocio::ImagerField(field));
++}
++
+ static std::shared_ptr<const ocio::CPUProcessor> get_display_buffer_processor(
+     const ColorManagedDisplaySettings &display_settings,
+     const char *look,
+@@ -732,7 +776,8 @@ static std::shared_ptr<const ocio::CPUProcessor> get_display_buffer_processor(
+     const bool use_white_balance,
+     const char *from_colorspace,
+     const ColorManagedDisplaySpace target,
+-    const bool inverse = false)
++    const bool inverse = false,
++    const std::optional<ocio::ImagerParameters> &imager = std::nullopt)
+ {
+   ocio::DisplayParameters display_parameters;
+   display_parameters.from_colorspace = from_colorspace;
+@@ -753,6 +798,7 @@ static std::shared_ptr<const ocio::CPUProcessor> get_display_buffer_processor(
+                                                  get_display_emulation(display_settings) :
+                                                  false;
+   display_parameters.use_scope_space = (target == DISPLAY_SPACE_SCOPE);
++  display_parameters.imager = imager;
+ 
+   return g_config()->get_display_cpu_processor(display_parameters);
+ }
+@@ -3984,7 +4030,9 @@ ColormanageProcessor ColormanageProcessor::display_processor_new(
+                                                              use_white_balance,
+                                                              processor_from_colorspace,
+                                                              display_space,
+-                                                             inverse);
++                                                             inverse,
++                                                             view_settings_imager(
++                                                                 *applied_view_settings));
+ 
+   if (applied_view_settings->flag & COLORMANAGE_VIEW_USE_CURVES) {
+     cm_processor.curve_mapping_ = BKE_curvemapping_copy(applied_view_settings->curve_mapping);
+@@ -4245,6 +4293,7 @@ bool IMB_colormanagement_setup_glsl_draw_from_space(
+                                                  false;
+   display_parameters.use_scope_space = (display_space == DISPLAY_SPACE_SCOPE);
+   display_parameters.opacity = opacity;
++  display_parameters.imager = view_settings_imager(*applied_view_settings);
+ 
+   /* Bind shader. Internally GPU shaders are created and cached on demand. */
+   global_gpu_state.gpu_shader_bound = g_config()->get_gpu_shader_binder().display_bind(
+diff --git a/source/blender/imbuf/opencolorio/CMakeLists.txt b/source/blender/imbuf/opencolorio/CMakeLists.txt
+index e944e1d..af1bb33 100644
+--- a/source/blender/imbuf/opencolorio/CMakeLists.txt
++++ b/source/blender/imbuf/opencolorio/CMakeLists.txt
+@@ -17,6 +17,7 @@ set(SRC
+   intern/description.hh
+   intern/gpu_shader_binder.cc
+   intern/gpu_shader_binder_internal.hh
++  intern/imager.cc
+   intern/ocio_shader_shared.hh
+   intern/opencolorio.hh
+   intern/source_processor.cc
+@@ -56,6 +57,7 @@ set(SRC
+   OCIO_cpu_processor.hh
+   OCIO_display.hh
+   OCIO_gpu_shader_binder.hh
++  OCIO_imager.hh
+   OCIO_look.hh
+   OCIO_matrix.hh
+   OCIO_packed_image.hh
+diff --git a/source/blender/imbuf/opencolorio/OCIO_config.hh b/source/blender/imbuf/opencolorio/OCIO_config.hh
+index 93d43b6..8e6994d 100644
+--- a/source/blender/imbuf/opencolorio/OCIO_config.hh
++++ b/source/blender/imbuf/opencolorio/OCIO_config.hh
+@@ -5,12 +5,15 @@
+ #pragma once
+ 
+ #include <memory>
++#include <optional>
+ 
+ #include "BLI_function_ref.hh"
+ #include "BLI_math_matrix_types.hh"
+ #include "BLI_math_vector_types.hh"
+ #include "BLI_string_ref.hh"
+ 
++#include "OCIO_imager.hh"
++
+ namespace blender::ocio {
+ 
+ class ColorSpace;
+@@ -45,6 +48,8 @@ struct DisplayParameters {
+   bool use_scope_space = false;
+   /* Invert the entire transform. */
+   bool inverse = false;
++  /* The view is the Imager: tone map with these parameters before the display transform. */
++  std::optional<ImagerParameters> imager;
+ };
+ 
+ class Config {
+diff --git a/source/blender/imbuf/opencolorio/OCIO_gpu_shader_binder.hh b/source/blender/imbuf/opencolorio/OCIO_gpu_shader_binder.hh
+index b3b834b..877f79c 100644
+--- a/source/blender/imbuf/opencolorio/OCIO_gpu_shader_binder.hh
++++ b/source/blender/imbuf/opencolorio/OCIO_gpu_shader_binder.hh
+@@ -15,12 +15,15 @@
+ #pragma once
+ 
+ #include <memory>
++#include <optional>
+ #include <string>
+ 
+ #include "BLI_array.hh"
+ #include "BLI_span.hh"
+ #include "BLI_string_ref.hh"
+ 
++#include "OCIO_imager.hh"
++
+ namespace blender {
+ 
+ struct CurveMapping;
+@@ -66,6 +69,8 @@ struct GPUDisplayParameters {
+   /* Rather than outputting native display colors, output in a color space
+    * suitable for plotting SDR or HDR scopes. */
+   bool use_scope_space = false;
++  /* The view is the Imager: its baked LUT is part of the shader. */
++  std::optional<ImagerParameters> imager;
+ };
+ 
+ class GPUShaderBinder {
+diff --git a/source/blender/imbuf/opencolorio/OCIO_imager.hh b/source/blender/imbuf/opencolorio/OCIO_imager.hh
+new file mode 100644
+index 0000000..b2e269a
+--- /dev/null
++++ b/source/blender/imbuf/opencolorio/OCIO_imager.hh
+@@ -0,0 +1,110 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/** \file
++ * \ingroup imbuf
++ *
++ * Imager: a photographic view transform with presets.
++ *
++ * Scene linear Rec.709 is tone mapped on the largest channel with the tone scale of Daniele
++ * Siragusano (the one ACES 2 uses), so the ratios between the channels and with them hue and
++ * purity are kept. Towards display white colors fade in Oklab: chroma goes down while lightness
++ * goes up, at constant perceived hue, so bright blues do not turn purple and bright skin does
++ * not turn pink. Warm highlights can drift towards gold like on film, and split toning tints
++ * shadows and highlights.
++ *
++ * The transform is baked into a 3D LUT on a log2 shaper and runs inside OpenColorIO, so CPU
++ * (saved images) and GPU (viewport, image editor) give the same result. */
++
++#pragma once
++
++#include <memory>
++
++#include "BLI_math_vector_types.hh"
++#include "BLI_vector.hh"
++
++namespace blender::ocio {
++
++struct ImagerParameters {
++  /** Display linear value of scene middle grey (0.18). */
++  float grey_out = 0.16f;
++  /** Slope of the tone scale. */
++  float contrast = 1.3f;
++  /** Stops above middle grey that reach display white. */
++  float white_stops = 6.5f;
++  /** Black depth: the toe of the tone scale. */
++  float toe = 0.02f;
++  /** Display linear black level. */
++  float black_lift = 0.0f;
++  float saturation = 0.92f;
++  /** Tone scale value where colors start to fade to white, 1 to keep them. */
++  float path_start = 0.62f;
++  float path_strength = 1.0f;
++  /** Bright reds and oranges drift towards gold. */
++  float hue_path = 0.5f;
++  /** Bright blues drift towards sky blue instead of purple. */
++  float blue_fix = 0.6f;
++  /** Split toning, Oklab a (green - magenta) and b (blue - yellow). */
++  float shadow_tint = 0.0f;
++  float shadow_warmth = 0.0f;
++  float highlight_tint = 0.0f;
++  float highlight_warmth = 0.0f;
++
++  bool operator==(const ImagerParameters &other) const = default;
++};
++
++/** Order of the values in #ColorManagedImager.offset. */
++enum ImagerField {
++  IMAGER_GREY_OUT = 0,
++  IMAGER_CONTRAST,
++  IMAGER_WHITE_STOPS,
++  IMAGER_TOE,
++  IMAGER_BLACK_LIFT,
++  IMAGER_SATURATION,
++  IMAGER_PATH_START,
++  IMAGER_PATH_STRENGTH,
++  IMAGER_HUE_PATH,
++  IMAGER_BLUE_FIX,
++  IMAGER_SHADOW_TINT,
++  IMAGER_SHADOW_WARMTH,
++  IMAGER_HIGHLIGHT_TINT,
++  IMAGER_HIGHLIGHT_WARMTH,
++  IMAGER_FIELDS_NUM,
++};
++
++float imager_get(const ImagerParameters &params, ImagerField field);
++void imager_set(ImagerParameters &params, ImagerField field, float value);
++
++struct ImagerPreset {
++  const char *identifier;
++  const char *name;
++  const char *description;
++  ImagerParameters parameters;
++};
++
++int imager_presets_num();
++/** Clamped to the valid range. */
++const ImagerPreset &imager_preset(int index);
++
++/** Name of the view in the configuration that uses the Imager. */
++constexpr const char *IMAGER_VIEW_NAME = "Imager";
++
++/** Domain of the log2 shaper in front of the 3D LUT, in stops of scene linear. */
++constexpr float IMAGER_LG2_MIN = -12.5f;
++constexpr float IMAGER_LG2_MAX = 8.5f;
++constexpr int IMAGER_LUT_SIZE = 65;
++
++/**
++ * Scene linear Rec.709, already gamut compressed, to display linear Rec.709 in 0..1.
++ * For tests and the bake.
++ */
++float3 imager_evaluate(const ImagerParameters &params, float3 rgb);
++
++/**
++ * The 3D LUT for the parameters: #IMAGER_LUT_SIZE^3 RGB triplets, red changing fastest, indexed
++ * on the log2 shaper. The last few bakes are cached.
++ */
++std::shared_ptr<const Vector<float>> imager_lut(const ImagerParameters &params);
++
++}  // namespace blender::ocio
+diff --git a/source/blender/imbuf/opencolorio/intern/gpu_shader_binder.cc b/source/blender/imbuf/opencolorio/intern/gpu_shader_binder.cc
+index 87918d5..29ff128 100644
+--- a/source/blender/imbuf/opencolorio/intern/gpu_shader_binder.cc
++++ b/source/blender/imbuf/opencolorio/intern/gpu_shader_binder.cc
+@@ -138,7 +138,8 @@ bool GPUDisplayShader::matches(const GPUDisplayParameters &display_parameters) c
+           this->use_hdr_buffer == display_parameters.use_hdr_buffer &&
+           this->use_hdr_display == display_parameters.use_hdr_display &&
+           this->use_display_emulation == display_parameters.use_display_emulation &&
+-          this->use_scope_space == display_parameters.use_scope_space);
++          this->use_scope_space == display_parameters.use_scope_space &&
++          this->imager == display_parameters.imager);
+ }
+ 
+ bool GPUDisplayShader::initialize_common()
+@@ -422,6 +423,7 @@ bool GPUShaderBinder::display_bind(const GPUDisplayParameters &display_parameter
+     display_shader->use_hdr_display = display_parameters.use_hdr_display;
+     display_shader->use_display_emulation = display_parameters.use_display_emulation;
+     display_shader->use_scope_space = display_parameters.use_scope_space;
++    display_shader->imager = display_parameters.imager;
+     display_shader->is_valid = false;
+ 
+     if (display_parameters.curve_mapping) {
+diff --git a/source/blender/imbuf/opencolorio/intern/gpu_shader_binder_internal.hh b/source/blender/imbuf/opencolorio/intern/gpu_shader_binder_internal.hh
+index c4d0914..afca4aa 100644
+--- a/source/blender/imbuf/opencolorio/intern/gpu_shader_binder_internal.hh
++++ b/source/blender/imbuf/opencolorio/intern/gpu_shader_binder_internal.hh
+@@ -13,11 +13,13 @@
+ #pragma once
+ 
+ #include <list>
++#include <optional>
+ 
+ #include "BLI_string_ref.hh"
+ #include "BLI_utility_mixins.hh"
+ #include "BLI_vector.hh"
+ 
++#include "OCIO_imager.hh"
+ #include "ocio_shader_shared.hh"
+ 
+ #include "opencolorio.hh"
+@@ -131,6 +133,7 @@ class GPUDisplayShader : NonCopyable, NonMovable {
+   bool use_hdr_display = false;
+   bool use_display_emulation = false;
+   bool use_scope_space = false;
++  std::optional<ImagerParameters> imager;
+ 
+   /* The shader is valid and can be bound.
+    * Note that the cache might contain invalid shaders to prevent Blender from attempting to keep
+diff --git a/source/blender/imbuf/opencolorio/intern/imager.cc b/source/blender/imbuf/opencolorio/intern/imager.cc
+new file mode 100644
+index 0000000..a021519
+--- /dev/null
++++ b/source/blender/imbuf/opencolorio/intern/imager.cc
+@@ -0,0 +1,394 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/** \file
++ * \ingroup imbuf
++ */
++
++#include <cmath>
++#include <list>
++#include <mutex>
++
++#include "BLI_math_base.hh"
++#include "BLI_span.hh"
++#include "BLI_task.hh"
++
++#include "OCIO_imager.hh"
++
++namespace blender::ocio {
++
++/* -------------------------------------------------------------------- */
++/** \name Presets
++ * \{ */
++
++static ImagerParameters make_preset(float grey_out,
++                                    float contrast,
++                                    float white_stops,
++                                    float toe,
++                                    float black_lift,
++                                    float saturation,
++                                    float path_start,
++                                    float hue_path,
++                                    float blue_fix,
++                                    float shadow_tint = 0.0f,
++                                    float shadow_warmth = 0.0f,
++                                    float highlight_tint = 0.0f,
++                                    float highlight_warmth = 0.0f)
++{
++  ImagerParameters p;
++  p.grey_out = grey_out;
++  p.contrast = contrast;
++  p.white_stops = white_stops;
++  p.toe = toe;
++  p.black_lift = black_lift;
++  p.saturation = saturation;
++  p.path_start = path_start;
++  p.path_strength = 1.0f;
++  p.hue_path = hue_path;
++  p.blue_fix = blue_fix;
++  p.shadow_tint = shadow_tint;
++  p.shadow_warmth = shadow_warmth;
++  p.highlight_tint = highlight_tint;
++  p.highlight_warmth = highlight_warmth;
++  return p;
++}
++
++static Span<ImagerPreset> presets()
++{
++  static const ImagerPreset presets[] = {
++      {"NATURAL",
++       "Natural",
++       "Photographic and restrained: deep blacks, soft highlights, colors fade to white without "
++       "turning pink or purple",
++       make_preset(0.16f, 1.3f, 6.5f, 0.02f, 0.0f, 0.92f, 0.62f, 0.5f, 0.6f)},
++      {"GOLDEN_FILM",
++       "Golden Film",
++       "Warm film look: bright warm light turns golden, slightly cool shadows",
++       make_preset(
++           0.16f, 1.35f, 6.5f, 0.025f, 0.0f, 1.0f, 0.58f, 1.0f, 0.6f, -0.004f, -0.008f, 0.0f, 0.01f)},
++      {"VIVID",
++       "Vivid",
++       "Punchy and saturated, colors keep their strength up into the highlights",
++       make_preset(0.17f, 1.4f, 6.0f, 0.015f, 0.0f, 1.15f, 0.72f, 0.6f, 0.6f)},
++      {"SOFT_MATTE",
++       "Soft Matte",
++       "Low contrast with lifted blacks, like a print",
++       make_preset(0.16f, 1.15f, 6.5f, 0.006f, 0.012f, 0.85f, 0.6f, 0.5f, 0.6f)},
++      {"CINEMATIC",
++       "Cinematic",
++       "Contrasty with cool shadows and warm highlights",
++       make_preset(
++           0.15f, 1.35f, 6.5f, 0.025f, 0.0f, 0.9f, 0.6f, 0.7f, 0.6f, -0.01f, -0.012f, 0.006f, 0.012f)},
++      {"NEUTRAL",
++       "Neutral",
++       "Faithful colors and gentle contrast, for overcast light and interiors",
++       make_preset(0.17f, 1.2f, 6.5f, 0.012f, 0.0f, 1.0f, 0.7f, 0.0f, 0.6f)},
++      {"BLACK_WHITE",
++       "Black & White",
++       "Monochrome with the contrast of Natural",
++       make_preset(0.16f, 1.35f, 6.5f, 0.02f, 0.0f, 0.0f, 0.62f, 0.0f, 0.0f)},
++  };
++  return Span<ImagerPreset>(presets, sizeof(presets) / sizeof(presets[0]));
++}
++
++int imager_presets_num()
++{
++  return int(presets().size());
++}
++
++const ImagerPreset &imager_preset(const int index)
++{
++  return presets()[std::clamp(index, 0, imager_presets_num() - 1)];
++}
++
++float imager_get(const ImagerParameters &params, const ImagerField field)
++{
++  switch (field) {
++    case IMAGER_GREY_OUT:
++      return params.grey_out;
++    case IMAGER_CONTRAST:
++      return params.contrast;
++    case IMAGER_WHITE_STOPS:
++      return params.white_stops;
++    case IMAGER_TOE:
++      return params.toe;
++    case IMAGER_BLACK_LIFT:
++      return params.black_lift;
++    case IMAGER_SATURATION:
++      return params.saturation;
++    case IMAGER_PATH_START:
++      return params.path_start;
++    case IMAGER_PATH_STRENGTH:
++      return params.path_strength;
++    case IMAGER_HUE_PATH:
++      return params.hue_path;
++    case IMAGER_BLUE_FIX:
++      return params.blue_fix;
++    case IMAGER_SHADOW_TINT:
++      return params.shadow_tint;
++    case IMAGER_SHADOW_WARMTH:
++      return params.shadow_warmth;
++    case IMAGER_HIGHLIGHT_TINT:
++      return params.highlight_tint;
++    case IMAGER_HIGHLIGHT_WARMTH:
++      return params.highlight_warmth;
++    case IMAGER_FIELDS_NUM:
++      break;
++  }
++  return 0.0f;
++}
++
++void imager_set(ImagerParameters &params, const ImagerField field, const float value)
++{
++  switch (field) {
++    case IMAGER_GREY_OUT:
++      params.grey_out = value;
++      break;
++    case IMAGER_CONTRAST:
++      params.contrast = value;
++      break;
++    case IMAGER_WHITE_STOPS:
++      params.white_stops = value;
++      break;
++    case IMAGER_TOE:
++      params.toe = value;
++      break;
++    case IMAGER_BLACK_LIFT:
++      params.black_lift = value;
++      break;
++    case IMAGER_SATURATION:
++      params.saturation = value;
++      break;
++    case IMAGER_PATH_START:
++      params.path_start = value;
++      break;
++    case IMAGER_PATH_STRENGTH:
++      params.path_strength = value;
++      break;
++    case IMAGER_HUE_PATH:
++      params.hue_path = value;
++      break;
++    case IMAGER_BLUE_FIX:
++      params.blue_fix = value;
++      break;
++    case IMAGER_SHADOW_TINT:
++      params.shadow_tint = value;
++      break;
++    case IMAGER_SHADOW_WARMTH:
++      params.shadow_warmth = value;
++      break;
++    case IMAGER_HIGHLIGHT_TINT:
++      params.highlight_tint = value;
++      break;
++    case IMAGER_HIGHLIGHT_WARMTH:
++      params.highlight_warmth = value;
++      break;
++    case IMAGER_FIELDS_NUM:
++      break;
++  }
++}
++
++/** \} */
++
++/* -------------------------------------------------------------------- */
++/** \name Transform
++ * \{ */
++
++namespace {
++
++struct ToneScale {
++  float s0, s1, p, t;
++};
++
++/* Daniele Siragusano's tone scale: m = s1 (x / (x + s0))^p, y = m^2 / (m + t).
++ * Middle grey 0.18 maps to grey_out and 0.18 * 2^white_stops to display white. */
++ToneScale tone_scale_params(const ImagerParameters &params)
++{
++  ToneScale ts;
++  ts.p = std::max(params.contrast, 0.1f);
++  ts.t = std::max(params.toe, 0.0f);
++  const double w = 0.18 * std::exp2(double(std::clamp(params.white_stops, 1.0f, 12.0f)));
++  const double grey = std::clamp(double(params.grey_out), 0.005, 0.9);
++  const double t = ts.t;
++  auto inv_toe = [t](const double y) { return 0.5 * (y + std::sqrt(y * y + 4.0 * y * t)); };
++  const double mg = inv_toe(grey);
++  const double mw = inv_toe(1.0);
++  const double r = std::pow(mg / mw, 1.0 / ts.p);
++
++  /* (0.18 / (0.18 + s0)) / (w / (w + s0)) goes from 1 to 0.18 / w as s0 grows. */
++  double lo = 1e-6, hi = 1e6;
++  for (int i = 0; i < 200; i++) {
++    const double s0 = std::sqrt(lo * hi);
++    const double f = (0.18 / (0.18 + s0)) / (w / (w + s0));
++    if (f > r) {
++      lo = s0;
++    }
++    else {
++      hi = s0;
++    }
++  }
++  const double s0 = std::sqrt(lo * hi);
++  ts.s0 = float(s0);
++  ts.s1 = float(mw / std::pow(w / (w + s0), double(ts.p)));
++  return ts;
++}
++
++float tone_scale(const float x, const ToneScale &ts)
++{
++  if (!(x > 0.0f)) {
++    return 0.0f;
++  }
++  const float m = ts.s1 * std::pow(x / (x + ts.s0), ts.p);
++  const float y = (m + ts.t > 0.0f) ? m * m / (m + ts.t) : 0.0f;
++  return std::min(y, 1.0f);
++}
++
++float smoothstep(const float e0, const float e1, const float x)
++{
++  if (!(e1 > e0)) {
++    return x >= e1 ? 1.0f : 0.0f;
++  }
++  const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
++  return t * t * (3.0f - 2.0f * t);
++}
++
++float3 linear_to_oklab(const float3 c)
++{
++  const float l = std::cbrt(0.4122214708f * c.x + 0.5363325363f * c.y + 0.0514459929f * c.z);
++  const float m = std::cbrt(0.2119034982f * c.x + 0.6806995451f * c.y + 0.1073969566f * c.z);
++  const float s = std::cbrt(0.0883024619f * c.x + 0.2817188376f * c.y + 0.6299787005f * c.z);
++  return float3(0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s,
++                1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s,
++                0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s);
++}
++
++float3 oklab_to_linear(const float3 lab)
++{
++  const float l_ = lab.x + 0.3963377774f * lab.y + 0.2158037573f * lab.z;
++  const float m_ = lab.x - 0.1055613458f * lab.y - 0.0638541728f * lab.z;
++  const float s_ = lab.x - 0.0894841775f * lab.y - 1.2914855480f * lab.z;
++  const float l = l_ * l_ * l_;
++  const float m = m_ * m_ * m_;
++  const float s = s_ * s_ * s_;
++  return float3(4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s,
++                -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s,
++                -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s);
++}
++
++float3 evaluate(const ImagerParameters &params, const ToneScale &ts, float3 rgb)
++{
++  const float lift = std::clamp(params.black_lift, 0.0f, 0.5f);
++  rgb = float3(std::max(rgb.x, 0.0f), std::max(rgb.y, 0.0f), std::max(rgb.z, 0.0f));
++  const float n = std::max({rgb.x, rgb.y, rgb.z});
++  if (!(n > 1e-10f)) {
++    return float3(lift);
++  }
++
++  /* Tone scale on the largest channel: keeps the ratios between the channels. */
++  const float tn = tone_scale(n, ts);
++  const float3 mapped = rgb * (tn / n);
++
++  const float3 lab = linear_to_oklab(mapped);
++  float L = lab.x;
++  float C = std::hypot(lab.y, lab.z);
++  float h = std::atan2(lab.z, lab.y);
++
++  /* Progress along the shoulder towards white. */
++  const float prog = smoothstep(params.path_start, 1.0f, tn) *
++                     std::clamp(params.path_strength, 0.0f, 1.0f);
++
++  /* Reds and oranges (hue ~0.5 .. 1.3 rad) towards gold, blues (~ -1.7) towards sky blue,
++   * away from purple. */
++  if (params.hue_path != 0.0f) {
++    const float d = (h - 0.85f) / 0.55f;
++    h += params.hue_path * 0.35f * std::exp(-d * d) * prog;
++  }
++  if (params.blue_fix != 0.0f) {
++    const float d = (h + 1.75f) / 0.45f;
++    h -= params.blue_fix * 0.25f * std::exp(-d * d) * prog;
++  }
++
++  C *= std::max(params.saturation, 0.0f) * (1.0f - prog);
++  /* Lightness goes to that of a grey of the same tone scale value, so a bright pure blue ends
++   * white rather than grey. Greys already have it. */
++  L += (std::cbrt(tn) - L) * prog;
++
++  float a = C * std::cos(h);
++  float b = C * std::sin(h);
++  const float shadow = 1.0f - smoothstep(0.0f, 0.35f, L);
++  const float highlight = smoothstep(0.55f, 1.0f, L);
++  a += shadow * params.shadow_tint + highlight * params.highlight_tint;
++  b += shadow * params.shadow_warmth + highlight * params.highlight_warmth;
++
++  const float3 out = oklab_to_linear(float3(L, a, b));
++  return float3(lift + (1.0f - lift) * std::clamp(out.x, 0.0f, 1.0f),
++                lift + (1.0f - lift) * std::clamp(out.y, 0.0f, 1.0f),
++                lift + (1.0f - lift) * std::clamp(out.z, 0.0f, 1.0f));
++}
++
++}  // namespace
++
++float3 imager_evaluate(const ImagerParameters &params, const float3 rgb)
++{
++  return evaluate(params, tone_scale_params(params), rgb);
++}
++
++/** \} */
++
++/* -------------------------------------------------------------------- */
++/** \name LUT bake
++ * \{ */
++
++std::shared_ptr<const Vector<float>> imager_lut(const ImagerParameters &params)
++{
++  /* Changing a slider bakes once per value: keep the last few for undo, redo and the CPU and GPU
++   * processors asking for the same parameters. */
++  static std::mutex mutex;
++  static std::list<std::pair<ImagerParameters, std::shared_ptr<const Vector<float>>>> cache;
++  {
++    std::lock_guard lock(mutex);
++    for (auto it = cache.begin(); it != cache.end(); ++it) {
++      if (it->first == params) {
++        cache.splice(cache.begin(), cache, it);
++        return cache.front().second;
++      }
++    }
++  }
++
++  const ToneScale ts = tone_scale_params(params);
++  constexpr int N = IMAGER_LUT_SIZE;
++  float grid[N];
++  for (int i = 0; i < N; i++) {
++    grid[i] = (i == 0) ? 0.0f :
++                         std::exp2(IMAGER_LG2_MIN +
++                                   (IMAGER_LG2_MAX - IMAGER_LG2_MIN) * float(i) / float(N - 1));
++  }
++
++  auto lut = std::make_shared<Vector<float>>(N * N * N * 3);
++  float *data = lut->data();
++  threading::parallel_for(IndexRange(N), 1, [&](const IndexRange range) {
++    for (const int b : range) {
++      for (int g = 0; g < N; g++) {
++        for (int r = 0; r < N; r++) {
++          const float3 out = evaluate(params, ts, float3(grid[r], grid[g], grid[b]));
++          float *dst = data + 3 * (r + N * (g + N * b));
++          dst[0] = out.x;
++          dst[1] = out.y;
++          dst[2] = out.z;
++        }
++      }
++    }
++  });
++
++  std::lock_guard lock(mutex);
++  cache.emplace_front(params, lut);
++  while (cache.size() > 8) {
++    cache.pop_back();
++  }
++  return lut;
++}
++
++/** \} */
++
++}  // namespace blender::ocio
+diff --git a/source/blender/imbuf/opencolorio/intern/libocio/libocio_display_processor.cc b/source/blender/imbuf/opencolorio/intern/libocio/libocio_display_processor.cc
+index b57a6a1..850b0f6 100644
+--- a/source/blender/imbuf/opencolorio/intern/libocio/libocio_display_processor.cc
++++ b/source/blender/imbuf/opencolorio/intern/libocio/libocio_display_processor.cc
+@@ -3,6 +3,7 @@
+  * SPDX-License-Identifier: GPL-2.0-or-later */
+ 
+ #include <cfloat>
++#include <cstring>
+ #include <optional>
+ #include <sstream>
+ 
+@@ -10,6 +11,7 @@
+ #include "BLI_math_matrix.hh"
+ 
+ #include "OCIO_config.hh"
++#include "OCIO_imager.hh"
+ #include "OCIO_matrix.hh"
+ #include "OCIO_view.hh"
+ 
+@@ -371,6 +373,53 @@ static void display_as_extended_srgb(const LibOCIOConfig &config,
+   group->appendTransform(create_extended_srgb_transform(target_transfer_function));
+ }
+ 
++/* Imager tone mapping, scene linear in and out: gamut compression, log2 shaper and the baked
++ * 3D LUT, in Rec.709. The display transform that follows is the one of the Imager view, which the
++ * configuration defines like Standard, so it only encodes for the display. */
++static OCIO_NAMESPACE::TransformRcPtr create_imager_transform(const ImagerParameters &params)
++{
++  using namespace OCIO_NAMESPACE;
++  GroupTransformRcPtr group = GroupTransform::Create();
++
++  MatrixTransformRcPtr to_rec709 = MatrixTransform::Create();
++  to_rec709->setMatrix(math::transpose(double4x4(colorspace::scene_linear_to_rec709)).base_ptr());
++  group->appendTransform(to_rec709);
++
++  /* ACES 1.3 reference gamut compression: brings negative and very pure colors into the
++   * gamut instead of clipping them. */
++  const double gamut_params[7] = {1.147, 1.264, 1.312, 0.815, 0.803, 0.880, 1.2};
++  group->appendTransform(
++      FixedFunctionTransform::Create(FIXED_FUNCTION_ACES_GAMUT_COMP_13, gamut_params, 7));
++
++  AllocationTransformRcPtr shaper = AllocationTransform::Create();
++  shaper->setAllocation(ALLOCATION_LG2);
++  const float vars[2] = {IMAGER_LG2_MIN, IMAGER_LG2_MAX};
++  shaper->setVars(2, vars);
++  group->appendTransform(shaper);
++
++  const std::shared_ptr<const Vector<float>> lut_data = imager_lut(params);
++  constexpr int N = IMAGER_LUT_SIZE;
++  Lut3DTransformRcPtr lut = Lut3DTransform::Create(N);
++  lut->setInterpolation(INTERP_TETRAHEDRAL);
++  const float *data = lut_data->data();
++  for (int b = 0; b < N; b++) {
++    for (int g = 0; g < N; g++) {
++      for (int r = 0; r < N; r++) {
++        const float *v = data + 3 * (r + N * (g + N * b));
++        lut->setValue(r, g, b, v[0], v[1], v[2]);
++      }
++    }
++  }
++  group->appendTransform(lut);
++
++  MatrixTransformRcPtr from_rec709 = MatrixTransform::Create();
++  from_rec709->setMatrix(
++      math::transpose(double4x4(colorspace::rec709_to_scene_linear)).base_ptr());
++  group->appendTransform(from_rec709);
++
++  return group;
++}
++
+ OCIO_NAMESPACE::TransformRcPtr create_ocio_display_transform(
+     const OCIO_NAMESPACE::ConstConfigRcPtr &ocio_config,
+     StringRefNull display,
+@@ -503,12 +552,24 @@ OCIO_NAMESPACE::ConstProcessorRcPtr create_ocio_display_processor(
+   }
+ 
+   if (!display_parameters.view.is_empty()) {
++    /* Imager tone mapping. Not inverted: the inverse of a 3D LUT is slow and only an
++     * approximation, the display transform of the view alone is close enough there. */
++    StringRefNull look = display_parameters.look;
++    if (display_parameters.imager && !display_parameters.inverse) {
++      if (strcmp(from_colorspace, ROLE_SCENE_LINEAR) != 0) {
++        ColorSpaceTransformRcPtr ct = ColorSpaceTransform::Create();
++        ct->setSrc(from_colorspace);
++        ct->setDst(ROLE_SCENE_LINEAR);
++        group->appendTransform(ct);
++        from_colorspace = ROLE_SCENE_LINEAR;
++      }
++      group->appendTransform(create_imager_transform(*display_parameters.imager));
++      look = "";
++    }
++
+     /* Core display processor. */
+-    group->appendTransform(create_ocio_display_transform(ocio_config,
+-                                                         display_parameters.display,
+-                                                         display_parameters.view,
+-                                                         display_parameters.look,
+-                                                         from_colorspace));
++    group->appendTransform(create_ocio_display_transform(
++        ocio_config, display_parameters.display, display_parameters.view, look, from_colorspace));
+     /* Gamma. */
+     if (display_parameters.exponent != 1.0f) {
+       ExponentTransformRcPtr et = ExponentTransform::Create();
+diff --git a/source/blender/imbuf/opencolorio/intern/libocio/libocio_gpu_shader_binder.cc b/source/blender/imbuf/opencolorio/intern/libocio/libocio_gpu_shader_binder.cc
+index b8bce18..6eab401 100644
+--- a/source/blender/imbuf/opencolorio/intern/libocio/libocio_gpu_shader_binder.cc
++++ b/source/blender/imbuf/opencolorio/intern/libocio/libocio_gpu_shader_binder.cc
+@@ -37,6 +37,7 @@ static ConstProcessorRcPtr create_to_display_processor(
+   display_parameters.use_hdr_buffer = display_shader.use_hdr_buffer;
+   display_parameters.use_display_emulation = display_shader.use_display_emulation;
+   display_parameters.use_scope_space = display_shader.use_scope_space;
++  display_parameters.imager = display_shader.imager;
+   return create_ocio_display_processor(config, display_parameters);
+ }
+ 
+diff --git a/source/blender/makesdna/DNA_color_types.h b/source/blender/makesdna/DNA_color_types.h
+index f29dfa3..477bd22 100644
+--- a/source/blender/makesdna/DNA_color_types.h
++++ b/source/blender/makesdna/DNA_color_types.h
+@@ -218,6 +218,18 @@ struct Scopes {
+   float *vecscope_rgb = nullptr;
+ };
+ 
++/** Settings of the Imager view transform. */
++struct ColorManagedImager {
++  /** Index of the preset, see #IMB_colormanagement_imager_preset_value. */
++  int preset = 0;
++  char _pad[4] = {};
++  /**
++   * Differences from the values of the preset, in the order of #blender::ocio::ImagerField.
++   * All zero is the preset as is, so files from before the Imager need no versioning.
++   */
++  float offset[16] = {};
++};
++
+ struct ColorManagedViewSettings {
+   eColorManageView_Flag flag = {};
+   char _pad[4] = {};
+@@ -233,6 +245,8 @@ struct ColorManagedViewSettings {
+   /** White balance parameters. */
+   float temperature = 0;
+   float tint = 0;
++  /** Imager view transform. */
++  ColorManagedImager imager;
+   /** Pre-display RGB curves transform. */
+   struct CurveMapping *curve_mapping = nullptr;
+   void *_pad2 = nullptr;
+diff --git a/source/blender/makesrna/intern/rna_color.cc b/source/blender/makesrna/intern/rna_color.cc
+index 2115c58..bdf27cf 100644
+--- a/source/blender/makesrna/intern/rna_color.cc
++++ b/source/blender/makesrna/intern/rna_color.cc
+@@ -893,6 +893,84 @@ static void rna_ColorManagement_update(Main *bmain, Scene * /*scene*/, PointerRN
+   }
+ }
+ 
++/* Imager: a value is the preset's plus the offset stored in the file. */
++
++static std::optional<std::string> rna_ColorManagedImager_path(const PointerRNA *ptr)
++{
++  ColorManagedImager *imager = static_cast<ColorManagedImager *>(ptr->data);
++  ColorManagedViewSettings *view_settings = reinterpret_cast<ColorManagedViewSettings *>(
++      reinterpret_cast<char *>(imager) - offsetof(ColorManagedViewSettings, imager));
++  PointerRNA view_ptr = RNA_pointer_create_discrete(
++      ptr->owner_id, RNA_ColorManagedViewSettings, view_settings);
++  std::optional<std::string> path = rna_ColorManagedViewSettings_path(&view_ptr);
++  if (path) {
++    return *path + ".imager";
++  }
++  return std::nullopt;
++}
++
++static const EnumPropertyItem *rna_ColorManagedImager_preset_itemf(bContext * /*C*/,
++                                                                   PointerRNA * /*ptr*/,
++                                                                   PropertyRNA * /*prop*/,
++                                                                   bool *r_free)
++{
++  EnumPropertyItem *items = nullptr;
++  int totitem = 0;
++  for (int i = 0; i < IMB_colormanagement_imager_presets_num(); i++) {
++    EnumPropertyItem item = {i,
++                             IMB_colormanagement_imager_preset_identifier(i),
++                             0,
++                             IMB_colormanagement_imager_preset_name(i),
++                             IMB_colormanagement_imager_preset_description(i)};
++    RNA_enum_item_add(&items, &totitem, &item);
++  }
++  RNA_enum_item_end(&items, &totitem);
++  *r_free = true;
++  return items;
++}
++
++static void rna_ColorManagedImager_preset_set(PointerRNA *ptr, int value)
++{
++  /* A preset starts from its own values. */
++  ColorManagedImager *imager = static_cast<ColorManagedImager *>(ptr->data);
++  imager->preset = value;
++  for (float &offset : imager->offset) {
++    offset = 0.0f;
++  }
++}
++
++#  define RNA_IMAGER_FIELD(_name, _field) \
++    static float rna_ColorManagedImager_##_name##_get(PointerRNA *ptr) \
++    { \
++      const ColorManagedImager *imager = static_cast<const ColorManagedImager *>(ptr->data); \
++      return IMB_colormanagement_imager_preset_value(imager->preset, _field) + \
++             imager->offset[_field]; \
++    } \
++    static void rna_ColorManagedImager_##_name##_set(PointerRNA *ptr, float value) \
++    { \
++      ColorManagedImager *imager = static_cast<ColorManagedImager *>(ptr->data); \
++      imager->offset[_field] = value - \
++                               IMB_colormanagement_imager_preset_value(imager->preset, _field); \
++    }
++
++/* Same order as #blender::ocio::ImagerField. */
++RNA_IMAGER_FIELD(brightness, 0)
++RNA_IMAGER_FIELD(contrast, 1)
++RNA_IMAGER_FIELD(highlight_range, 2)
++RNA_IMAGER_FIELD(black_depth, 3)
++RNA_IMAGER_FIELD(black_lift, 4)
++RNA_IMAGER_FIELD(saturation, 5)
++RNA_IMAGER_FIELD(fade_start, 6)
++RNA_IMAGER_FIELD(fade_to_white, 7)
++RNA_IMAGER_FIELD(golden_highlights, 8)
++RNA_IMAGER_FIELD(blue_correction, 9)
++RNA_IMAGER_FIELD(shadow_tint, 10)
++RNA_IMAGER_FIELD(shadow_warmth, 11)
++RNA_IMAGER_FIELD(highlight_tint, 12)
++RNA_IMAGER_FIELD(highlight_warmth, 13)
++
++#  undef RNA_IMAGER_FIELD
++
+ /* this function only exists because #BKE_curvemap_evaluateF uses a 'const' qualifier */
+ static float rna_CurveMapping_evaluateF(CurveMapping *cumap,
+                                         ReportList *reports,
+@@ -1575,6 +1653,12 @@ static void rna_def_colormanage(BlenderRNA *brna)
+   RNA_def_property_update(prop, NC_WINDOW, "rna_ColorManagement_update");
+   RNA_def_property_editable_func(prop, "rna_ViewSettings_only_view_look_editable");
+ 
++  prop = RNA_def_property(srna, "imager", PROP_POINTER, PROP_NONE);
++  RNA_def_property_pointer_sdna(prop, nullptr, "imager");
++  RNA_def_property_struct_type(prop, "ColorManagedImager");
++  RNA_def_property_flag(prop, PROP_NEVER_NULL);
++  RNA_def_property_ui_text(prop, "Imager", "Settings of the Imager view transform");
++
+   prop = RNA_def_property(srna, "is_hdr", PROP_BOOLEAN, PROP_NONE);
+   RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+   RNA_def_property_ui_text(
+@@ -1591,6 +1675,123 @@ static void rna_def_colormanage(BlenderRNA *brna)
+   RNA_def_property_boolean_funcs(
+       prop, "rna_ColorManagedViewSettings_support_emulation_get", nullptr);
+ 
++  /* ** Imager ** */
++  srna = RNA_def_struct(brna, "ColorManagedImager", nullptr);
++  RNA_def_struct_sdna(srna, "ColorManagedImager");
++  RNA_def_struct_path_func(srna, "rna_ColorManagedImager_path");
++  RNA_def_struct_ui_text(srna,
++                         "Imager",
++                         "Photographic view transform with presets: tone mapping that keeps the "
++                         "hue, fading of colors to white and split toning");
++
++  static const EnumPropertyItem imager_preset_items[] = {
++      {0, "NATURAL", 0, "Natural", ""},
++      {0, nullptr, 0, nullptr, nullptr},
++  };
++  prop = RNA_def_property(srna, "preset", PROP_ENUM, PROP_NONE);
++  RNA_def_property_enum_sdna(prop, nullptr, "preset");
++  RNA_def_property_enum_items(prop, imager_preset_items);
++  RNA_def_property_enum_funcs(
++      prop, nullptr, "rna_ColorManagedImager_preset_set", "rna_ColorManagedImager_preset_itemf");
++  RNA_def_property_ui_text(
++      prop, "Preset", "Starting point of the look, the values below adjust it");
++  RNA_def_property_update(prop, NC_WINDOW, "rna_ColorManagement_update");
++
++  struct ImagerFloat {
++    const char *identifier;
++    const char *name;
++    const char *description;
++    float min, max, soft_min, soft_max, step;
++    int precision;
++    const char *get;
++    const char *set;
++  };
++  static const ImagerFloat imager_floats[] = {
++      {"brightness",
++       "Brightness",
++       "Display brightness of scene middle grey, linear (0.18 shows as sRGB 0.46)",
++       0.005f, 0.9f, 0.05f, 0.35f, 1, 3,
++       "rna_ColorManagedImager_brightness_get", "rna_ColorManagedImager_brightness_set"},
++      {"contrast",
++       "Contrast",
++       "Slope of the tone curve",
++       0.3f, 4.0f, 0.8f, 2.0f, 1, 3,
++       "rna_ColorManagedImager_contrast_get", "rna_ColorManagedImager_contrast_set"},
++      {"highlight_range",
++       "Highlight Range",
++       "Stops above middle grey that reach display white: higher compresses highlights more and "
++       "keeps more detail in skies and lamps, lower lets them burn out sooner",
++       1.0f, 12.0f, 3.0f, 10.0f, 10, 2,
++       "rna_ColorManagedImager_highlight_range_get", "rna_ColorManagedImager_highlight_range_set"},
++      {"black_depth",
++       "Black Depth",
++       "Toe of the tone curve: higher gives deeper, richer blacks",
++       0.0f, 0.5f, 0.0f, 0.08f, 0.1f, 3,
++       "rna_ColorManagedImager_black_depth_get", "rna_ColorManagedImager_black_depth_set"},
++      {"black_lift",
++       "Black Lift",
++       "Lifts black for a matte, printed look",
++       0.0f, 0.5f, 0.0f, 0.05f, 0.1f, 3,
++       "rna_ColorManagedImager_black_lift_get", "rna_ColorManagedImager_black_lift_set"},
++      {"saturation",
++       "Saturation",
++       "Color strength, 0 for black and white",
++       0.0f, 3.0f, 0.0f, 2.0f, 1, 3,
++       "rna_ColorManagedImager_saturation_get", "rna_ColorManagedImager_saturation_set"},
++      {"fade_start",
++       "Fade Start",
++       "Display brightness where colors start to fade to white, 1 keeps them up to white",
++       0.0f, 1.0f, 0.0f, 1.0f, 1, 3,
++       "rna_ColorManagedImager_fade_start_get", "rna_ColorManagedImager_fade_start_set"},
++      {"fade_to_white",
++       "Fade to White",
++       "How much the brightest colors fade to white, like on film and camera sensors",
++       0.0f, 1.0f, 0.0f, 1.0f, 1, 3,
++       "rna_ColorManagedImager_fade_to_white_get", "rna_ColorManagedImager_fade_to_white_set"},
++      {"golden_highlights",
++       "Golden Highlights",
++       "Bright reds and oranges drift towards gold as they fade, like sunlight on film, "
++       "instead of turning pink",
++       -2.0f, 3.0f, 0.0f, 2.0f, 1, 3,
++       "rna_ColorManagedImager_golden_highlights_get",
++       "rna_ColorManagedImager_golden_highlights_set"},
++      {"blue_correction",
++       "Blue Correction",
++       "Bright blues drift towards sky blue as they fade, instead of looking purple",
++       -2.0f, 3.0f, 0.0f, 2.0f, 1, 3,
++       "rna_ColorManagedImager_blue_correction_get", "rna_ColorManagedImager_blue_correction_set"},
++      {"shadow_tint",
++       "Shadow Tint",
++       "Tints the shadows: negative green, positive magenta",
++       -0.2f, 0.2f, -0.05f, 0.05f, 0.1f, 3,
++       "rna_ColorManagedImager_shadow_tint_get", "rna_ColorManagedImager_shadow_tint_set"},
++      {"shadow_warmth",
++       "Shadow Warmth",
++       "Tints the shadows: negative cool (blue), positive warm (yellow)",
++       -0.2f, 0.2f, -0.05f, 0.05f, 0.1f, 3,
++       "rna_ColorManagedImager_shadow_warmth_get", "rna_ColorManagedImager_shadow_warmth_set"},
++      {"highlight_tint",
++       "Highlight Tint",
++       "Tints the highlights: negative green, positive magenta",
++       -0.2f, 0.2f, -0.05f, 0.05f, 0.1f, 3,
++       "rna_ColorManagedImager_highlight_tint_get", "rna_ColorManagedImager_highlight_tint_set"},
++      {"highlight_warmth",
++       "Highlight Warmth",
++       "Tints the highlights: negative cool (blue), positive warm (yellow)",
++       -0.2f, 0.2f, -0.05f, 0.05f, 0.1f, 3,
++       "rna_ColorManagedImager_highlight_warmth_get",
++       "rna_ColorManagedImager_highlight_warmth_set"},
++  };
++  for (const ImagerFloat &f : imager_floats) {
++    prop = RNA_def_property(srna, f.identifier, PROP_FLOAT, PROP_NONE);
++    RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
++    RNA_def_property_float_funcs(prop, f.get, f.set, nullptr);
++    RNA_def_property_range(prop, f.min, f.max);
++    RNA_def_property_ui_range(prop, f.soft_min, f.soft_max, f.step, f.precision);
++    RNA_def_property_ui_text(prop, f.name, f.description);
++    RNA_def_property_update(prop, NC_WINDOW, "rna_ColorManagement_update");
++  }
++
+   /* ** Color-space ** */
+   srna = RNA_def_struct(brna, "ColorManagedInputColorspaceSettings", nullptr);
+   RNA_def_struct_path_func(srna, "rna_ColorManagedInputColorspaceSettings_path");
