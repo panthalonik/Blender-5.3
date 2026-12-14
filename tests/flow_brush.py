@@ -30,8 +30,15 @@ if mod is None:
 import paint_flow_brush as fb
 from paint_flow_brush import surface, sim, raster
 def clear():
+    """Factory settings also reset the add-ons: enable the Flow Brush again."""
+    global fb, surface, sim, raster
     surface.clear_cache()
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    if not hasattr(bpy.types.Scene, "flow_brush"):
+        if addon_utils.enable("paint_flow_brush", default_set=True) is None:
+            fb.register()
+    fb = sys.modules["paint_flow_brush"]
+    surface, sim, raster = fb.surface, fb.sim, fb.raster
 
 def uv_unwrap(ob, margin=0.01):
     bpy.context.view_layer.objects.active = ob
