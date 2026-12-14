@@ -890,18 +890,19 @@ index 0000000..a021519
 +
 +}  // namespace blender::ocio
 diff --git a/source/blender/imbuf/opencolorio/intern/libocio/libocio_display_processor.cc b/source/blender/imbuf/opencolorio/intern/libocio/libocio_display_processor.cc
-index b57a6a1..850b0f6 100644
+index b57a6a1..1181784 100644
 --- a/source/blender/imbuf/opencolorio/intern/libocio/libocio_display_processor.cc
 +++ b/source/blender/imbuf/opencolorio/intern/libocio/libocio_display_processor.cc
-@@ -3,6 +3,7 @@
+@@ -3,6 +3,8 @@
   * SPDX-License-Identifier: GPL-2.0-or-later */
  
  #include <cfloat>
++#include <cstdint>
 +#include <cstring>
  #include <optional>
  #include <sstream>
  
-@@ -10,6 +11,7 @@
+@@ -10,6 +12,7 @@
  #include "BLI_math_matrix.hh"
  
  #include "OCIO_config.hh"
@@ -909,7 +910,7 @@ index b57a6a1..850b0f6 100644
  #include "OCIO_matrix.hh"
  #include "OCIO_view.hh"
  
-@@ -371,6 +373,53 @@ static void display_as_extended_srgb(const LibOCIOConfig &config,
+@@ -371,6 +374,73 @@ static void display_as_extended_srgb(const LibOCIOConfig &config,
    group->appendTransform(create_extended_srgb_transform(target_transfer_function));
  }
  
@@ -920,6 +921,26 @@ index b57a6a1..850b0f6 100644
 +{
 +  using namespace OCIO_NAMESPACE;
 +  GroupTransformRcPtr group = GroupTransform::Create();
++
++  /* OpenColorIO caches processors by the text form of the transform, and a 3D LUT only prints
++   * its minimum and maximum values: different looks with the same black and white would share
++   * one processor. An identity exposure/contrast transform carries a fingerprint of the
++   * parameters in values that do not affect the linear style (pivot, log settings), each
++   * printed with six digits. It is optimized away when the processor is built. */
++  uint64_t hash = 14695981039346656037ull;
++  const unsigned char *bytes = reinterpret_cast<const unsigned char *>(&params);
++  for (size_t i = 0; i < sizeof(ImagerParameters); i++) {
++    hash = (hash ^ bytes[i]) * 1099511628211ull;
++  }
++  ExposureContrastTransformRcPtr fingerprint = ExposureContrastTransform::Create();
++  fingerprint->setStyle(EXPOSURE_CONTRAST_LINEAR);
++  fingerprint->setExposure(0.0);
++  fingerprint->setContrast(1.0);
++  fingerprint->setGamma(1.0);
++  fingerprint->setPivot(0.1 + double(hash % 900000) * 1e-6);
++  fingerprint->setLogExposureStep(0.1 + double((hash / 900000) % 900000) * 1e-6);
++  fingerprint->setLogMidGray(0.1 + double((hash / 810000000000ull) % 900000) * 1e-6);
++  group->appendTransform(fingerprint);
 +
 +  MatrixTransformRcPtr to_rec709 = MatrixTransform::Create();
 +  to_rec709->setMatrix(math::transpose(double4x4(colorspace::scene_linear_to_rec709)).base_ptr());
@@ -963,7 +984,7 @@ index b57a6a1..850b0f6 100644
  OCIO_NAMESPACE::TransformRcPtr create_ocio_display_transform(
      const OCIO_NAMESPACE::ConstConfigRcPtr &ocio_config,
      StringRefNull display,
-@@ -503,12 +552,24 @@ OCIO_NAMESPACE::ConstProcessorRcPtr create_ocio_display_processor(
+@@ -503,12 +573,24 @@ OCIO_NAMESPACE::ConstProcessorRcPtr create_ocio_display_processor(
    }
  
    if (!display_parameters.view.is_empty()) {
