@@ -229,14 +229,18 @@ referencyjna kończy się pół teksela wcześniej).
     Thickness = 1).
 - **Pędzel Flow (addon „Flow Brush”, kategoria Paint).** Włącz raz: Preferences → Add-ons → *Flow Brush*.
   Texture Paint → pasek narzędzi → **Flow**. Trzymasz LPM, a ciecz spływa po bryle pod wpływem grawitacji
-  i maluje maskę w skali szarości: opływa krawędzie, zatrzymuje się na płaskich powierzchniach (kałuże),
-  kapie z nawisów. Presety: **Leaks**, **Paint Drips**, **Rain Streaks**, **Rust Streaks**, **Dust** (kurz
-  zsuwa się ze ścian i osiada na półkach). Ctrl maluje odwrotną wartością, F zmienia promień, Ctrl+Z cofa
-  ostatnie pociągnięcie Flow (gdy po nim malowano czymś innym, działa zwykłe undo).
-  - Sidebar (N) → zakładka **Flow**: **New Mask** (czarna maska Non-Color + węzeł Image Texture),
-    **Scale** / **Fit Scale to Object** (presety są dla obiektów 1–3 m), szerokość, długość, zwężanie,
-    zanikanie, krople na końcu, kałuże, meandrowanie, rozgałęzienia, kąt zatrzymania, grawitacja
-    (świat / widok / obiekt / własna).
+  i maluje (zwykle maskę w skali szarości): opływa krawędzie, zatrzymuje się na płaskich powierzchniach
+  (kałuże), kapie z nawisów. Presety: **Leaks**, **Paint Drips**, **Rain Streaks**, **Rust Streaks**,
+  **Dust** (kurz zsuwa się ze ścian i osiada na półkach). Skróty jak przy pędzlach: Ctrl maluje kolorem
+  dodatkowym, X zamienia kolory, F promień, Shift+F siła, Ctrl+Z cofa ostatnie pociągnięcie Flow (gdy po
+  nim malowano czymś innym, działa zwykłe undo).
+  - Ustawienia jak przy każdym narzędziu: w górnym pasku preset, kolor i kolor dodatkowy, tryb mieszania
+    (Mix, Add, Subtract, Multiply, Lighten, Darken), promień z naciskiem pióra, siła, twardość (ostrość
+    brzegów) oraz popovery **Streams** (szerokość, długość, zwężanie, zanikanie, krople, kałuże, ziarno,
+    skala), **Motion** (grawitacja świat / widok / obiekt / własna, meandrowanie, bezwładność,
+    rozgałęzienia, kąt zatrzymania, kapanie, tempo) i **Mask** (obraz docelowy, **New Mask**: czarna
+    maska Non-Color + węzeł Image Texture). Pełny zestaw także w Properties → Tool.
+  - **Fit Scale to Object** (w Streams): presety są dla obiektów 1–3 m.
   - Maluje do obrazu z aktywnego slotu Texture Paint (lub obrazu Single Image) po aktywnej mapie UV
     slotu; przechodzi przez szwy UV. Na siatce 1 mln trójkątów pierwsze pociągnięcie przygotowuje
     powierzchnię ok. 1 s, kolejne korzystają z cache; tekstura 4K odświeża się na żywo.

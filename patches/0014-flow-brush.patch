@@ -1,9 +1,9 @@
 diff --git a/scripts/addons_core/paint_flow_brush/__init__.py b/scripts/addons_core/paint_flow_brush/__init__.py
 new file mode 100644
-index 00000000..38f72630
+index 00000000..d98d76f2
 --- /dev/null
 +++ b/scripts/addons_core/paint_flow_brush/__init__.py
-@@ -0,0 +1,817 @@
+@@ -0,0 +1,872 @@
 +# SPDX-FileCopyrightText: 2026 Blender Authors
 +#
 +# SPDX-License-Identifier: GPL-2.0-or-later
@@ -13,7 +13,7 @@ index 00000000..38f72630
 +    "author": "Blender 5.3 custom build",
 +    "version": (1, 0, 0),
 +    "blender": (5, 3, 0),
-+    "location": "Texture Paint > Toolbar > Flow, Sidebar > Flow",
++    "location": "Texture Paint > Toolbar > Flow (settings in the tool header and Properties > Tool)",
 +    "description": "Paint leaks, drips, rain streaks, rust and dust that flow over the surface "
 +                   "under gravity, into grayscale masks",
 +    "warning": "",
@@ -118,9 +118,24 @@ index 00000000..38f72630
 +                        default=0.5, min=0.0, max=1.0, subtype='FACTOR')
 +
 +    strength: FloatProperty(name="Strength", default=0.9, min=0.0, max=1.0, subtype='FACTOR')
-+    value: FloatProperty(name="Value", description="Gray value painted into the mask "
-+                         "(Ctrl paints the inverse)", default=1.0, min=0.0, max=1.0, subtype='FACTOR')
-+    hardness: FloatProperty(name="Hardness", default=0.4, min=0.0, max=1.0, subtype='FACTOR')
++    color: FloatVectorProperty(name="Color", description="Color painted by the flow "
++                               "(white for masks)", default=(1.0, 1.0, 1.0), min=0.0, max=1.0,
++                               subtype='COLOR_GAMMA', size=3)
++    secondary_color: FloatVectorProperty(name="Secondary Color", description="Color painted "
++                                         "with Ctrl held (black erases a mask)",
++                                         default=(0.0, 0.0, 0.0), min=0.0, max=1.0,
++                                         subtype='COLOR_GAMMA', size=3)
++    blend: EnumProperty(name="Blend", description="How the color is combined with the image",
++                        items=(
++                            ('MIX', "Mix", ""),
++                            ('ADD', "Add", ""),
++                            ('SUBTRACT', "Subtract", ""),
++                            ('MULTIPLY', "Multiply", ""),
++                            ('LIGHTEN', "Lighten", ""),
++                            ('DARKEN', "Darken", ""),
++                        ), default='MIX')
++    hardness: FloatProperty(name="Hardness", description="Sharpness of the streak borders",
++                            default=0.4, min=0.0, max=1.0, subtype='FACTOR')
 +    grain: FloatProperty(name="Grain", description="Breaks the strokes up with fine noise",
 +                         default=0.0, min=0.0, max=1.0, subtype='FACTOR')
 +    speed: FloatProperty(name="Speed", description="Animation speed of the flow while painting "
@@ -209,6 +224,7 @@ index 00000000..38f72630
 +    buf[y0:y1, x0:x1] = rec[key]
 +    img.pixels.foreach_set(buf.reshape(-1))
 +    img.update()
++    img.update_tag()
 +    return True
 +
 +
@@ -277,7 +293,7 @@ index 00000000..38f72630
 +    s = settings if settings is not None else bpy.context.scene.flow_brush
 +    prm = sim_params(s)
 +    for k, v in overrides.items():
-+        if k in ("hardness", "grain", "value"):
++        if k in ("hardness", "grain", "color", "blend"):
 +            continue
 +        setattr(prm, k, v)
 +    surf = surface.get_surface(obj, depsgraph, uv_name)
@@ -292,7 +308,8 @@ index 00000000..38f72630
 +    canvas.add_samples(simu.take_samples(), overrides.get("hardness", s.hardness))
 +    t4 = time.perf_counter()
 +    if composite:
-+        canvas.composite(overrides.get("value", s.value), 1.0, overrides.get("grain", s.grain))
++        canvas.composite(canvas.pixel_color(overrides.get("color", tuple(s.color))), 1.0,
++                         overrides.get("grain", s.grain), overrides.get("blend", s.blend))
 +        canvas.write()
 +        push_undo(canvas.undo_record())
 +    t5 = time.perf_counter()
@@ -329,8 +346,8 @@ index 00000000..38f72630
 +    bl_label = "Flow Brush"
 +    bl_options = {'BLOCKING'}
 +
-+    erase: BoolProperty(name="Inverse", description="Paint the inverse value", default=False,
-+                        options={'SKIP_SAVE'})
++    erase: BoolProperty(name="Secondary Color", description="Paint with the secondary color",
++                        default=False, options={'SKIP_SAVE'})
 +
 +    @classmethod
 +    def poll(cls, context):
@@ -383,7 +400,7 @@ index 00000000..38f72630
 +        seed = s.seed if s.seed else random.randrange(1, 1 << 30)
 +        self.rng = random.Random(seed ^ 0x5F3759DF)
 +        self.sim = sim.Simulation(self.surf, _gravity_vector(s, context, obj), sim_params(s), seed)
-+        self.value = (1.0 - s.value) if self.erase else s.value
++        self.color = self.canvas.pixel_color(tuple(s.secondary_color if self.erase else s.color))
 +        self.mx, self.my = event.mouse_region_x, event.mouse_region_y
 +        self.emitting = True
 +        self.emit_acc = 1.0
@@ -437,7 +454,7 @@ index 00000000..38f72630
 +            del self.queue[:1200]
 +            self.canvas.add_samples(chunk, s.hardness)
 +        if s.live_update and self.canvas.dirty and now - self.last_write > self.write_interval:
-+            self.canvas.composite(self.value, 1.0, s.grain)
++            self.canvas.composite(self.color, 1.0, s.grain, s.blend)
 +            self.canvas.write()
 +            self.last_write = time.perf_counter()
 +        self.region.tag_redraw()
@@ -448,7 +465,7 @@ index 00000000..38f72630
 +            if not self.emitting and not self.sim.alive and not self.queue:
 +                s = self.s
 +                self.canvas.add_samples(self.sim.take_samples(), s.hardness)
-+                self.canvas.composite(self.value, 1.0, s.grain)
++                self.canvas.composite(self.color, 1.0, s.grain, s.blend)
 +                self.canvas.write()
 +                push_undo(self.canvas.undo_record())
 +                self._cleanup(context)
@@ -647,112 +664,146 @@ index 00000000..38f72630
 +# UI
 +
 +
-+def draw_settings(layout, s, compact=False):
-+    if compact:
-+        layout.prop(s, "preset", text="")
-+        layout.prop(s, "radius")
-+        layout.prop(s, "rate")
-+        layout.prop(s, "strength")
-+        layout.prop(s, "width")
-+        layout.prop(s, "length")
-+        layout.prop(s, "gravity_mode", text="")
-+        return
++class PAINT_OT_flow_swap_colors(bpy.types.Operator):
++    """Swap the primary and secondary color of the Flow tool"""
++    bl_idname = "paint.flow_swap_colors"
++    bl_label = "Swap Colors"
++    bl_options = {'REGISTER', 'UNDO'}
++
++    def execute(self, context):
++        s = context.scene.flow_brush
++        c = tuple(s.color)
++        s.color = s.secondary_color
++        s.secondary_color = c
++        return {'FINISHED'}
++
++
++def draw_target(layout, context):
++    image, _uv, err = find_target(context, context.active_object)
++    row = layout.row(align=True)
++    if image is not None:
++        row.label(text=image.name, icon='IMAGE_DATA')
++    else:
++        row.label(text=err, icon='ERROR')
++    row.operator("paint.flow_new_mask", text="", icon='ADD')
++
++
++def draw_streams(layout, s):
 +    col = layout.column()
-+    col.use_property_split = True
-+    col.use_property_decorate = False
-+    col.prop(s, "preset")
++    col.prop(s, "width")
++    col.prop(s, "width_jitter", text="Jitter")
++    col.prop(s, "length")
++    col.prop(s, "length_jitter", text="Jitter")
++    col.separator()
++    col.prop(s, "taper")
++    col.prop(s, "fade")
++    col.prop(s, "trail")
++    col.prop(s, "tip")
++    col.prop(s, "pool")
++    col.separator()
++    col.prop(s, "grain")
 +    col.prop(s, "scale")
 +    col.operator("paint.flow_fit_scale", icon='FULLSCREEN_ENTER')
++
++
++def draw_motion(layout, s):
++    col = layout.column()
++    col.prop(s, "gravity_mode")
++    if s.gravity_mode == 'CUSTOM':
++        col.prop(s, "gravity")
++    col.prop(s, "wobble")
++    col.prop(s, "wobble_scale")
++    col.prop(s, "inertia")
++    col.prop(s, "branching")
++    col.prop(s, "flat_angle")
++    col.prop(s, "drip_off")
 +    col.separator()
-+    col.prop(s, "radius")
-+    row = col.row(align=True)
-+    row.prop(s, "rate")
-+    row.prop(s, "use_pressure", text="", icon='STYLUS_PRESSURE')
++    col.prop(s, "rate")
 +    col.prop(s, "drag_rate")
++    col.prop(s, "speed")
++    col.prop(s, "seed")
++    col.prop(s, "live_update")
++    col.prop(s, "show_paths")
++
++
++def draw_colors(layout, s):
++    row = layout.row(align=True)
++    row.prop(s, "color", text="")
++    row.prop(s, "secondary_color", text="")
++    row.operator("paint.flow_swap_colors", text="", icon='ARROW_LEFTRIGHT')
++
++
++def draw_tool_settings(context, layout, tool):
++    s = context.scene.flow_brush
++    header = context.region is not None and context.region.type in {'TOOL_HEADER', 'HEADER'}
++    if header:
++        # Like the paint brushes: the main settings in the header, the rest in popovers.
++        layout.prop(s, "preset", text="")
++        draw_colors(layout, s)
++        layout.prop(s, "blend", text="")
++        row = layout.row(align=True)
++        row.prop(s, "radius")
++        row.prop(s, "use_pressure", text="", icon='STYLUS_PRESSURE')
++        layout.prop(s, "strength")
++        layout.prop(s, "hardness")
++        layout.popover("VIEW3D_PT_flow_streams")
++        layout.popover("VIEW3D_PT_flow_motion")
++        layout.popover("VIEW3D_PT_flow_target", text="", icon='IMAGE_DATA')
++        return
++    # Properties editor > Tool and the sidebar's Tool tab.
++    layout.use_property_split = True
++    layout.use_property_decorate = False
++    col = layout.column()
++    draw_target(col, context)
++    col.prop(s, "preset")
++    col.separator()
++    draw_colors(col.row(heading="Color"), s)
++    col.prop(s, "blend")
++    row = col.row(align=True)
++    row.prop(s, "radius")
++    row.prop(s, "use_pressure", text="", icon='STYLUS_PRESSURE')
 +    col.prop(s, "strength")
-+    col.prop(s, "value")
 +    col.prop(s, "hardness")
-+    col.prop(s, "grain")
++    hdr, body = layout.panel("flow_streams", default_closed=False)
++    hdr.label(text="Streams")
++    if body:
++        draw_streams(body, s)
++    hdr, body = layout.panel("flow_motion", default_closed=True)
++    hdr.label(text="Motion")
++    if body:
++        draw_motion(body, s)
 +
 +
-+class VIEW3D_PT_flow_brush(bpy.types.Panel):
++class _FlowPopover:
 +    bl_space_type = 'VIEW_3D'
-+    bl_region_type = 'UI'
-+    bl_category = "Flow"
-+    bl_label = "Flow Brush"
-+
-+    @classmethod
-+    def poll(cls, context):
-+        ob = context.active_object
-+        return ob is not None and ob.type == 'MESH'
++    bl_region_type = 'HEADER'
 +
 +    def draw(self, context):
 +        layout = self.layout
-+        s = context.scene.flow_brush
-+        image, _uv, err = find_target(context, context.active_object)
-+        box = layout.box()
-+        if image is not None:
-+            box.label(text=image.name, icon='IMAGE_DATA')
-+        else:
-+            box.label(text=err, icon='ERROR')
-+        box.operator("paint.flow_new_mask", icon='ADD')
-+        if context.mode != 'PAINT_TEXTURE':
-+            layout.label(text="Texture Paint mode, toolbar: Flow", icon='INFO')
-+        draw_settings(layout, s)
-+        row = layout.row(align=True)
-+        row.operator("paint.flow_undo", text="Undo", icon='LOOP_BACK')
-+        row.operator("paint.flow_redo", text="Redo", icon='LOOP_FORWARDS')
++        layout.use_property_split = True
++        layout.use_property_decorate = False
++        self.draw_body(layout, context, context.scene.flow_brush)
 +
 +
-+class VIEW3D_PT_flow_brush_stream(bpy.types.Panel):
-+    bl_space_type = 'VIEW_3D'
-+    bl_region_type = 'UI'
-+    bl_category = "Flow"
++class VIEW3D_PT_flow_streams(_FlowPopover, bpy.types.Panel):
 +    bl_label = "Streams"
-+    bl_parent_id = "VIEW3D_PT_flow_brush"
 +
-+    def draw(self, context):
-+        s = context.scene.flow_brush
-+        col = self.layout.column()
-+        col.use_property_split = True
-+        col.use_property_decorate = False
-+        col.prop(s, "width")
-+        col.prop(s, "width_jitter")
-+        col.prop(s, "length")
-+        col.prop(s, "length_jitter")
-+        col.prop(s, "taper")
-+        col.prop(s, "fade")
-+        col.prop(s, "trail")
-+        col.prop(s, "tip")
-+        col.prop(s, "pool")
++    def draw_body(self, layout, context, s):
++        draw_streams(layout, s)
 +
 +
-+class VIEW3D_PT_flow_brush_motion(bpy.types.Panel):
-+    bl_space_type = 'VIEW_3D'
-+    bl_region_type = 'UI'
-+    bl_category = "Flow"
++class VIEW3D_PT_flow_motion(_FlowPopover, bpy.types.Panel):
 +    bl_label = "Motion"
-+    bl_parent_id = "VIEW3D_PT_flow_brush"
 +
-+    def draw(self, context):
-+        s = context.scene.flow_brush
-+        col = self.layout.column()
-+        col.use_property_split = True
-+        col.use_property_decorate = False
-+        col.prop(s, "gravity_mode")
-+        if s.gravity_mode == 'CUSTOM':
-+            col.prop(s, "gravity")
-+        col.prop(s, "wobble")
-+        col.prop(s, "wobble_scale")
-+        col.prop(s, "inertia")
-+        col.prop(s, "branching")
-+        col.prop(s, "flat_angle")
-+        col.prop(s, "drip_off")
-+        col.separator()
-+        col.prop(s, "speed")
-+        col.prop(s, "seed")
-+        col.prop(s, "live_update")
-+        col.prop(s, "show_paths")
++    def draw_body(self, layout, context, s):
++        draw_motion(layout, s)
++
++
++class VIEW3D_PT_flow_target(_FlowPopover, bpy.types.Panel):
++    bl_label = "Mask"
++
++    def draw_body(self, layout, context, s):
++        draw_target(layout, context)
 +
 +
 +class FlowTool(bpy.types.WorkSpaceTool):
@@ -761,8 +812,8 @@ index 00000000..38f72630
 +    bl_idname = TOOL_ID
 +    bl_label = "Flow"
 +    bl_description = ("Pour liquid at the cursor: leaks, drips, rain streaks, rust and dust run "
-+                      "down the surface under gravity.\nCtrl: paint the inverse value, F: radius, "
-+                      "Ctrl+Z: undo the last flow stroke")
++                      "down the surface under gravity.\nCtrl: secondary color, X: swap colors, "
++                      "F: radius, Ctrl+Z: undo the last flow stroke")
 +    bl_icon = "brush.paint_texture.smear"
 +    bl_widget = None
 +    bl_keymap = (
@@ -770,14 +821,17 @@ index 00000000..38f72630
 +        ("paint.flow_brush", {"type": 'LEFTMOUSE', "value": 'PRESS', "ctrl": True},
 +         {"properties": [("erase", True)]}),
 +        ("paint.flow_track", {"type": 'MOUSEMOVE', "value": 'ANY', "any": True}, None),
++        ("paint.flow_swap_colors", {"type": 'X', "value": 'PRESS'}, None),
 +        ("paint.flow_undo", {"type": 'Z', "value": 'PRESS', "ctrl": True}, None),
 +        ("paint.flow_redo", {"type": 'Z', "value": 'PRESS', "ctrl": True, "shift": True}, None),
 +        ("wm.radial_control", {"type": 'F', "value": 'PRESS'},
 +         {"properties": [("data_path_primary", "scene.flow_brush.radius")]}),
++        ("wm.radial_control", {"type": 'F', "value": 'PRESS', "shift": True},
++         {"properties": [("data_path_primary", "scene.flow_brush.strength")]}),
 +    )
 +
 +    def draw_settings(context, layout, tool):
-+        draw_settings(layout, context.scene.flow_brush, compact=True)
++        draw_tool_settings(context, layout, tool)
 +
 +
 +classes = (
@@ -788,9 +842,10 @@ index 00000000..38f72630
 +    PAINT_OT_flow_track,
 +    PAINT_OT_flow_new_mask,
 +    PAINT_OT_flow_fit_scale,
-+    VIEW3D_PT_flow_brush,
-+    VIEW3D_PT_flow_brush_stream,
-+    VIEW3D_PT_flow_brush_motion,
++    PAINT_OT_flow_swap_colors,
++    VIEW3D_PT_flow_streams,
++    VIEW3D_PT_flow_motion,
++    VIEW3D_PT_flow_target,
 +)
 +
 +
@@ -823,7 +878,7 @@ index 00000000..38f72630
 +    _redo.clear()
 diff --git a/scripts/addons_core/paint_flow_brush/presets.py b/scripts/addons_core/paint_flow_brush/presets.py
 new file mode 100644
-index 00000000..9cd90891
+index 00000000..b96191c5
 --- /dev/null
 +++ b/scripts/addons_core/paint_flow_brush/presets.py
 @@ -0,0 +1,34 @@
@@ -839,34 +894,34 @@ index 00000000..9cd90891
 +        rate=12.0, drag_rate=3.0, width=0.012, width_jitter=0.4, length=1.1, length_jitter=0.6,
 +        wobble=0.25, wobble_scale=0.08, branching=0.15, taper=0.6, tip=0.2, pool=0.2,
 +        fade=0.45, strength=0.9, hardness=0.4, grain=0.0, flat_angle=math.radians(6.0),
-+        drip_off=0.5, inertia=0.3, speed=0.8, value=1.0, trail=1.0)),
++        drip_off=0.5, inertia=0.3, speed=0.8, trail=1.0)),
 +    "DRIPS": ("Paint Drips", "Heavy drips with rounded heads at the end", dict(
 +        rate=6.0, drag_rate=2.0, width=0.02, width_jitter=0.35, length=0.25, length_jitter=0.7,
 +        wobble=0.08, wobble_scale=0.1, branching=0.0, taper=0.15, tip=0.9, pool=0.5,
 +        fade=0.0, strength=1.0, hardness=0.85, grain=0.0, flat_angle=math.radians(5.0),
-+        drip_off=0.7, inertia=0.5, speed=0.5, value=1.0, trail=1.0)),
++        drip_off=0.7, inertia=0.5, speed=0.5, trail=1.0)),
 +    "RAIN": ("Rain Streaks", "Many faint straight streaks, build them up with several strokes", dict(
 +        rate=80.0, drag_rate=10.0, width=0.006, width_jitter=0.5, length=0.5, length_jitter=0.8,
 +        wobble=0.06, wobble_scale=0.15, branching=0.0, taper=0.7, tip=0.0, pool=0.0,
 +        fade=0.6, strength=0.5, hardness=0.2, grain=0.2, flat_angle=math.radians(10.0),
-+        drip_off=0.3, inertia=0.6, speed=1.5, value=1.0, trail=1.0)),
++        drip_off=0.3, inertia=0.6, speed=1.5, trail=1.0)),
 +    "RUST": ("Rust Streaks", "Wide soft stains spreading down from a source", dict(
 +        rate=8.0, drag_rate=3.0, width=0.05, width_jitter=0.5, length=0.5, length_jitter=0.5,
 +        wobble=0.4, wobble_scale=0.12, branching=0.3, taper=0.8, tip=0.0, pool=0.3,
 +        fade=0.85, strength=0.6, hardness=0.0, grain=0.35, flat_angle=math.radians(8.0),
-+        drip_off=0.3, inertia=0.2, speed=0.6, value=1.0, trail=1.0)),
++        drip_off=0.3, inertia=0.2, speed=0.6, trail=1.0)),
 +    "DUST": ("Dust", "Dust slides off steep faces and settles on ledges and flat tops", dict(
 +        rate=120.0, drag_rate=15.0, width=0.03, width_jitter=0.6, length=0.15, length_jitter=0.8,
 +        wobble=0.6, wobble_scale=0.03, branching=0.0, taper=0.3, tip=0.0, pool=0.8,
 +        fade=0.0, strength=0.7, hardness=0.0, grain=0.55, flat_angle=math.radians(25.0),
-+        drip_off=0.9, inertia=0.0, speed=2.0, value=1.0, trail=0.15)),
++        drip_off=0.9, inertia=0.0, speed=2.0, trail=0.15)),
 +}
 diff --git a/scripts/addons_core/paint_flow_brush/raster.py b/scripts/addons_core/paint_flow_brush/raster.py
 new file mode 100644
-index 00000000..5c74dc5a
+index 00000000..e03498df
 --- /dev/null
 +++ b/scripts/addons_core/paint_flow_brush/raster.py
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,280 @@
 +# SPDX-FileCopyrightText: 2026 Blender Authors
 +#
 +# SPDX-License-Identifier: GPL-2.0-or-later
@@ -913,6 +968,12 @@ index 00000000..5c74dc5a
 +        self.touched = []  # Pixel indices splatted since the last composite.
 +        self.last = {}  # Stream id -> last (cx, cy, rpx)
 +        self.metric = surface.metrics(self.w, self.h)
++        self.is_float = bool(image.is_float)
++        try:
++            self.is_data = image.colorspace_settings.is_data or \
++                image.colorspace_settings.name in {'Non-Color', 'Raw', 'Generic Data'}
++        except AttributeError:
++            self.is_data = False
 +        self.dirty = False
 +
 +    # -- Splatting ----------------------------------------------------------
@@ -1064,9 +1125,10 @@ index 00000000..5c74dc5a
 +
 +    # -- Compositing --------------------------------------------------------
 +
-+    def composite(self, value=1.0, opacity=1.0, grain=0.0):
++    def composite(self, color=(1.0, 1.0, 1.0), opacity=1.0, grain=0.0, blend='MIX'):
 +        """Mix the coverage into the pixel buffer (from the pre-stroke pixels). Only pixels
-+        splatted since the last call are updated: coverage only grows during a stroke."""
++        splatted since the last call are updated: coverage only grows during a stroke.
++        `color` is in the image's own pixel values (see pixel_color())."""
 +        if not self.touched:
 +            return
 +        idx = np.unique(np.concatenate(self.touched))
@@ -1077,13 +1139,38 @@ index 00000000..5c74dc5a
 +            tile = _GRAIN
 +            g = tile[(idx // self.w) % tile.shape[0], (idx % self.w) % tile.shape[1]]
 +            a = a * np.clip(1.0 - grain + grain * 2.0 * g, 0.0, 1.0)
++        a = a[:, None]
 +        nc = min(self.channels, 3)
 +        base = self.base.reshape(-1, self.channels)[idx, :nc]
-+        self.buf.reshape(-1, self.channels)[idx, :nc] = base + (np.float32(value) - base) * a[:, None]
++        c = np.asarray(color, np.float32)[:nc][None, :]
++        if blend == 'ADD':
++            out = base + c * a
++        elif blend == 'SUBTRACT':
++            out = base - c * a
++        elif blend == 'MULTIPLY':
++            out = base * (1.0 - a + a * c)
++        elif blend == 'LIGHTEN':
++            out = base + (np.maximum(base, c) - base) * a
++        elif blend == 'DARKEN':
++            out = base + (np.minimum(base, c) - base) * a
++        else:
++            out = base + (c - base) * a
++        out = np.maximum(out, 0.0) if self.is_float else np.clip(out, 0.0, 1.0)
++        self.buf.reshape(-1, self.channels)[idx, :nc] = out
++
++    def pixel_color(self, rgb):
++        """Brush colors are display (sRGB) values, like the colors of paint brushes. Byte images
++        and non-color data take them as they are; float color images are linear."""
++        if not self.is_float or self.is_data:
++            return tuple(rgb)
++        return tuple(_srgb_to_linear(v) for v in rgb)
 +
 +    def write(self):
 +        self.image.pixels.foreach_set(self.buf.reshape(-1))
 +        self.image.update()
++        # Tell the depsgraph too: without it EEVEE keeps showing its accumulated viewport image
++        # until the view changes.
++        self.image.update_tag()
 +        self.dirty = False
 +
 +    def restore(self):
@@ -1102,6 +1189,10 @@ index 00000000..5c74dc5a
 +            "before": self.base[y0:y1, x0:x1].copy(),
 +            "after": self.buf[y0:y1, x0:x1].copy(),
 +        }
++
++
++def _srgb_to_linear(v):
++    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
 +
 +
 +def _union(a, b):
