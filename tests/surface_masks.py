@@ -219,6 +219,7 @@ edge.inputs["Amount"].default_value = 0.5
 edge.inputs["Breakup"].default_value = 0.6
 img_br, _ = render(sc, "edge_mask_breakup")
 sheets["Edge Mask breakup"] = img_br
+check(at(sc, cam, img_br, FLAT) < 0.02, "Breakup adds no mask away from the edges")
 check(abs(img_br - img).max() > 0.5 and abs(img_br - img).sum() > 0.2 * img.sum(), "Breakup changes the mask (cuts gaps into the edges)")
 show(mat, em, edge, "Curvature")
 img_c, _ = render(sc, "edge_curvature")
@@ -284,6 +285,7 @@ for k, v in {"Cavity": 1.0, "Ground": 0.5, "Top Dust": 0.3, "Breakup": 0.5}.item
     dw.inputs[k].default_value = v
 img, _ = render(sc, "dirt")
 sheets["Dirt"] = img
+check(at(sc, cam, img, FLAT) < 0.05, "Dirt with breakup leaves clean flat faces clean")
 check(float(img.min()) >= -1e-4 and float(img.max()) <= 1.0001, "Dirt stays in 0..1")
 show(mat, em, dw, "Wear")
 dw.inputs["Breakup"].default_value = 0.0
