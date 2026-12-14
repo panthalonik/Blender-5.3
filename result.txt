@@ -1,0 +1,2 @@
+FAILURES:
+colors_neon VIVID: matches the reference, max 31.74/255, mean 0.188/255, over 4/255: 0.670% (0.05 s)
