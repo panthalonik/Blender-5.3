@@ -375,10 +375,10 @@ index 3a0f407c..7e4a7781 100644
  /* Padding for struct alignment. */
 diff --git a/intern/cycles/kernel/svm/surface_mask.h b/intern/cycles/kernel/svm/surface_mask.h
 new file mode 100644
-index 00000000..ba7aa80c
+index 00000000..e342138e
 --- /dev/null
 +++ b/intern/cycles/kernel/svm/surface_mask.h
-@@ -0,0 +1,508 @@
+@@ -0,0 +1,515 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -698,9 +698,16 @@ index 00000000..ba7aa80c
 +          }
 +        }
 +        else {
-+          Intersection isect;
-+          if (scene_intersect(kg, &ray, PATH_RAY_VISIBILITY_RAYCAST, &isect)) {
-+            t = isect.t;
++          /* Rays into the whole scene: a direct callable on OptiX may only run occlusion tests
++           * (optixTraverse), like the AO node. With a random reach the hit becomes an unbiased
++           * estimate of the distance weight: P(hit) = 1 - (t / d)^2 for a reach of d * sqrt(u),
++           * and 1 - t / d for d * u. t below then is 0 for a hit and tmax for a miss. */
++          const float u = path_branched_rng_1D(kg, &rng_state, sample, count, PRNG_SURFACE_BEVEL);
++          ray.tmax = (kind == SURFACE_MASK_RAY_HEMI) ? tmax * safe_sqrtf(u) : tmax * u;
++          if (ray.tmax > 0.0f &&
++              scene_intersect_shadow(kg, &ray, PATH_RAY_VISIBILITY_SHADOW_OPAQUE))
++          {
++            t = 0.0f;
 +          }
 +        }
 +      }
