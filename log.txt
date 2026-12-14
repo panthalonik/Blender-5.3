@@ -1,0 +1,68 @@
+PASS the Imager view can be chosen
+PASS the seven presets can be chosen
+PASS defaults to Natural
+PASS a preset sets its values
+PASS a value can be adjusted
+PASS choosing the preset again resets it
+00:01.172  blend            | Read blend: "C:\t\out\imager_settings.blend"
+Info: Saved as "imager_settings.blend"
+PASS the settings are saved in the file
+D:\a\Blender-5.3\Blender-5.3\tests\imager.py:211: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:06.875  render           | Saved: 'C:\t\out\hdr\snow_low_sun.exr'
+PASS snow_low_sun: Standard is plain sRGB encoding (max 0.00/255)
+PASS snow_low_sun NATURAL: matches the reference, dE max 0.12 mean 0.061, code values max 0.36/255 mean 0.160/255 (0.10 s)
+PASS snow_low_sun GOLDEN_FILM: matches the reference, dE max 0.13 mean 0.064, code values max 0.38/255 mean 0.165/255 (0.10 s)
+PASS snow_low_sun VIVID: matches the reference, dE max 0.13 mean 0.066, code values max 0.40/255 mean 0.173/255 (0.10 s)
+PASS snow_low_sun SOFT_MATTE: matches the reference, dE max 0.10 mean 0.054, code values max 0.33/255 mean 0.142/255 (0.09 s)
+PASS snow_low_sun CINEMATIC: matches the reference, dE max 0.13 mean 0.063, code values max 0.40/255 mean 0.164/255 (0.11 s)
+PASS snow_low_sun NEUTRAL: matches the reference, dE max 0.11 mean 0.060, code values max 0.37/255 mean 0.156/255 (0.08 s)
+PASS snow_low_sun BLACK_WHITE: matches the reference, dE max 0.13 mean 0.053, code values max 0.29/255 mean 0.150/255 (0.07 s)
+PASS snow_low_sun: Black & White has no color
+00:15.031  render           | Saved: 'C:\t\out\hdr\mountains_golden.exr'
+PASS mountains_golden: Standard is plain sRGB encoding (max 0.00/255)
+PASS mountains_golden NATURAL: matches the reference, dE max 0.15 mean 0.046, code values max 0.52/255 mean 0.109/255 (0.05 s)
+PASS mountains_golden GOLDEN_FILM: matches the reference, dE max 0.15 mean 0.049, code values max 0.65/255 mean 0.118/255 (0.05 s)
+PASS mountains_golden VIVID: matches the reference, dE max 0.16 mean 0.050, code values max 0.61/255 mean 0.122/255 (0.05 s)
+PASS mountains_golden SOFT_MATTE: matches the reference, dE max 0.14 mean 0.038, code values max 0.48/255 mean 0.093/255 (0.05 s)
+PASS mountains_golden CINEMATIC: matches the reference, dE max 0.15 mean 0.047, code values max 0.50/255 mean 0.112/255 (0.06 s)
+PASS mountains_golden NEUTRAL: matches the reference, dE max 0.15 mean 0.045, code values max 0.52/255 mean 0.107/255 (0.05 s)
+PASS mountains_golden BLACK_WHITE: matches the reference, dE max 0.13 mean 0.038, code values max 0.41/255 mean 0.105/255 (0.04 s)
+PASS mountains_golden: Black & White has no color
+00:31.000  render           | Saved: 'C:\t\out\hdr\interior_window.exr'
+PASS interior_window: Standard is plain sRGB encoding (max 0.00/255)
+PASS interior_window NATURAL: matches the reference, dE max 0.47 mean 0.059, code values max 2.29/255 mean 0.151/255 (0.05 s)
+PASS interior_window GOLDEN_FILM: matches the reference, dE max 0.46 mean 0.061, code values max 2.39/255 mean 0.156/255 (0.05 s)
+PASS interior_window VIVID: matches the reference, dE max 0.71 mean 0.063, code values max 4.38/255 mean 0.164/255 (0.05 s)
+PASS interior_window SOFT_MATTE: matches the reference, dE max 0.43 mean 0.052, code values max 1.93/255 mean 0.135/255 (0.05 s)
+PASS interior_window CINEMATIC: matches the reference, dE max 0.42 mean 0.063, code values max 2.00/255 mean 0.166/255 (0.05 s)
+PASS interior_window NEUTRAL: matches the reference, dE max 0.64 mean 0.057, code values max 3.57/255 mean 0.147/255 (0.05 s)
+PASS interior_window BLACK_WHITE: matches the reference, dE max 0.38 mean 0.052, code values max 1.13/255 mean 0.150/255 (0.03 s)
+PASS interior_window: Black & White has no color
+00:40.140  render           | Saved: 'C:\t\out\hdr\colors_neon.exr'
+PASS colors_neon: Standard is plain sRGB encoding (max 0.00/255)
+PASS colors_neon NATURAL: matches the reference, dE max 0.50 mean 0.060, code values max 2.87/255 mean 0.164/255 (0.04 s)
+PASS colors_neon GOLDEN_FILM: matches the reference, dE max 0.64 mean 0.064, code values max 4.65/255 mean 0.178/255 (0.04 s)
+PASS colors_neon VIVID: matches the reference, dE max 0.80 mean 0.061, code values max 31.56/255 mean 0.189/255 (0.05 s)
+PASS colors_neon SOFT_MATTE: matches the reference, dE max 0.46 mean 0.051, code values max 2.25/255 mean 0.138/255 (0.04 s)
+PASS colors_neon CINEMATIC: matches the reference, dE max 0.57 mean 0.062, code values max 3.00/255 mean 0.170/255 (0.04 s)
+PASS colors_neon NEUTRAL: matches the reference, dE max 0.73 mean 0.054, code values max 5.19/255 mean 0.144/255 (0.05 s)
+PASS colors_neon BLACK_WHITE: matches the reference, dE max 0.42 mean 0.049, code values max 1.19/255 mean 0.139/255 (0.03 s)
+PASS colors_neon: Black & White has no color
+00:51.515  render           | Saved: 'C:\t\out\hdr\portrait_key.exr'
+PASS portrait_key: Standard is plain sRGB encoding (max 0.00/255)
+PASS portrait_key NATURAL: matches the reference, dE max 0.63 mean 0.059, code values max 1.14/255 mean 0.147/255 (0.05 s)
+PASS portrait_key GOLDEN_FILM: matches the reference, dE max 0.30 mean 0.060, code values max 1.13/255 mean 0.151/255 (0.05 s)
+PASS portrait_key VIVID: matches the reference, dE max 0.62 mean 0.065, code values max 1.92/255 mean 0.168/255 (0.05 s)
+PASS portrait_key SOFT_MATTE: matches the reference, dE max 0.23 mean 0.050, code values max 1.00/255 mean 0.136/255 (0.05 s)
+PASS portrait_key CINEMATIC: matches the reference, dE max 0.44 mean 0.060, code values max 1.05/255 mean 0.149/255 (0.05 s)
+PASS portrait_key NEUTRAL: matches the reference, dE max 0.35 mean 0.061, code values max 1.62/255 mean 0.155/255 (0.05 s)
+PASS portrait_key BLACK_WHITE: matches the reference, dE max 0.95 mean 0.053, code values max 0.69/255 mean 0.138/255 (0.03 s)
+PASS portrait_key: Black & White has no color
+renders and checks: 52.7 s
+sheet_a: AgX, ACES 2.0, NATURAL, GOLDEN_FILM, VIVID
+sheet_b: SOFT_MATTE, CINEMATIC, NEUTRAL, BLACK_WHITE, Standard
+FAILURES: none
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-14 12:17:55)
+
+Blender quit
