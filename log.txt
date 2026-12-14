@@ -1,0 +1,101 @@
+D:\a\Blender-5.3\Blender-5.3\tests\surface_masks.py:60: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  w.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\surface_masks.py:90: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  mat.use_nodes = True
+PASS ShaderNodeEdgeMask can be added (Edge Mask, samples 8)
+PASS ShaderNodeCavityMask can be added (Cavity Mask, samples 8)
+PASS ShaderNodeThicknessMask can be added (Thickness, samples 8)
+PASS ShaderNodeDirtWear can be added (Dirt / Wear, samples 8)
+PASS ShaderNodeLeaks can be added (Leaks, samples 4)
+00:02.922  render           | Saved: 'C:\t\out\edge_mask.exr'
+edge: vertical edge 0.277 top edge 0.268 flat 0.000 corner 0.000
+FAIL Edge Mask is bright next to convex edges
+PASS Edge Mask is dark on flat faces
+PASS Edge Mask ignores concave corners by default
+edge cylinder: side 0.000 rim 0.000
+PASS no false edges between the facets of a low-poly smooth-shaded cylinder
+FAIL the cylinder's cap rim is an edge
+PASS Edge Mask stays in 0..1
+00:03.359  render           | Saved: 'C:\t\out\edge_mask_amount.exr'
+PASS lower Amount covers less (0.0017 < 0.0045)
+00:03.797  render           | Saved: 'C:\t\out\edge_mask_breakup.exr'
+FAIL Breakup changes the mask
+00:04.234  render           | Saved: 'C:\t\out\edge_curvature.exr'
+FAIL Curvature is high at edges
+00:04.625  render           | Saved: 'C:\t\out\edge_mask_concave.exr'
+PASS Include Concave adds the concave corners
+00:04.984  render           | Saved: 'C:\t\out\cavity_mask.exr'
+cavity: corner 0.326 flat 0.000 edge 0.000
+FAIL Cavity Mask is bright in the groove's inner corner
+PASS Cavity Mask is dark on flat faces and convex edges
+PASS no false cavities on the low-poly cylinder
+00:05.328  render           | Saved: 'C:\t\out\cavity_occlusion.exr'
+PASS Occlusion is high in the corner
+00:05.703  render           | Saved: 'C:\t\out\cavity_mask_distance.exr'
+PASS a larger Distance finds more cavity
+00:06.078  render           | Saved: 'C:\t\out\thickness.exr'
+thickness: plate 0.153 block 0.997
+PASS a 4 cm plate is thin for Distance 0.5
+PASS the 2 m block is thick
+00:06.469  render           | Saved: 'C:\t\out\thin.exr'
+PASS Thin = 1 - Thickness
+00:07.000  render           | Saved: 'C:\t\out\dirt_cavity.exr'
+PASS Dirt collects in the groove
+00:07.531  render           | Saved: 'C:\t\out\dirt_ground.exr'
+dirt ground: low 0.687 high 0.000
+PASS ground dirt near the bottom of the object
+00:08.047  render           | Saved: 'C:\t\out\dirt_top.exr'
+PASS top dust on faces pointing up
+00:08.578  render           | Saved: 'C:\t\out\dirt.exr'
+PASS Dirt stays in 0..1
+00:09.109  render           | Saved: 'C:\t\out\wear.exr'
+FAIL Wear on convex edges
+00:09.656  render           | Saved: 'C:\t\out\wear_breakup.exr'
+00:09.906  render           | Saved: 'C:\t\out\leaks_overhang.exr'
+leaks: under the slab 0.074, without overhang 0.000
+FAIL Leaks run down from under the overhang
+00:10.125  render           | Saved: 'C:\t\out\leaks_steep.exr'
+PASS Steep Faces adds streaks on any wall
+PASS no streaks on top faces
+00:10.391  render           | Saved: 'C:\t\out\leaks.exr'
+00:10.656  render           | Saved: 'C:\t\out\leaks_up.exr'
+PASS Gravity changes the streaks
+D:\a\Blender-5.3\Blender-5.3\tests\surface_masks.py:334: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:12.016  render           | Saved: 'C:\t\out\lit_plain.exr'
+00:13.359  render           | Saved: 'C:\t\out\lit_plain.exr'
+00:16.750  render           | Saved: 'C:\t\out\lit_masks.exr'
+times: edge 0.45 cavity 0.35 thickness 0.38 dirt/wear 0.53 leaks 0.25 s
+sheet order (left to right, top to bottom): Edge Mask, Edge Mask breakup, Cavity Mask, Thickness, Dirt, Wear, Leaks
+render 64 spp 384px: plain 1.34 s, with Dirt/Wear + Leaks 3.38 s (2.53x)
+PASS masks cost less than 3x the plain material render (2.53x)
+00:20.219  render           | Saved: 'C:\t\out\lit_masks_preview.png'
+09:51.750  render           | Saved: 'C:\t\out\head_plain.exr'
+10:00.047  render           | Saved: 'C:\t\out\head_masks.exr'
+dense mesh triangles: 251904
+dense mesh 64 spp: plain 2.30 s, masks 8.29 s (3.60x)
+FAIL masks on the dense mesh cost less than 3x
+10:08.359  render           | Saved: 'C:\t\out\head_masks_preview.png'
+10:10.656  render           | Saved: 'C:\t\out\head_edgemask_mask.exr'
+PASS ShaderNodeEdgeMask Mask on the dense mesh: finite, 0..1 (2.29 s)
+10:12.344  render           | Saved: 'C:\t\out\head_cavitymask_mask.exr'
+PASS ShaderNodeCavityMask Mask on the dense mesh: finite, 0..1 (1.69 s)
+10:14.219  render           | Saved: 'C:\t\out\head_thicknessmask_thin.exr'
+PASS ShaderNodeThicknessMask Thin on the dense mesh: finite, 0..1 (1.88 s)
+10:16.531  render           | Saved: 'C:\t\out\head_dirtwear_dirt.exr'
+PASS ShaderNodeDirtWear Dirt on the dense mesh: finite, 0..1 (2.30 s)
+10:18.906  render           | Saved: 'C:\t\out\head_dirtwear_wear.exr'
+PASS ShaderNodeDirtWear Wear on the dense mesh: finite, 0..1 (2.37 s)
+10:20.547  render           | Saved: 'C:\t\out\head_leaks_mask.exr'
+PASS ShaderNodeLeaks Mask on the dense mesh: finite, 0..1 (1.63 s)
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-14 14:55:02)
+
+8 failure(s)
+  FAIL Edge Mask is bright next to convex edges
+  FAIL the cylinder's cap rim is an edge
+  FAIL Breakup changes the mask
+  FAIL Curvature is high at edges
+  FAIL Cavity Mask is bright in the groove's inner corner
+  FAIL Wear on convex edges
+  FAIL Leaks run down from under the overhang
+  FAIL masks on the dense mesh cost less than 3x
