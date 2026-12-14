@@ -208,6 +208,38 @@ referencyjna kończy się pół teksela wcześniej).
     trójkątów przed i po, rozmiar cache). Szczegóły dla każdej siatki trafiają do logu Cycles.
   - Siatki są szczelne w obrębie obiektu, ale nie między osobnymi obiektami: kafle terenu z osobnych
     obiektów mogą mieć mikroszczeliny na styku przy dużym Pixel Error.
+- **Maski powierzchni do teksturowania (Cycles).** Shader Editor → Add → Input: **Edge Mask**, **Cavity Mask**,
+  **Thickness**, **Dirt / Wear**, **Leaks**. Liczone z geometrii w czasie renderu (bez bake), wyjścia w skali
+  szarości 0–1 do podpięcia pod Factor w Mix. Wspólne suwaki kształtu: **Amount** (ile maski), **Sharpness**
+  (twardość brzegu), **Breakup / Breakup Scale / Breakup Detail** (szum rozbijający brzeg). W nagłówku węzła
+  **Samples** (więcej = gładsza maska, wolniej; promienie odbite używają 1/4 próbek) i **Only Local** (tylko
+  własny obiekt).
+  - *Edge Mask*: wypukłe krawędzie (**Width** w metrach); **Include Concave** dodaje wklęsłe. Wyjście
+    *Curvature* to surowa siła krawędzi. Na low-poly ze smooth shading nie łapie krawędzi między fasetami.
+  - *Cavity Mask*: zagłębienia, szczeliny i wklęsłe narożniki (**Distance** = rozmiar szukanych zagłębień),
+    wyjście *Occlusion* surowe.
+  - *Thickness*: grubość obiektu za powierzchnią (**Distance** = grubość uznawana za pełną, **Contrast**);
+    *Thin* = 1 − Thickness, np. do translucency i przetarć cienkich części.
+  - *Dirt / Wear*: brud (zagłębienia, przy ziemi względem originu obiektu, kurz na górnych powierzchniach)
+    i przetarcia krawędzi, z panelami Dirt / Wear / Breakup i **Seed**.
+  - *Leaks*: zacieki spod nawisów, parapetów i półek (**Under Overhangs**, **Source Distance**) oraz na
+    stromych ścianach (**Steep Faces**); **Density** (zacieków na metr), **Length**, **Width**, **Wobble**,
+    kierunek **Gravity**.
+  - Działa na CPU, CUDA i OptiX (SVM i OSL). EEVEE dostaje stałe wartości (Edge/Cavity/Dirt/Leaks = 0,
+    Thickness = 1).
+- **Pędzel Flow (addon „Flow Brush”, kategoria Paint).** Włącz raz: Preferences → Add-ons → *Flow Brush*.
+  Texture Paint → pasek narzędzi → **Flow**. Trzymasz LPM, a ciecz spływa po bryle pod wpływem grawitacji
+  i maluje maskę w skali szarości: opływa krawędzie, zatrzymuje się na płaskich powierzchniach (kałuże),
+  kapie z nawisów. Presety: **Leaks**, **Paint Drips**, **Rain Streaks**, **Rust Streaks**, **Dust** (kurz
+  zsuwa się ze ścian i osiada na półkach). Ctrl maluje odwrotną wartością, F zmienia promień, Ctrl+Z cofa
+  ostatnie pociągnięcie Flow (gdy po nim malowano czymś innym, działa zwykłe undo).
+  - Sidebar (N) → zakładka **Flow**: **New Mask** (czarna maska Non-Color + węzeł Image Texture),
+    **Scale** / **Fit Scale to Object** (presety są dla obiektów 1–3 m), szerokość, długość, zwężanie,
+    zanikanie, krople na końcu, kałuże, meandrowanie, rozgałęzienia, kąt zatrzymania, grawitacja
+    (świat / widok / obiekt / własna).
+  - Maluje do obrazu z aktywnego slotu Texture Paint (lub obrazu Single Image) po aktywnej mapie UV
+    slotu; przechodzi przez szwy UV. Na siatce 1 mln trójkątów pierwsze pociągnięcie przygotowuje
+    powierzchnię ok. 1 s, kolejne korzystają z cache; tekstura 4K odświeża się na żywo.
 - **Undo sculptu na multires:** cofnięcie tuż po pociągnięciu czeka na spakowanie danych (wcześniej mogło nic
   nie cofnąć). Zmienna środowiskowa `BLENDER_SCULPT_TIMING=1` (np. `tools/blender_sculpt_timing.bat` z gałęzi
   `investigate-holes`) wypisuje w konsoli czasy undo, normalnych i buforów GPU sculptu.
