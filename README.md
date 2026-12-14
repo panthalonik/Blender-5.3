@@ -225,7 +225,7 @@ referencyjna kończy się pół teksela wcześniej).
   - *Leaks*: zacieki spod nawisów, parapetów i półek (**Under Overhangs**, **Source Distance**) oraz na
     stromych ścianach (**Steep Faces**); **Density** (zacieków na metr), **Length**, **Width**, **Wobble**,
     kierunek **Gravity**.
-  - Działa na CPU, CUDA i OptiX (SVM i OSL). EEVEE dostaje stałe wartości (Edge/Cavity/Dirt/Leaks = 0,
+  - Działa na CPU, CUDA i OptiX. Z włączonym Open Shading Language i w EEVEE węzły dają stałe wartości (Edge/Cavity/Dirt/Leaks = 0,
     Thickness = 1).
 - **Pędzel Flow (addon „Flow Brush”, kategoria Paint).** Włącz raz: Preferences → Add-ons → *Flow Brush*.
   Texture Paint → pasek narzędzi → **Flow**. Trzymasz LPM, a ciecz spływa po bryle pod wpływem grawitacji
