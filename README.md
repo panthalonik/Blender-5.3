@@ -137,6 +137,16 @@ referencyjna kończy się pół teksela wcześniej).
   przyczepione do obiektu (nie pływają przy ruchu). **Weight** (0 = wyłączone, można podpiąć maskę),
   **Size** (wielkość drobinki, domyślnie 2 mm), **Density** (niska: rzadkie, bardzo jasne iskry;
   wysoka: drobny pył). Działa też pod Coat. Tylko Cycles (SVM); EEVEE i OSL pokazują zwykły połysk.
+- **Imager** (Color Management > View: Imager, patch 0012). Fotograficzny view transform z
+  presetami: Natural (domyślny), Golden Film, Vivid, Soft Matte, Cinematic, Neutral, Black & White.
+  Krzywa tonalna Daniele Siragusano (ta z ACES 2) liczona na największym kanale, więc odcień i
+  czystość koloru zostają; kolory przechodzą w biel w Oklab przy stałym odcieniu, więc jasna skóra
+  i ciepłe słońce nie robią się różowe, a niebieskie nie idą w fiolet (Golden Highlights, Blue
+  Correction). Suwaki: Brightness, Contrast, Highlight Range, Black Depth, Black Lift, Saturation,
+  Fade Start, Fade to White, ciepło i odcień cieni oraz świateł. Suwak = wartość presetu + korekta
+  (w pliku zapisuje się korekta; ponowny wybór presetu ją zeruje). Działa na żywo w viewporcie,
+  oknie renderu i przy zapisie PNG/JPG (EXR zostaje liniowy), liczone przez OpenColorIO jako 3D LUT
+  65^3 na shaperze log2, więc CPU i GPU dają ten sam obraz. AgX, ACES i Standard bez zmian.
 - **Lens Effects i Volume Effects kamery (jak w Octane).** Podpanele w Bloom & Glare.
   **Lens Flare Intensity / Extent**: flara z obrazu (technika ekranowa Kawase / Chapman): kolorowe
   „duchy” jasnego światła odbite przez środek kadru i pierścień halo, robione z tego samego światła co
