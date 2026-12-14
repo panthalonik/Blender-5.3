@@ -1,0 +1,62 @@
+PASS the Flow Brush add-on ships with the build and enables
+D:\a\Blender-5.3\Blender-5.3\tests\flow_brush.py:99: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  mat = bpy.data.materials.new("mask"); mat.use_nodes = True
+D:\a\Blender-5.3\Blender-5.3\tests\flow_brush.py:154: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  w = bpy.data.worlds.new("W"); sc.world = w; w.use_nodes = True
+facade triangles 5684
+LEAKS: streams 31 steps 3200 sim 0.041s raster 0.019s coverage 0.0083 max 0.90 biggest rise 0.0 mm
+PASS LEAKS: every stream ends at or below where it started
+PASS LEAKS: streams never climb more than a step (wrapping over edges)
+PASS LEAKS: paints into the mask
+PASS LEAKS do not run over flat tops (0.008)
+00:03.250  render           | Saved: 'C:\t\out\facade_leaks.png'
+DRIPS: streams 12 steps 160 sim 0.003s raster 0.004s coverage 0.0015 max 1.00 biggest rise 0.0 mm
+PASS DRIPS: every stream ends at or below where it started
+PASS DRIPS: streams never climb more than a step (wrapping over edges)
+PASS DRIPS: paints into the mask
+00:04.859  render           | Saved: 'C:\t\out\facade_drips.png'
+RAIN: streams 300 steps 23700 sim 0.320s raster 0.103s coverage 0.0126 max 0.50 biggest rise 0.0 mm
+PASS RAIN: every stream ends at or below where it started
+PASS RAIN: streams never climb more than a step (wrapping over edges)
+PASS RAIN: paints into the mask
+00:06.844  render           | Saved: 'C:\t\out\facade_rain.png'
+RUST: streams 12 steps 126 sim 0.003s raster 0.005s coverage 0.0043 max 0.60 biggest rise -8.7 mm
+PASS RUST: every stream ends at or below where it started
+PASS RUST: streams never climb more than a step (wrapping over edges)
+PASS RUST: paints into the mask
+00:08.297  render           | Saved: 'C:\t\out\facade_rust.png'
+DUST: streams 700 steps 3309 sim 0.077s raster 0.129s coverage 0.0492 max 0.70 biggest rise 0.0 mm
+PASS DUST: every stream ends at or below where it started
+PASS DUST: streams never climb more than a step (wrapping over edges)
+PASS DUST: paints into the mask
+  dust on faces pointing up 0.459, on walls 0.037
+PASS DUST settles on ledges and tops more than on walls
+00:10.125  render           | Saved: 'C:\t\out\facade_dust.png'
+PASS a stroke changes the mask
+PASS Flow undo runs
+PASS undo restores the mask
+PASS Flow redo runs
+PASS redo restores the stroke
+PASS undo after other edits falls back to the normal undo
+PASS New Mask creates a mask
+PASS the new mask is the paint target ()
+pipe: streams 51, side triangles painted 18 of 32
+PASS streams continue across the UV seams around the pipe
+PASS liquid reaches the underside before dripping off (lowest 0.70)
+00:11.281  render           | Saved: 'C:\t\out\pipe_leaks.png'
+head: 251904 triangles, surface 0.29s, 200 streams 11629 steps, sim 0.19s (16.5 us/step), raster 0.08s, read 0.19s, write 0.26s
+PASS simulation step under 60 us on a 250k triangle mesh
+PASS rasterizing 200 streams into a 4K mask under 2 s
+Traceback (most recent call last):
+  File "D:\a\Blender-5.3\Blender-5.3\tests\flow_brush.py", line 326, in <module>
+    canvas.composite(1.0, 1.0, 0.0)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "C:\t\x\blender-5.3-pdisp-windows-x64-20261214-70\5.3\scripts\addons_core\paint_flow_brush\raster.py", line 221, in composite
+    c = np.asarray(color, np.float32)[:nc][None, :]
+        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^
+IndexError: too many indices for array: array is 0-dimensional, but 1 were indexed
+
+Error: script failed, file: 'tests/flow_brush.py', exiting.
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-14 21:53:25)
+
+Blender quit
