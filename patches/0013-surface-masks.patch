@@ -262,10 +262,10 @@ index 3a0f407c..7e4a7781 100644
  /* Padding for struct alignment. */
 diff --git a/intern/cycles/kernel/svm/surface_mask.h b/intern/cycles/kernel/svm/surface_mask.h
 new file mode 100644
-index 00000000..f8b97eda
+index 00000000..34144f57
 --- /dev/null
 +++ b/intern/cycles/kernel/svm/surface_mask.h
-@@ -0,0 +1,468 @@
+@@ -0,0 +1,471 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -307,7 +307,10 @@ index 00000000..f8b97eda
 +                                           const float breakup,
 +                                           const float noise)
 +{
-+  const float v = raw + breakup * (noise - 0.5f);
++  /* fBM noise stays mostly within 0.35..0.65: stretch it so a full Breakup can move the border by
++   * the whole range and cut gaps (chips) into the mask. */
++  const float n = saturatef((noise - 0.5f) * 3.0f + 0.5f);
++  const float v = raw + breakup * 2.0f * (n - 0.5f);
 +  const float t = 1.0f - saturatef(amount);
 +  const float w = mix(0.5f, 0.01f, saturatef(sharpness));
 +  return smoothstep(t - w, t + w, v);
