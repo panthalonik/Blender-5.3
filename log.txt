@@ -1,0 +1,66 @@
+FAIL the Imager view is listed
+FAIL the seven presets are listed
+PASS defaults to Natural
+PASS a preset sets its values
+PASS a value can be adjusted
+PASS choosing the preset again resets it
+00:01.031  blend            | Read blend: "C:\t\out\imager_settings.blend"
+Info: Saved as "imager_settings.blend"
+PASS the settings are saved in the file
+D:\a\Blender-5.3\Blender-5.3\tests\imager.py:190: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m.use_nodes = True
+00:05.625  render           | Saved: 'C:\t\out\hdr\snow_low_sun.exr'
+PASS snow_low_sun: Standard is plain sRGB encoding (max 0.00/255)
+PASS snow_low_sun NATURAL: matches the reference, max 0.36/255, mean 0.160/255 (0.08 s)
+PASS snow_low_sun GOLDEN_FILM: matches the reference, max 0.38/255, mean 0.165/255 (0.09 s)
+FAIL snow_low_sun VIVID: matches the reference, max 8.34/255, mean 2.790/255 (0.07 s)
+PASS snow_low_sun SOFT_MATTE: matches the reference, max 0.33/255, mean 0.142/255 (0.09 s)
+PASS snow_low_sun CINEMATIC: matches the reference, max 0.40/255, mean 0.164/255 (0.08 s)
+FAIL snow_low_sun NEUTRAL: matches the reference, max 8.41/255, mean 2.881/255 (0.07 s)
+FAIL snow_low_sun BLACK_WHITE: matches the reference, max 20.90/255, mean 4.729/255 (0.07 s)
+FAIL snow_low_sun: Black & White has no color
+00:12.485  render           | Saved: 'C:\t\out\hdr\mountains_golden.exr'
+PASS mountains_golden: Standard is plain sRGB encoding (max 0.00/255)
+PASS mountains_golden NATURAL: matches the reference, max 0.52/255, mean 0.109/255 (0.06 s)
+PASS mountains_golden GOLDEN_FILM: matches the reference, max 0.65/255, mean 0.118/255 (0.05 s)
+FAIL mountains_golden VIVID: matches the reference, max 12.47/255, mean 4.456/255 (0.05 s)
+PASS mountains_golden SOFT_MATTE: matches the reference, max 0.48/255, mean 0.093/255 (0.05 s)
+PASS mountains_golden CINEMATIC: matches the reference, max 0.50/255, mean 0.112/255 (0.06 s)
+FAIL mountains_golden NEUTRAL: matches the reference, max 8.53/255, mean 3.058/255 (0.05 s)
+FAIL mountains_golden BLACK_WHITE: matches the reference, max 51.10/255, mean 13.974/255 (0.05 s)
+FAIL mountains_golden: Black & White has no color
+00:26.031  render           | Saved: 'C:\t\out\hdr\interior_window.exr'
+PASS interior_window: Standard is plain sRGB encoding (max 0.00/255)
+PASS interior_window NATURAL: matches the reference, max 3.54/255, mean 0.155/255 (0.05 s)
+PASS interior_window GOLDEN_FILM: matches the reference, max 3.41/255, mean 0.158/255 (0.05 s)
+FAIL interior_window VIVID: matches the reference, max 41.42/255, mean 3.272/255 (0.05 s)
+PASS interior_window SOFT_MATTE: matches the reference, max 3.13/255, mean 0.139/255 (0.05 s)
+PASS interior_window CINEMATIC: matches the reference, max 3.30/255, mean 0.163/255 (0.05 s)
+FAIL interior_window NEUTRAL: matches the reference, max 35.23/255, mean 2.679/255 (0.05 s)
+FAIL interior_window BLACK_WHITE: matches the reference, max 73.73/255, mean 7.464/255 (0.05 s)
+FAIL interior_window: Black & White has no color
+00:33.172  render           | Saved: 'C:\t\out\hdr\colors_neon.exr'
+PASS colors_neon: Standard is plain sRGB encoding (max 0.00/255)
+FAIL colors_neon NATURAL: matches the reference, max 8.65/255, mean 0.386/255 (0.05 s)
+FAIL colors_neon GOLDEN_FILM: matches the reference, max 11.34/255, mean 0.420/255 (0.05 s)
+FAIL colors_neon VIVID: matches the reference, max 101.25/255, mean 5.774/255 (0.05 s)
+FAIL colors_neon SOFT_MATTE: matches the reference, max 6.83/255, mean 0.322/255 (0.04 s)
+FAIL colors_neon CINEMATIC: matches the reference, max 8.30/255, mean 0.375/255 (0.05 s)
+FAIL colors_neon NEUTRAL: matches the reference, max 45.99/255, mean 3.504/255 (0.05 s)
+FAIL colors_neon BLACK_WHITE: matches the reference, max 121.08/255, mean 11.852/255 (0.05 s)
+FAIL colors_neon: Black & White has no color
+00:42.578  render           | Saved: 'C:\t\out\hdr\portrait_key.exr'
+PASS portrait_key: Standard is plain sRGB encoding (max 0.00/255)
+PASS portrait_key NATURAL: matches the reference, max 1.14/255, mean 0.147/255 (0.05 s)
+PASS portrait_key GOLDEN_FILM: matches the reference, max 1.14/255, mean 0.152/255 (0.05 s)
+FAIL portrait_key VIVID: matches the reference, max 17.60/255, mean 3.781/255 (0.05 s)
+PASS portrait_key SOFT_MATTE: matches the reference, max 1.00/255, mean 0.137/255 (0.05 s)
+PASS portrait_key CINEMATIC: matches the reference, max 1.05/255, mean 0.150/255 (0.05 s)
+FAIL portrait_key NEUTRAL: matches the reference, max 18.39/255, mean 3.056/255 (0.05 s)
+FAIL portrait_key BLACK_WHITE: matches the reference, max 33.36/255, mean 5.678/255 (0.05 s)
+FAIL portrait_key: Black & White has no color
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-14 09:36:29)
+renders and checks: 43.3 s
+sheet_a: AgX, ACES 2.0, NATURAL, GOLDEN_FILM, VIVID
+sheet_b: SOFT_MATTE, CINEMATIC, NEUTRAL, BLACK_WHITE, Standard
+FAILURES: ['the Imager view is listed', 'the seven presets are listed', 'snow_low_sun VIVID: matches the reference, max 8.34/255, mean 2.790/255 (0.07 s)', 'snow_low_sun NEUTRAL: matches the reference, max 8.41/255, mean 2.881/255 (0.07 s)', 'snow_low_sun BLACK_WHITE: matches the reference, max 20.90/255, mean 4.729/255 (0.07 s)', 'snow_low_sun: Black & White has no color', 'mountains_golden VIVID: matches the reference, max 12.47/255, mean 4.456/255 (0.05 s)', 'mountains_golden NEUTRAL: matches the reference, max 8.53/255, mean 3.058/255 (0.05 s)', 'mountains_golden BLACK_WHITE: matches the reference, max 51.10/255, mean 13.974/255 (0.05 s)', 'mountains_golden: Black & White has no color', 'interior_window VIVID: matches the reference, max 41.42/255, mean 3.272/255 (0.05 s)', 'interior_window NEUTRAL: matches the reference, max 35.23/255, mean 2.679/255 (0.05 s)', 'interior_window BLACK_WHITE: matches the reference, max 73.73/255, mean 7.464/255 (0.05 s)', 'interior_window: Black & White has no color', 'colors_neon NATURAL: matches the reference, max 8.65/255, mean 0.386/255 (0.05 s)', 'colors_neon GOLDEN_FILM: matches the reference, max 11.34/255, mean 0.420/255 (0.05 s)', 'colors_neon VIVID: matches the reference, max 101.25/255, mean 5.774/255 (0.05 s)', 'colors_neon SOFT_MATTE: matches the reference, max 6.83/255, mean 0.322/255 (0.04 s)', 'colors_neon CINEMATIC: matches the reference, max 8.30/255, mean 0.375/255 (0.05 s)', 'colors_neon NEUTRAL: matches the reference, max 45.99/255, mean 3.504/255 (0.05 s)', 'colors_neon BLACK_WHITE: matches the reference, max 121.08/255, mean 11.852/255 (0.05 s)', 'colors_neon: Black & White has no color', 'portrait_key VIVID: matches the reference, max 17.60/255, mean 3.781/255 (0.05 s)', 'portrait_key NEUTRAL: matches the reference, max 18.39/255, mean 3.056/255 (0.05 s)', 'portrait_key BLACK_WHITE: matches the reference, max 33.36/255, mean 5.678/255 (0.05 s)', 'portrait_key: Black & White has no color']

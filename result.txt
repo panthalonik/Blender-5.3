@@ -1,0 +1,27 @@
+FAILURES:
+the Imager view is listed
+the seven presets are listed
+snow_low_sun VIVID: matches the reference, max 8.34/255, mean 2.790/255 (0.07 s)
+snow_low_sun NEUTRAL: matches the reference, max 8.41/255, mean 2.881/255 (0.07 s)
+snow_low_sun BLACK_WHITE: matches the reference, max 20.90/255, mean 4.729/255 (0.07 s)
+snow_low_sun: Black & White has no color
+mountains_golden VIVID: matches the reference, max 12.47/255, mean 4.456/255 (0.05 s)
+mountains_golden NEUTRAL: matches the reference, max 8.53/255, mean 3.058/255 (0.05 s)
+mountains_golden BLACK_WHITE: matches the reference, max 51.10/255, mean 13.974/255 (0.05 s)
+mountains_golden: Black & White has no color
+interior_window VIVID: matches the reference, max 41.42/255, mean 3.272/255 (0.05 s)
+interior_window NEUTRAL: matches the reference, max 35.23/255, mean 2.679/255 (0.05 s)
+interior_window BLACK_WHITE: matches the reference, max 73.73/255, mean 7.464/255 (0.05 s)
+interior_window: Black & White has no color
+colors_neon NATURAL: matches the reference, max 8.65/255, mean 0.386/255 (0.05 s)
+colors_neon GOLDEN_FILM: matches the reference, max 11.34/255, mean 0.420/255 (0.05 s)
+colors_neon VIVID: matches the reference, max 101.25/255, mean 5.774/255 (0.05 s)
+colors_neon SOFT_MATTE: matches the reference, max 6.83/255, mean 0.322/255 (0.04 s)
+colors_neon CINEMATIC: matches the reference, max 8.30/255, mean 0.375/255 (0.05 s)
+colors_neon NEUTRAL: matches the reference, max 45.99/255, mean 3.504/255 (0.05 s)
+colors_neon BLACK_WHITE: matches the reference, max 121.08/255, mean 11.852/255 (0.05 s)
+colors_neon: Black & White has no color
+portrait_key VIVID: matches the reference, max 17.60/255, mean 3.781/255 (0.05 s)
+portrait_key NEUTRAL: matches the reference, max 18.39/255, mean 3.056/255 (0.05 s)
+portrait_key BLACK_WHITE: matches the reference, max 33.36/255, mean 5.678/255 (0.05 s)
+portrait_key: Black & White has no color
