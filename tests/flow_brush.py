@@ -323,7 +323,7 @@ for i in range(40):
         canvas.add_samples(chunk, 0.4)
     worst = max(worst, time.perf_counter() - t)
 t = time.perf_counter()
-canvas.composite(1.0, 1.0, 0.0)
+canvas.composite((1.0, 1.0, 1.0), 1.0, 0.0)
 canvas.write()
 t_live = time.perf_counter() - t
 print(f"interactive tick worst {worst * 1000:.1f} ms, live texture update 4K {t_live * 1000:.1f} ms")
