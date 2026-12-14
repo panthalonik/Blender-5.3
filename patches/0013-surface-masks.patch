@@ -1,0 +1,1878 @@
+diff --git a/intern/cycles/blender/shader.cpp b/intern/cycles/blender/shader.cpp
+index 615e5a14..0b778bae 100644
+--- a/intern/cycles/blender/shader.cpp
++++ b/intern/cycles/blender/shader.cpp
+@@ -1381,6 +1381,41 @@ static ShaderNode *add_node(Scene *scene,
+     nmap->set_base(NodeNormalMapBase(storage.base));
+     node = nmap;
+   }
++  else if (b_node.is_type("ShaderNodeEdgeMask"_ustr)) {
++    EdgeMaskNode *mask = graph->create_node<EdgeMaskNode>();
++    mask->set_samples(b_node.custom1);
++    mask->set_only_local(b_node.custom2 & blender::SHD_SURFACE_MASK_ONLY_LOCAL);
++    mask->set_concave(b_node.custom2 & blender::SHD_SURFACE_MASK_CONCAVE);
++    node = mask;
++  }
++  else if (b_node.is_type("ShaderNodeCavityMask"_ustr)) {
++    CavityMaskNode *mask = graph->create_node<CavityMaskNode>();
++    mask->set_samples(b_node.custom1);
++    mask->set_only_local(b_node.custom2 & blender::SHD_SURFACE_MASK_ONLY_LOCAL);
++    mask->set_concave(b_node.custom2 & blender::SHD_SURFACE_MASK_CONCAVE);
++    node = mask;
++  }
++  else if (b_node.is_type("ShaderNodeThicknessMask"_ustr)) {
++    ThicknessMaskNode *mask = graph->create_node<ThicknessMaskNode>();
++    mask->set_samples(b_node.custom1);
++    mask->set_only_local(b_node.custom2 & blender::SHD_SURFACE_MASK_ONLY_LOCAL);
++    mask->set_concave(b_node.custom2 & blender::SHD_SURFACE_MASK_CONCAVE);
++    node = mask;
++  }
++  else if (b_node.is_type("ShaderNodeDirtWear"_ustr)) {
++    DirtWearNode *mask = graph->create_node<DirtWearNode>();
++    mask->set_samples(b_node.custom1);
++    mask->set_only_local(b_node.custom2 & blender::SHD_SURFACE_MASK_ONLY_LOCAL);
++    mask->set_concave(b_node.custom2 & blender::SHD_SURFACE_MASK_CONCAVE);
++    node = mask;
++  }
++  else if (b_node.is_type("ShaderNodeLeaks"_ustr)) {
++    LeaksNode *mask = graph->create_node<LeaksNode>();
++    mask->set_samples(b_node.custom1);
++    mask->set_only_local(b_node.custom2 & blender::SHD_SURFACE_MASK_ONLY_LOCAL);
++    mask->set_concave(b_node.custom2 & blender::SHD_SURFACE_MASK_CONCAVE);
++    node = mask;
++  }
+   else if (b_node.is_type("ShaderNodeHeightBlend"_ustr)) {
+     node = graph->create_node<HeightBlendNode>();
+   }
+diff --git a/intern/cycles/kernel/CMakeLists.txt b/intern/cycles/kernel/CMakeLists.txt
+index d3062818..e822db9e 100644
+--- a/intern/cycles/kernel/CMakeLists.txt
++++ b/intern/cycles/kernel/CMakeLists.txt
+@@ -97,6 +97,7 @@ set(SRC_KERNEL_SVM_HEADERS
+   svm/ramp_util.h
+   svm/radial_tiling.h
+   svm/height_blend.h
++  svm/surface_mask.h
+   svm/radial_tiling_shared.h
+   svm/raycast.h
+   svm/scene_time.h
+diff --git a/intern/cycles/kernel/osl/shaders/CMakeLists.txt b/intern/cycles/kernel/osl/shaders/CMakeLists.txt
+index 56e0add9..aab8032f 100644
+--- a/intern/cycles/kernel/osl/shaders/CMakeLists.txt
++++ b/intern/cycles/kernel/osl/shaders/CMakeLists.txt
+@@ -83,6 +83,11 @@ set(SRC_OSL
+   node_rgb_ramp.osl
+   node_radial_tiling.osl
+   node_height_blend.osl
++  node_edge_mask.osl
++  node_cavity_mask.osl
++  node_thickness_mask.osl
++  node_dirt_wear.osl
++  node_leaks.osl
+   node_separate_color.osl
+   node_separate_xyz.osl
+   node_set_normal.osl
+diff --git a/intern/cycles/kernel/osl/shaders/node_cavity_mask.osl b/intern/cycles/kernel/osl/shaders/node_cavity_mask.osl
+new file mode 100644
+index 00000000..8b34adba
+--- /dev/null
++++ b/intern/cycles/kernel/osl/shaders/node_cavity_mask.osl
+@@ -0,0 +1,20 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++#include "stdcycles.h"
++
++/* Cavity Mask: only available with SVM, this returns the neutral value. */
++
++shader node_cavity_mask(
++    float Distance = 0.1,
++    float Amount = 0.5,
++    float Sharpness = 0.5,
++    float Breakup = 0.3,
++    float BreakupScale = 10.0,
++    float BreakupDetail = 4.0,
++    normal Normal = N,
++    output float Mask = 0.0,
++    output float Occlusion = 0.0)
++{
++}
+diff --git a/intern/cycles/kernel/osl/shaders/node_dirt_wear.osl b/intern/cycles/kernel/osl/shaders/node_dirt_wear.osl
+new file mode 100644
+index 00000000..b3cce97c
+--- /dev/null
++++ b/intern/cycles/kernel/osl/shaders/node_dirt_wear.osl
+@@ -0,0 +1,27 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++#include "stdcycles.h"
++
++/* Dirt / Wear: only available with SVM, this returns the neutral value. */
++
++shader node_dirt_wear(
++    float DirtAmount = 0.5,
++    float Cavity = 1.0,
++    float CavityDistance = 0.15,
++    float Ground = 0.5,
++    float GroundHeight = 0.3,
++    float TopDust = 0.0,
++    float WearAmount = 0.5,
++    float EdgeWidth = 0.02,
++    float Sharpness = 0.5,
++    float Breakup = 0.5,
++    float BreakupScale = 8.0,
++    float BreakupDetail = 4.0,
++    float Seed = 0.0,
++    normal Normal = N,
++    output float Dirt = 0.0,
++    output float Wear = 0.0)
++{
++}
+diff --git a/intern/cycles/kernel/osl/shaders/node_edge_mask.osl b/intern/cycles/kernel/osl/shaders/node_edge_mask.osl
+new file mode 100644
+index 00000000..3a5486a4
+--- /dev/null
++++ b/intern/cycles/kernel/osl/shaders/node_edge_mask.osl
+@@ -0,0 +1,20 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++#include "stdcycles.h"
++
++/* Edge Mask: only available with SVM, this returns the neutral value. */
++
++shader node_edge_mask(
++    float Width = 0.02,
++    float Amount = 0.5,
++    float Sharpness = 0.5,
++    float Breakup = 0.3,
++    float BreakupScale = 10.0,
++    float BreakupDetail = 4.0,
++    normal Normal = N,
++    output float Mask = 0.0,
++    output float Curvature = 0.0)
++{
++}
+diff --git a/intern/cycles/kernel/osl/shaders/node_leaks.osl b/intern/cycles/kernel/osl/shaders/node_leaks.osl
+new file mode 100644
+index 00000000..bb492f62
+--- /dev/null
++++ b/intern/cycles/kernel/osl/shaders/node_leaks.osl
+@@ -0,0 +1,24 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++#include "stdcycles.h"
++
++/* Leaks: only available with SVM, this returns the neutral value. */
++
++shader node_leaks(
++    float Amount = 0.5,
++    float Density = 6.0,
++    float Length = 1.0,
++    float Width = 0.3,
++    float Wobble = 0.5,
++    float UnderOverhangs = 1.0,
++    float SteepFaces = 0.3,
++    float SourceDistance = 1.0,
++    float Sharpness = 0.5,
++    float Seed = 0.0,
++    vector Gravity = vector(0.0, 0.0, -1.0),
++    normal Normal = N,
++    output float Mask = 0.0)
++{
++}
+diff --git a/intern/cycles/kernel/osl/shaders/node_thickness_mask.osl b/intern/cycles/kernel/osl/shaders/node_thickness_mask.osl
+new file mode 100644
+index 00000000..a1c7dc58
+--- /dev/null
++++ b/intern/cycles/kernel/osl/shaders/node_thickness_mask.osl
+@@ -0,0 +1,16 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++#include "stdcycles.h"
++
++/* Thickness: only available with SVM, this returns the neutral value. */
++
++shader node_thickness_mask(
++    float Distance = 0.5,
++    float Contrast = 0.0,
++    normal Normal = N,
++    output float Thickness = 1.0,
++    output float Thin = 0.0)
++{
++}
+diff --git a/intern/cycles/kernel/svm/node_types.h b/intern/cycles/kernel/svm/node_types.h
+index a8662873..c09e7040 100644
+--- a/intern/cycles/kernel/svm/node_types.h
++++ b/intern/cycles/kernel/svm/node_types.h
+@@ -1290,6 +1290,34 @@ struct SVMNodeBevel {
+ static_assert(alignof(SVMNodeBevel) <= alignof(uint));
+ static_assert(sizeof(SVMNodeBevel) % sizeof(uint) == 0);
+ 
++/* NODE_SURFACE_MASK */
++enum SurfaceMaskType : uint8_t {
++  SURFACE_MASK_EDGE = 0,
++  SURFACE_MASK_CAVITY = 1,
++  SURFACE_MASK_THICKNESS = 2,
++  SURFACE_MASK_DIRT_WEAR = 3,
++  SURFACE_MASK_LEAKS = 4,
++};
++
++enum SurfaceMaskFlag : uint8_t {
++  SURFACE_MASK_ONLY_LOCAL = 1,
++  SURFACE_MASK_CONCAVE = 2,
++};
++
++/* Float inputs by type, see the nodes in scene/shader_nodes.cpp. */
++struct SVMNodeSurfaceMask {
++  SVMInputFloat in[14];
++  SVMInputFloat3 vector_in;
++  uint8_t type;
++  uint8_t samples;
++  uint8_t flags;
++  SVMStackOffset normal_offset;
++  SVMStackOffset out_offset[2];
++  uint8_t _pad[2];
++};
++static_assert(alignof(SVMNodeSurfaceMask) <= alignof(uint));
++static_assert(sizeof(SVMNodeSurfaceMask) % sizeof(uint) == 0);
++
+ /* NODE_AMBIENT_OCCLUSION */
+ struct SVMNodeAmbientOcclusion {
+   SVMInputFloat3 color;
+diff --git a/intern/cycles/kernel/svm/node_types_template.h b/intern/cycles/kernel/svm/node_types_template.h
+index 3a0f407c..7e4a7781 100644
+--- a/intern/cycles/kernel/svm/node_types_template.h
++++ b/intern/cycles/kernel/svm/node_types_template.h
+@@ -108,6 +108,7 @@ SHADER_NODE_TYPE(NODE_MIX_VECTOR)
+ SHADER_NODE_TYPE(NODE_MIX_VECTOR_NON_UNIFORM)
+ SHADER_NODE_TYPE(NODE_SCENE_TIME)
+ SHADER_NODE_TYPE(NODE_HEIGHT_BLEND)
++SHADER_NODE_TYPE(NODE_SURFACE_MASK)
+ SHADER_NODE_TYPE(NODE_NONE)
+ 
+ /* Padding for struct alignment. */
+diff --git a/intern/cycles/kernel/svm/surface_mask.h b/intern/cycles/kernel/svm/surface_mask.h
+new file mode 100644
+index 00000000..1dfa2792
+--- /dev/null
++++ b/intern/cycles/kernel/svm/surface_mask.h
+@@ -0,0 +1,418 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++/* Surface masks for texturing, computed from the geometry at render time (no baking):
++ * edges, cavities, thickness, dirt / wear and leaks (streaks under overhangs).
++ *
++ * - Edges: how much the normal bends within the width, from the bevel normal, gated by convexity.
++ * - Cavities: occlusion within a short distance, each hit weighted by how close it is.
++ * - Thickness: mean distance through the object along rays towards the inside.
++ * - Leaks: vertical streaks (noise stretched along gravity) on steep faces and under overhangs,
++ *   which are found with rays going up.
++ *
++ * All masks are shaped by an amount (threshold), a sharpness and a noise breakup in object
++ * space, so they stay on the object. Rays other than camera rays use a quarter of the samples. */
++
++#pragma once
++
++#include "kernel/globals.h"
++
++#include "kernel/integrator/path_state.h"
++
++#include "kernel/bvh/bvh.h"
++
++#include "kernel/geom/object.h"
++
++#include "kernel/sample/mapping.h"
++
++#include "kernel/svm/fractal_noise.h"
++#include "kernel/svm/node_types.h"
++#include "kernel/svm/util.h"
++
++CCL_NAMESPACE_BEGIN
++
++ccl_device_inline float surface_mask_shape(const float raw,
++                                           const float amount,
++                                           const float sharpness,
++                                           const float breakup,
++                                           const float noise)
++{
++  const float v = raw + breakup * (noise - 0.5f);
++  const float t = 1.0f - saturatef(amount);
++  const float w = mix(0.5f, 0.01f, saturatef(sharpness));
++  return smoothstep(t - w, t + w, v);
++}
++
++ccl_device_inline float surface_mask_noise(const float3 p, const float scale, const float detail)
++{
++  return noise_fbm(p * scale, clamp(detail, 0.0f, 15.0f), 0.5f, 2.0f, true);
++}
++
++#ifdef __SHADER_RAYTRACE__
++
++/* Distance to the first hit along a ray, or tmax. */
++ccl_device_inline float surface_mask_trace(KernelGlobals kg,
++                                           const ccl_private ShaderData *sd,
++                                           const float3 P,
++                                           const float3 D,
++                                           const float tmax,
++                                           const bool only_local)
++{
++  Ray ray;
++  ray.P = P;
++  ray.D = D;
++  ray.tmin = 0.0f;
++  ray.tmax = tmax;
++  ray.time = sd->time;
++  ray.self.object = sd->object;
++  ray.self.prim = sd->prim;
++  ray.self.light_object = OBJECT_NONE;
++  ray.self.light_prim = PRIM_NONE;
++  ray.dP = differential_zero_compact();
++  ray.dD = differential_zero_compact();
++
++  if (only_local) {
++    LocalIntersection local_isect;
++    scene_intersect_local(kg, &ray, &local_isect, sd->object, nullptr, 1);
++    return (local_isect.num_hits > 0) ? local_isect.hits[0].t : tmax;
++  }
++  Intersection isect;
++  if (!scene_intersect(kg, &ray, PATH_RAY_VISIBILITY_RAYCAST, &isect)) {
++    return tmax;
++  }
++  return isect.t;
++}
++
++/* Cosine weighted rays around N. Mean of (1 - t / max_dist), so close geometry counts more:
++ * 0 open, about 0.5 at the bottom of a right-angled crease. With `inside`, rays go along -N
++ * and the result is the mean distance through the object divided by max_dist instead. */
++ccl_device float surface_mask_rays(KernelGlobals kg,
++                                   ConstIntegratorState state,
++                                   const ccl_private ShaderData *sd,
++                                   const float3 N,
++                                   const float max_dist,
++                                   const int num_samples,
++                                   const bool only_local,
++                                   const bool inside)
++{
++  if (!(max_dist > 0.0f) || num_samples < 1) {
++    return inside ? 1.0f : 0.0f;
++  }
++
++  float3 T;
++  float3 B;
++  const float3 axis = inside ? -N : N;
++  make_orthonormals(axis, &T, &B);
++
++  RNGState rng_state;
++  path_state_rng_load(state, &rng_state);
++
++  float sum = 0.0f;
++  for (int sample = 0; sample < num_samples; sample++) {
++    const float2 rand_disk = path_branched_rng_2D(
++        kg, &rng_state, sample, num_samples, PRNG_SURFACE_AO);
++    const float2 d = sample_uniform_disk(rand_disk);
++    float3 D = to_global(make_float3(d.x, d.y, safe_sqrtf(1.0f - dot(d, d))), T, B, axis);
++    /* With smooth shading the normal leans away from the face: rays below the face would hit the
++     * neighboring triangles and show cavities on smooth surfaces. Mirror them above it. */
++    const float3 Ng = inside ? -sd->Ng : sd->Ng;
++    const float below = dot(D, Ng);
++    if (below < 0.0f) {
++      D -= 2.0f * below * Ng;
++    }
++    const float t = surface_mask_trace(kg, sd, sd->P, D, max_dist, only_local);
++    sum += inside ? t / max_dist : 1.0f - t / max_dist;
++  }
++  return sum / float(num_samples);
++}
++
++/* How much the normal bends within the radius: 1 - dot(bevel normal, normal), normalized so a
++ * sharp right angle reaches 1 at the edge. */
++ccl_device float surface_mask_curvature(KernelGlobals kg,
++                                        ConstIntegratorState state,
++                                        ccl_private ShaderData *sd,
++                                        const float radius,
++                                        const int num_samples)
++{
++  if (!(radius > 0.0f) || num_samples < 1) {
++    return 0.0f;
++  }
++#  ifdef __KERNEL_OPTIX__
++  const float3 bevel_N = optixDirectCall<float3>(1, kg, state, sd, radius, num_samples);
++#  else
++  const float3 bevel_N = svm_bevel(kg, state, sd, radius, num_samples);
++#  endif
++  return saturatef((1.0f - dot(bevel_N, sd->N)) / 0.29f);
++}
++
++/* Upward rays in a narrow cone from just off the surface: 1 right under an overhang, fading to
++ * 0 at max_dist. */
++ccl_device float surface_mask_overhang(KernelGlobals kg,
++                                       ConstIntegratorState state,
++                                       const ccl_private ShaderData *sd,
++                                       const float3 N,
++                                       const float3 up,
++                                       const float max_dist,
++                                       const int num_samples,
++                                       const bool only_local)
++{
++  if (!(max_dist > 0.0f) || num_samples < 1) {
++    return 0.0f;
++  }
++  float3 T;
++  float3 B;
++  make_orthonormals(up, &T, &B);
++
++  RNGState rng_state;
++  path_state_rng_load(state, &rng_state);
++
++  float sum = 0.0f;
++  for (int sample = 0; sample < num_samples; sample++) {
++    const float2 rand_disk = path_branched_rng_2D(
++        kg, &rng_state, sample, num_samples, PRNG_SURFACE_AO);
++    /* Cone of about 15 degrees. */
++    const float2 d = sample_uniform_disk(rand_disk) * 0.26f;
++    float3 D = normalize(to_global(make_float3(d.x, d.y, 1.0f), T, B, up));
++    /* Along a wall half of the cone points into it: keep the rays off the surface, or the wall
++     * itself would count as an overhang. */
++    const float off = dot(D, sd->Ng) - 0.05f;
++    if (off < 0.0f) {
++      D = normalize(D - off * sd->Ng);
++    }
++    const float t = surface_mask_trace(kg, sd, sd->P, D, max_dist, only_local);
++    sum += 1.0f - t / max_dist;
++  }
++  return sum / float(num_samples);
++}
++
++ccl_device_inline bool surface_mask_camera_ray(ConstIntegratorState state)
++{
++  return INTEGRATOR_STATE(state, path, bounce) == 0;
++}
++
++#endif /* __SHADER_RAYTRACE__ */
++
++/* Vertical streaks along gravity, in object space. */
++ccl_device float surface_mask_streaks(const float3 P,
++                                      const float3 up,
++                                      const float density,
++                                      const float length,
++                                      const float width,
++                                      const float wobble,
++                                      const float seed)
++{
++  float3 e1;
++  float3 e2;
++  make_orthonormals(up, &e1, &e2);
++  const float h = dot(P, up);
++  float u = dot(P, e1);
++  float v = dot(P, e2);
++  const float d = fmaxf(density, 1e-3f);
++  const float len = fmaxf(length, 1e-3f);
++  const float3 s = make_float3(seed * 17.13f, seed * 31.7f, seed * 7.31f);
++
++  /* Wobble: the streak sways sideways along its length. */
++  if (wobble > 0.0f) {
++    const float3 q = make_float3(u * d * 0.5f, v * d * 0.5f, h * 2.0f / len) + s;
++    u += wobble * 0.6f / d * (noise_fbm(q, 2.0f, 0.5f, 2.0f, true) - 0.5f);
++    v += wobble * 0.6f / d * (noise_fbm(q + make_float3(5.3f, 1.7f, 9.1f), 2.0f, 0.5f, 2.0f, true) -
++                              0.5f);
++  }
++
++  /* Ridges of a noise stretched along gravity are thin vertical lines. */
++  const float3 p = make_float3(u * d, v * d, h / len) + s;
++  const float n = noise_fbm(p, 1.5f, 0.5f, 2.0f, true);
++  const float ridge = 1.0f - fabsf(2.0f * n - 1.0f);
++  const float w = clamp(width, 0.02f, 1.0f);
++  const float line = smoothstep(1.0f - w, 1.0f, ridge);
++
++  /* Each streak fades in and out along its length. */
++  const float strength = noise_fbm(
++      make_float3(u * d * 0.35f, v * d * 0.35f, h * 0.7f / len) + s * 1.7f, 1.0f, 0.5f, 2.0f, true);
++  return line * smoothstep(0.3f, 0.7f, strength);
++}
++
++template<uint64_t node_feature_mask, typename ConstIntegratorGenericState>
++#if defined(__KERNEL_OPTIX__)
++ccl_device_inline
++#else
++ccl_device_noinline
++#endif
++    void svm_node_surface_mask(KernelGlobals kg,
++                               ConstIntegratorGenericState state,
++                               ccl_private ShaderData *sd,
++                               ccl_private float *ccl_restrict stack,
++                               const ccl_global SVMNodeSurfaceMask &ccl_restrict node)
++{
++  const uint type = node.type;
++  /* Without ray tracing (shadows, other kernels): the neutral value of each mask. */
++  float out0 = (type == SURFACE_MASK_THICKNESS) ? 1.0f : 0.0f;
++  float out1 = 0.0f;
++
++#ifdef __SHADER_RAYTRACE__
++  IF_KERNEL_NODES_FEATURE (RAYTRACE) {
++    if (sd->object != OBJECT_NONE && kernel_data.bvh.bvh_layout != BVH_LAYOUT_NONE) {
++      const bool camera = surface_mask_camera_ray(state);
++      const int samples = camera ? int(node.samples) : max(int(node.samples) / 4, 1);
++      const bool only_local = (node.flags & SURFACE_MASK_ONLY_LOCAL) != 0;
++
++      float3 N = sd->N;
++      if (stack_valid(node.normal_offset)) {
++        N = safe_normalize(stack_load_float3(stack, node.normal_offset));
++        if (is_zero(N)) {
++          N = sd->N;
++        }
++      }
++
++      float3 P_obj = sd->P;
++      object_inverse_position_transform(kg, sd, &P_obj);
++
++      switch (type) {
++        case SURFACE_MASK_EDGE: {
++          const float width = stack_load(stack, node.in[0]);
++          float curvature = surface_mask_curvature(kg, state, sd, width, samples);
++          if (!(node.flags & SURFACE_MASK_CONCAVE) && curvature > 0.0f) {
++            const float occ = surface_mask_rays(
++                kg, state, sd, N, width * 2.0f, samples, true, false);
++            curvature *= 1.0f - smoothstep(0.03f, 0.2f, occ);
++          }
++          const float breakup = stack_load(stack, node.in[3]);
++          const float noise = (breakup > 0.0f) ?
++                                  surface_mask_noise(P_obj,
++                                                     stack_load(stack, node.in[4]),
++                                                     stack_load(stack, node.in[5])) :
++                                  0.5f;
++          out0 = surface_mask_shape(curvature,
++                                    stack_load(stack, node.in[1]),
++                                    stack_load(stack, node.in[2]),
++                                    breakup,
++                                    noise);
++          out1 = curvature;
++          break;
++        }
++        case SURFACE_MASK_CAVITY: {
++          const float occ = surface_mask_rays(
++              kg, state, sd, N, stack_load(stack, node.in[0]), samples, only_local, false);
++          const float cavity = saturatef(occ * 2.0f);
++          const float breakup = stack_load(stack, node.in[3]);
++          const float noise = (breakup > 0.0f) ?
++                                  surface_mask_noise(P_obj,
++                                                     stack_load(stack, node.in[4]),
++                                                     stack_load(stack, node.in[5])) :
++                                  0.5f;
++          out0 = surface_mask_shape(cavity,
++                                    stack_load(stack, node.in[1]),
++                                    stack_load(stack, node.in[2]),
++                                    breakup,
++                                    noise);
++          out1 = cavity;
++          break;
++        }
++        case SURFACE_MASK_THICKNESS: {
++          const float thickness = surface_mask_rays(
++              kg, state, sd, N, stack_load(stack, node.in[0]), samples, true, true);
++          const float contrast = saturatef(stack_load(stack, node.in[1]));
++          out0 = saturatef((thickness - 0.5f) * (1.0f + 4.0f * contrast) + 0.5f);
++          out1 = 1.0f - out0;
++          break;
++        }
++        case SURFACE_MASK_DIRT_WEAR: {
++          const float seed = stack_load(stack, node.in[12]);
++          const float3 seed_offset = make_float3(seed * 13.7f, seed * 3.1f, seed * 27.9f);
++          const float scale = stack_load(stack, node.in[10]);
++          const float detail = stack_load(stack, node.in[11]);
++          const float sharpness = stack_load(stack, node.in[8]);
++          const float breakup = stack_load(stack, node.in[9]);
++
++          /* Dirt: cavities, near the ground and dust on top, combined like screen. */
++          const float w_cavity = saturatef(stack_load(stack, node.in[1]));
++          const float cavity_dist = stack_load(stack, node.in[2]);
++          const float occ = surface_mask_rays(
++              kg, state, sd, N, cavity_dist, samples, only_local, false);
++          const float cavity = saturatef(occ * 2.0f) * w_cavity;
++
++          const float ground_height = stack_load(stack, node.in[4]);
++          const float height = sd->P.z - object_location(kg, sd).z;
++          const float ground = (ground_height > 0.0f) ?
++                                   (1.0f - smoothstep(0.0f, ground_height, height)) *
++                                       saturatef(stack_load(stack, node.in[3])) :
++                                   0.0f;
++          const float top = sqr(fmaxf(N.z, 0.0f)) * saturatef(stack_load(stack, node.in[5]));
++          const float dirt = 1.0f - (1.0f - cavity) * (1.0f - ground) * (1.0f - top);
++
++          const float dirt_noise = (breakup > 0.0f) ?
++                                       surface_mask_noise(P_obj + seed_offset, scale, detail) :
++                                       0.5f;
++          out0 = surface_mask_shape(
++              dirt, stack_load(stack, node.in[0]), sharpness, breakup, dirt_noise);
++
++          /* Wear: convex edges. The cavity rays tell convex from concave. */
++          const float edge_width = stack_load(stack, node.in[7]);
++          float edge = surface_mask_curvature(kg, state, sd, edge_width, samples);
++          edge *= 1.0f - smoothstep(0.05f, 0.25f, occ);
++          const float wear_noise = (breakup > 0.0f) ?
++                                       surface_mask_noise(P_obj + seed_offset +
++                                                              make_float3(41.3f, 17.9f, 5.2f),
++                                                          scale,
++                                                          detail) :
++                                       0.5f;
++          out1 = surface_mask_shape(
++              edge, stack_load(stack, node.in[6]), sharpness, breakup, wear_noise);
++          break;
++        }
++        case SURFACE_MASK_LEAKS: {
++          float3 gravity = stack_load(stack, node.vector_in);
++          if (is_zero(gravity)) {
++            gravity = make_float3(0.0f, 0.0f, -1.0f);
++          }
++          const float3 up = -normalize(gravity);
++          float3 up_obj = up;
++          object_inverse_dir_transform(kg, sd, &up_obj);
++          up_obj = safe_normalize(up_obj);
++
++          /* Only on steep faces: streaks run down, not across. */
++          const float steep = smoothstep(0.25f, 0.75f, 1.0f - fabsf(dot(N, up)));
++          float source = 0.0f;
++          if (steep > 0.0f) {
++            const float w_steep = saturatef(stack_load(stack, node.in[6]));
++            const float w_overhang = saturatef(stack_load(stack, node.in[5]));
++            float overhang = 0.0f;
++            if (w_overhang > 0.0f) {
++              overhang = surface_mask_overhang(
++                  kg, state, sd, N, up, stack_load(stack, node.in[7]), samples, only_local);
++            }
++            source = saturatef(w_steep + w_overhang * overhang);
++          }
++          float raw = 0.0f;
++          if (source * steep > 0.0f) {
++            raw = surface_mask_streaks(P_obj,
++                                       up_obj,
++                                       stack_load(stack, node.in[1]),
++                                       stack_load(stack, node.in[2]),
++                                       stack_load(stack, node.in[3]),
++                                       stack_load(stack, node.in[4]),
++                                       stack_load(stack, node.in[9])) *
++                  source * steep;
++          }
++          out0 = surface_mask_shape(
++              raw, stack_load(stack, node.in[0]), stack_load(stack, node.in[8]), 0.0f, 0.5f);
++          out1 = raw;
++          break;
++        }
++        default:
++          break;
++      }
++    }
++  }
++#endif
++
++  if (stack_valid(node.out_offset[0])) {
++    stack_store_float(stack, node.out_offset[0], out0);
++  }
++  if (stack_valid(node.out_offset[1])) {
++    stack_store_float(stack, node.out_offset[1], out1);
++  }
++}
++
++CCL_NAMESPACE_END
+diff --git a/intern/cycles/kernel/svm/svm.h b/intern/cycles/kernel/svm/svm.h
+index df3ac5f9..6e5b190a 100644
+--- a/intern/cycles/kernel/svm/svm.h
++++ b/intern/cycles/kernel/svm/svm.h
+@@ -86,6 +86,7 @@
+ #  include "kernel/svm/ao.h"
+ #  include "kernel/svm/bevel.h"
+ #  include "kernel/svm/raycast.h"
++#  include "kernel/svm/surface_mask.h"
+ #endif
+ 
+ CCL_NAMESPACE_BEGIN
+@@ -637,6 +638,10 @@ ccl_device void svm_eval_nodes(KernelGlobals kg,
+         offset = svm_node_raycast<node_feature_mask>(kg, state, sd, stack, node, offset);
+       }
+       break;
++      SVM_CASE(NODE_SURFACE_MASK)
++      svm_node_surface_mask<node_feature_mask>(
++          kg, state, sd, stack, svm_node_get<SVMNodeSurfaceMask>(kg, &offset));
++      break;
+ #endif
+       SVM_CASE(NODE_AOV_START)
+       if (!svm_node_aov_check(path_flag, render_buffer)) {
+diff --git a/intern/cycles/scene/shader_graph.cpp b/intern/cycles/scene/shader_graph.cpp
+index c8004cdc..3308a90e 100644
+--- a/intern/cycles/scene/shader_graph.cpp
++++ b/intern/cycles/scene/shader_graph.cpp
+@@ -1204,6 +1204,12 @@ int ShaderGraph::get_num_closures()
+     }
+     else if (CLOSURE_IS_PRINCIPLED(closure_type)) {
+       num_closures += 12;
++      /* Glints store their data after the Fresnel data of the specular and metallic closures,
++       * which can take an extra closure slot each. */
++      const ShaderInput *glint = node->input("Glint Weight");
++      if (glint && (glint->link || static_cast<const PrincipledBsdfNode *>(node)->get_glint_weight() > 0.0f)) {
++        num_closures += 2;
++      }
+     }
+     else if (CLOSURE_IS_VOLUME(closure_type)) {
+       /* TODO(sergey): Verify this is still needed, since we have special minimized volume
+diff --git a/intern/cycles/scene/shader_nodes.cpp b/intern/cycles/scene/shader_nodes.cpp
+index a4760032..03a1a9a0 100644
+--- a/intern/cycles/scene/shader_nodes.cpp
++++ b/intern/cycles/scene/shader_nodes.cpp
+@@ -8069,6 +8069,271 @@ void NormalMapNode::compile(OSLCompiler &compiler)
+ 
+ /* Radial Tiling */
+ 
++/* Surface masks (custom build) */
++
++static void compile_surface_mask(SVMCompiler &compiler,
++                                 ShaderNode *node,
++                                 const SurfaceMaskType type,
++                                 const char *const *inputs,
++                                 const int num_inputs,
++                                 const char *vector_input,
++                                 const int samples,
++                                 const int flags,
++                                 const char *output0,
++                                 const char *output1)
++{
++  SVMNodeSurfaceMask data = {};
++  for (int i = 0; i < 14; i++) {
++    data.in[i] = (i < num_inputs) ? compiler.input_float(inputs[i]) : SVMInputFloat{0u};
++  }
++  data.vector_in = vector_input ? compiler.input_float3(vector_input) :
++                                  SVMInputFloat3{{0u}, {0u}, {0u}};
++  data.type = uint8_t(type);
++  data.samples = uint8_t(clamp(samples, 1, 128));
++  data.flags = uint8_t(flags);
++  data.normal_offset = compiler.input_link("Normal");
++  data.out_offset[0] = compiler.output(output0);
++  data.out_offset[1] = output1 ? compiler.output(output1) : SVM_STACK_INVALID;
++  compiler.add_node(node, NODE_SURFACE_MASK, data);
++}
++
++NODE_DEFINE(EdgeMaskNode)
++{
++  NodeType *type = NodeType::add("edge_mask", create, NodeType::SHADER);
++
++  SOCKET_INT(samples, "Samples", 8);
++  SOCKET_BOOLEAN(only_local, "Only Local", true);
++  SOCKET_BOOLEAN(concave, "Concave", false);
++
++  SOCKET_IN_FLOAT(width, "Width", 0.02f);
++  SOCKET_IN_FLOAT(amount, "Amount", 0.5f);
++  SOCKET_IN_FLOAT(sharpness, "Sharpness", 0.5f);
++  SOCKET_IN_FLOAT(breakup, "Breakup", 0.3f);
++  SOCKET_IN_FLOAT(breakup_scale, "Breakup Scale", 10.0f);
++  SOCKET_IN_FLOAT(breakup_detail, "Breakup Detail", 4.0f);
++  SOCKET_IN_NORMAL(normal, "Normal", zero_float3(), SocketType::LINK_NORMAL);
++
++  SOCKET_OUT_FLOAT(mask, "Mask");
++  SOCKET_OUT_FLOAT(curvature, "Curvature");
++
++  return type;
++}
++
++EdgeMaskNode::EdgeMaskNode() : ShaderNode(get_node_type()) {}
++
++void EdgeMaskNode::compile(SVMCompiler &compiler)
++{
++  static const char *const inputs[] = {"Width", "Amount", "Sharpness", "Breakup", "Breakup Scale", "Breakup Detail"};
++  const int flags = (only_local ? SURFACE_MASK_ONLY_LOCAL : 0) |
++                    (concave ? SURFACE_MASK_CONCAVE : 0);
++  compile_surface_mask(compiler,
++                       this,
++                       SURFACE_MASK_EDGE,
++                       inputs,
++                       6,
++                       nullptr,
++                       samples,
++                       flags,
++                       "Mask",
++                       "Curvature");
++}
++
++void EdgeMaskNode::compile(OSLCompiler &compiler)
++{
++  compiler.add(this, "node_edge_mask");
++}
++
++NODE_DEFINE(CavityMaskNode)
++{
++  NodeType *type = NodeType::add("cavity_mask", create, NodeType::SHADER);
++
++  SOCKET_INT(samples, "Samples", 8);
++  SOCKET_BOOLEAN(only_local, "Only Local", true);
++  SOCKET_BOOLEAN(concave, "Concave", false);
++
++  SOCKET_IN_FLOAT(distance, "Distance", 0.1f);
++  SOCKET_IN_FLOAT(amount, "Amount", 0.5f);
++  SOCKET_IN_FLOAT(sharpness, "Sharpness", 0.5f);
++  SOCKET_IN_FLOAT(breakup, "Breakup", 0.3f);
++  SOCKET_IN_FLOAT(breakup_scale, "Breakup Scale", 10.0f);
++  SOCKET_IN_FLOAT(breakup_detail, "Breakup Detail", 4.0f);
++  SOCKET_IN_NORMAL(normal, "Normal", zero_float3(), SocketType::LINK_NORMAL);
++
++  SOCKET_OUT_FLOAT(mask, "Mask");
++  SOCKET_OUT_FLOAT(occlusion, "Occlusion");
++
++  return type;
++}
++
++CavityMaskNode::CavityMaskNode() : ShaderNode(get_node_type()) {}
++
++void CavityMaskNode::compile(SVMCompiler &compiler)
++{
++  static const char *const inputs[] = {"Distance", "Amount", "Sharpness", "Breakup", "Breakup Scale", "Breakup Detail"};
++  const int flags = (only_local ? SURFACE_MASK_ONLY_LOCAL : 0) |
++                    (concave ? SURFACE_MASK_CONCAVE : 0);
++  compile_surface_mask(compiler,
++                       this,
++                       SURFACE_MASK_CAVITY,
++                       inputs,
++                       6,
++                       nullptr,
++                       samples,
++                       flags,
++                       "Mask",
++                       "Occlusion");
++}
++
++void CavityMaskNode::compile(OSLCompiler &compiler)
++{
++  compiler.add(this, "node_cavity_mask");
++}
++
++NODE_DEFINE(ThicknessMaskNode)
++{
++  NodeType *type = NodeType::add("thickness_mask", create, NodeType::SHADER);
++
++  SOCKET_INT(samples, "Samples", 8);
++  SOCKET_BOOLEAN(only_local, "Only Local", false);
++  SOCKET_BOOLEAN(concave, "Concave", false);
++
++  SOCKET_IN_FLOAT(distance, "Distance", 0.5f);
++  SOCKET_IN_FLOAT(contrast, "Contrast", 0.0f);
++  SOCKET_IN_NORMAL(normal, "Normal", zero_float3(), SocketType::LINK_NORMAL);
++
++  SOCKET_OUT_FLOAT(thickness, "Thickness");
++  SOCKET_OUT_FLOAT(thin, "Thin");
++
++  return type;
++}
++
++ThicknessMaskNode::ThicknessMaskNode() : ShaderNode(get_node_type()) {}
++
++void ThicknessMaskNode::compile(SVMCompiler &compiler)
++{
++  static const char *const inputs[] = {"Distance", "Contrast"};
++  const int flags = (only_local ? SURFACE_MASK_ONLY_LOCAL : 0) |
++                    (concave ? SURFACE_MASK_CONCAVE : 0);
++  compile_surface_mask(compiler,
++                       this,
++                       SURFACE_MASK_THICKNESS,
++                       inputs,
++                       2,
++                       nullptr,
++                       samples,
++                       flags,
++                       "Thickness",
++                       "Thin");
++}
++
++void ThicknessMaskNode::compile(OSLCompiler &compiler)
++{
++  compiler.add(this, "node_thickness_mask");
++}
++
++NODE_DEFINE(DirtWearNode)
++{
++  NodeType *type = NodeType::add("dirt_wear", create, NodeType::SHADER);
++
++  SOCKET_INT(samples, "Samples", 8);
++  SOCKET_BOOLEAN(only_local, "Only Local", false);
++  SOCKET_BOOLEAN(concave, "Concave", false);
++
++  SOCKET_IN_FLOAT(dirt_amount, "Dirt Amount", 0.5f);
++  SOCKET_IN_FLOAT(cavity, "Cavity", 1.0f);
++  SOCKET_IN_FLOAT(cavity_distance, "Cavity Distance", 0.15f);
++  SOCKET_IN_FLOAT(ground, "Ground", 0.5f);
++  SOCKET_IN_FLOAT(ground_height, "Ground Height", 0.3f);
++  SOCKET_IN_FLOAT(top_dust, "Top Dust", 0.0f);
++  SOCKET_IN_FLOAT(wear_amount, "Wear Amount", 0.5f);
++  SOCKET_IN_FLOAT(edge_width, "Edge Width", 0.02f);
++  SOCKET_IN_FLOAT(sharpness, "Sharpness", 0.5f);
++  SOCKET_IN_FLOAT(breakup, "Breakup", 0.5f);
++  SOCKET_IN_FLOAT(breakup_scale, "Breakup Scale", 8.0f);
++  SOCKET_IN_FLOAT(breakup_detail, "Breakup Detail", 4.0f);
++  SOCKET_IN_FLOAT(seed, "Seed", 0.0f);
++  SOCKET_IN_NORMAL(normal, "Normal", zero_float3(), SocketType::LINK_NORMAL);
++
++  SOCKET_OUT_FLOAT(dirt, "Dirt");
++  SOCKET_OUT_FLOAT(wear, "Wear");
++
++  return type;
++}
++
++DirtWearNode::DirtWearNode() : ShaderNode(get_node_type()) {}
++
++void DirtWearNode::compile(SVMCompiler &compiler)
++{
++  static const char *const inputs[] = {"Dirt Amount", "Cavity", "Cavity Distance", "Ground", "Ground Height", "Top Dust", "Wear Amount", "Edge Width", "Sharpness", "Breakup", "Breakup Scale", "Breakup Detail", "Seed"};
++  const int flags = (only_local ? SURFACE_MASK_ONLY_LOCAL : 0) |
++                    (concave ? SURFACE_MASK_CONCAVE : 0);
++  compile_surface_mask(compiler,
++                       this,
++                       SURFACE_MASK_DIRT_WEAR,
++                       inputs,
++                       13,
++                       nullptr,
++                       samples,
++                       flags,
++                       "Dirt",
++                       "Wear");
++}
++
++void DirtWearNode::compile(OSLCompiler &compiler)
++{
++  compiler.add(this, "node_dirt_wear");
++}
++
++NODE_DEFINE(LeaksNode)
++{
++  NodeType *type = NodeType::add("leaks", create, NodeType::SHADER);
++
++  SOCKET_INT(samples, "Samples", 4);
++  SOCKET_BOOLEAN(only_local, "Only Local", false);
++  SOCKET_BOOLEAN(concave, "Concave", false);
++
++  SOCKET_IN_FLOAT(amount, "Amount", 0.5f);
++  SOCKET_IN_FLOAT(density, "Density", 6.0f);
++  SOCKET_IN_FLOAT(length, "Length", 1.0f);
++  SOCKET_IN_FLOAT(streak_width, "Width", 0.3f);
++  SOCKET_IN_FLOAT(wobble, "Wobble", 0.5f);
++  SOCKET_IN_FLOAT(under_overhangs, "Under Overhangs", 1.0f);
++  SOCKET_IN_FLOAT(steep_faces, "Steep Faces", 0.3f);
++  SOCKET_IN_FLOAT(source_distance, "Source Distance", 1.0f);
++  SOCKET_IN_FLOAT(sharpness, "Sharpness", 0.5f);
++  SOCKET_IN_FLOAT(seed, "Seed", 0.0f);
++  SOCKET_IN_VECTOR(gravity, "Gravity", make_float3(0.0f, 0.0f, -1.0f));
++  SOCKET_IN_NORMAL(normal, "Normal", zero_float3(), SocketType::LINK_NORMAL);
++
++  SOCKET_OUT_FLOAT(mask, "Mask");
++
++  return type;
++}
++
++LeaksNode::LeaksNode() : ShaderNode(get_node_type()) {}
++
++void LeaksNode::compile(SVMCompiler &compiler)
++{
++  static const char *const inputs[] = {"Amount", "Density", "Length", "Width", "Wobble", "Under Overhangs", "Steep Faces", "Source Distance", "Sharpness", "Seed"};
++  const int flags = (only_local ? SURFACE_MASK_ONLY_LOCAL : 0) |
++                    (concave ? SURFACE_MASK_CONCAVE : 0);
++  compile_surface_mask(compiler,
++                       this,
++                       SURFACE_MASK_LEAKS,
++                       inputs,
++                       10,
++                       "Gravity",
++                       samples,
++                       flags,
++                       "Mask",
++                       nullptr);
++}
++
++void LeaksNode::compile(OSLCompiler &compiler)
++{
++  compiler.add(this, "node_leaks");
++}
++
+ /* Height Blend (custom build) */
+ 
+ NODE_DEFINE(HeightBlendNode)
+diff --git a/intern/cycles/scene/shader_nodes.h b/intern/cycles/scene/shader_nodes.h
+index 1c97bf86..e78fd357 100644
+--- a/intern/cycles/scene/shader_nodes.h
++++ b/intern/cycles/scene/shader_nodes.h
+@@ -1826,6 +1826,136 @@ class NormalMapNode : public ShaderNode {
+   NODE_SOCKET_API(int, base)
+ };
+ 
++/* Surface masks (custom build), see kernel/svm/surface_mask.h. */
++
++class EdgeMaskNode : public ShaderNode {
++ public:
++  SHADER_NODE_CLASS(EdgeMaskNode)
++  bool has_spatial_varying() override
++  {
++    return true;
++  }
++  uint64_t get_feature() override
++  {
++    return KERNEL_FEATURE_NODE_RAYTRACE;
++  }
++
++  NODE_SOCKET_API(float, width)
++  NODE_SOCKET_API(float, amount)
++  NODE_SOCKET_API(float, sharpness)
++  NODE_SOCKET_API(float, breakup)
++  NODE_SOCKET_API(float, breakup_scale)
++  NODE_SOCKET_API(float, breakup_detail)
++  NODE_SOCKET_API(float3, normal)
++  NODE_SOCKET_API(int, samples)
++  NODE_SOCKET_API(bool, only_local)
++  NODE_SOCKET_API(bool, concave)
++};
++
++class CavityMaskNode : public ShaderNode {
++ public:
++  SHADER_NODE_CLASS(CavityMaskNode)
++  bool has_spatial_varying() override
++  {
++    return true;
++  }
++  uint64_t get_feature() override
++  {
++    return KERNEL_FEATURE_NODE_RAYTRACE;
++  }
++
++  NODE_SOCKET_API(float, distance)
++  NODE_SOCKET_API(float, amount)
++  NODE_SOCKET_API(float, sharpness)
++  NODE_SOCKET_API(float, breakup)
++  NODE_SOCKET_API(float, breakup_scale)
++  NODE_SOCKET_API(float, breakup_detail)
++  NODE_SOCKET_API(float3, normal)
++  NODE_SOCKET_API(int, samples)
++  NODE_SOCKET_API(bool, only_local)
++  NODE_SOCKET_API(bool, concave)
++};
++
++class ThicknessMaskNode : public ShaderNode {
++ public:
++  SHADER_NODE_CLASS(ThicknessMaskNode)
++  bool has_spatial_varying() override
++  {
++    return true;
++  }
++  uint64_t get_feature() override
++  {
++    return KERNEL_FEATURE_NODE_RAYTRACE;
++  }
++
++  NODE_SOCKET_API(float, distance)
++  NODE_SOCKET_API(float, contrast)
++  NODE_SOCKET_API(float3, normal)
++  NODE_SOCKET_API(int, samples)
++  NODE_SOCKET_API(bool, only_local)
++  NODE_SOCKET_API(bool, concave)
++};
++
++class DirtWearNode : public ShaderNode {
++ public:
++  SHADER_NODE_CLASS(DirtWearNode)
++  bool has_spatial_varying() override
++  {
++    return true;
++  }
++  uint64_t get_feature() override
++  {
++    return KERNEL_FEATURE_NODE_RAYTRACE;
++  }
++
++  NODE_SOCKET_API(float, dirt_amount)
++  NODE_SOCKET_API(float, cavity)
++  NODE_SOCKET_API(float, cavity_distance)
++  NODE_SOCKET_API(float, ground)
++  NODE_SOCKET_API(float, ground_height)
++  NODE_SOCKET_API(float, top_dust)
++  NODE_SOCKET_API(float, wear_amount)
++  NODE_SOCKET_API(float, edge_width)
++  NODE_SOCKET_API(float, sharpness)
++  NODE_SOCKET_API(float, breakup)
++  NODE_SOCKET_API(float, breakup_scale)
++  NODE_SOCKET_API(float, breakup_detail)
++  NODE_SOCKET_API(float, seed)
++  NODE_SOCKET_API(float3, normal)
++  NODE_SOCKET_API(int, samples)
++  NODE_SOCKET_API(bool, only_local)
++  NODE_SOCKET_API(bool, concave)
++};
++
++class LeaksNode : public ShaderNode {
++ public:
++  SHADER_NODE_CLASS(LeaksNode)
++  bool has_spatial_varying() override
++  {
++    return true;
++  }
++  uint64_t get_feature() override
++  {
++    return KERNEL_FEATURE_NODE_RAYTRACE;
++  }
++
++  NODE_SOCKET_API(float, amount)
++  NODE_SOCKET_API(float, density)
++  NODE_SOCKET_API(float, length)
++  NODE_SOCKET_API(float, streak_width)
++  NODE_SOCKET_API(float, wobble)
++  NODE_SOCKET_API(float, under_overhangs)
++  NODE_SOCKET_API(float, steep_faces)
++  NODE_SOCKET_API(float, source_distance)
++  NODE_SOCKET_API(float, sharpness)
++  NODE_SOCKET_API(float, seed)
++  NODE_SOCKET_API(float3, gravity)
++  NODE_SOCKET_API(float3, normal)
++  NODE_SOCKET_API(int, samples)
++  NODE_SOCKET_API(bool, only_local)
++  NODE_SOCKET_API(bool, concave)
++};
++
+ class HeightBlendNode : public ShaderNode {
+  public:
+   SHADER_NODE_CLASS(HeightBlendNode)
+diff --git a/scripts/startup/bl_ui/node_add_menu_shader.py b/scripts/startup/bl_ui/node_add_menu_shader.py
+index 36f1d82d..79eaddc3 100644
+--- a/scripts/startup/bl_ui/node_add_menu_shader.py
++++ b/scripts/startup/bl_ui/node_add_menu_shader.py
+@@ -72,6 +72,11 @@ class NODE_MT_shader_node_input_base(node_add_menu.NodeMenu):
+         self.node_operator(layout, "ShaderNodeAmbientOcclusion", poll=object_material_shader_nodes_poll(context))
+         self.node_operator(layout, "ShaderNodeAttribute")
+         self.node_operator(layout, "ShaderNodeBevel", poll=object_material_shader_nodes_poll(context))
++        self.node_operator(layout, "ShaderNodeEdgeMask", poll=object_material_shader_nodes_poll(context))
++        self.node_operator(layout, "ShaderNodeCavityMask", poll=object_material_shader_nodes_poll(context))
++        self.node_operator(layout, "ShaderNodeThicknessMask", poll=object_material_shader_nodes_poll(context))
++        self.node_operator(layout, "ShaderNodeDirtWear", poll=object_material_shader_nodes_poll(context))
++        self.node_operator(layout, "ShaderNodeLeaks", poll=object_material_shader_nodes_poll(context))
+         self.node_operator_with_outputs(
+             context, layout, "ShaderNodeCameraData",
+             ["View Vector", "View Z Depth", "View Distance"],
+diff --git a/source/blender/makesdna/DNA_node_types.h b/source/blender/makesdna/DNA_node_types.h
+index 0d2c89bd..4737a6ff 100644
+--- a/source/blender/makesdna/DNA_node_types.h
++++ b/source/blender/makesdna/DNA_node_types.h
+@@ -707,6 +707,12 @@ enum eNodeAO_Flag : short {
+   SHD_AO_INSIDE = 1,
+   SHD_AO_LOCAL = 2,
+ };
++
++/* Surface mask nodes (Edge Mask, Cavity Mask, Thickness, Dirt / Wear, Leaks): custom2. */
++enum {
++  SHD_SURFACE_MASK_ONLY_LOCAL = 1,
++  SHD_SURFACE_MASK_CONCAVE = 2,
++};
+ ENUM_OPERATORS(eNodeAO_Flag)
+ 
+ /** Mapping node vector types. */
+diff --git a/source/blender/makesrna/intern/rna_nodetree.cc b/source/blender/makesrna/intern/rna_nodetree.cc
+index c555e11e..893ec109 100644
+--- a/source/blender/makesrna/intern/rna_nodetree.cc
++++ b/source/blender/makesrna/intern/rna_nodetree.cc
+@@ -6835,6 +6835,34 @@ static void def_sh_ambient_occlusion(BlenderRNA * /*brna*/, StructRNA *srna)
+   RNA_def_property_update(prop, NC_NODE | NA_EDITED, "rna_Node_update");
+ }
+ 
++/* Edge Mask, Cavity Mask, Thickness, Dirt / Wear and Leaks. */
++static void def_sh_surface_mask(BlenderRNA * /*brna*/, StructRNA *srna)
++{
++  PropertyRNA *prop;
++
++  prop = RNA_def_property(srna, "samples", PROP_INT, PROP_UNSIGNED);
++  RNA_def_property_int_sdna(prop, nullptr, "custom1");
++  RNA_def_property_range(prop, 1, 128);
++  RNA_def_property_ui_text(
++      prop,
++      "Samples",
++      "Rays per shader evaluation for camera rays (a quarter for other rays): more is smoother "
++      "but slower");
++  RNA_def_property_update(prop, 0, "rna_Node_update");
++
++  prop = RNA_def_property(srna, "only_local", PROP_BOOLEAN, PROP_NONE);
++  RNA_def_property_boolean_sdna(prop, nullptr, "custom2", SHD_SURFACE_MASK_ONLY_LOCAL);
++  RNA_def_property_ui_text(
++      prop, "Only Local", "Only the object itself counts, not other objects next to it");
++  RNA_def_property_update(prop, NC_NODE | NA_EDITED, "rna_Node_update");
++
++  prop = RNA_def_property(srna, "include_concave", PROP_BOOLEAN, PROP_NONE);
++  RNA_def_property_boolean_sdna(prop, nullptr, "custom2", SHD_SURFACE_MASK_CONCAVE);
++  RNA_def_property_ui_text(
++      prop, "Include Concave", "Also mark concave edges (creases), not only convex ones");
++  RNA_def_property_update(prop, NC_NODE | NA_EDITED, "rna_Node_update");
++}
++
+ static void def_sh_subsurface(BlenderRNA * /*brna*/, StructRNA *srna)
+ {
+   PropertyRNA *prop;
+@@ -10959,6 +10987,11 @@ static void rna_def_nodes(BlenderRNA *brna)
+   define("ShaderNode", "ShaderNodeGamma");
+   define("ShaderNode", "ShaderNodeHairInfo");
+   define("ShaderNode", "ShaderNodeHeightBlend");
++  define("ShaderNode", "ShaderNodeEdgeMask", def_sh_surface_mask);
++  define("ShaderNode", "ShaderNodeCavityMask", def_sh_surface_mask);
++  define("ShaderNode", "ShaderNodeThicknessMask", def_sh_surface_mask);
++  define("ShaderNode", "ShaderNodeDirtWear", def_sh_surface_mask);
++  define("ShaderNode", "ShaderNodeLeaks", def_sh_surface_mask);
+   define("ShaderNode", "ShaderNodeHoldout");
+   define("ShaderNode", "ShaderNodeHueSaturation");
+   define("ShaderNode", "ShaderNodeInvert");
+diff --git a/source/blender/nodes/shader/CMakeLists.txt b/source/blender/nodes/shader/CMakeLists.txt
+index 9e92d2ed..974e270f 100644
+--- a/source/blender/nodes/shader/CMakeLists.txt
++++ b/source/blender/nodes/shader/CMakeLists.txt
+@@ -80,6 +80,11 @@ set(SRC
+   nodes/node_shader_point_info.cc
+   nodes/node_shader_radial_tiling.cc
+   nodes/node_shader_height_blend.cc
++  nodes/node_shader_edge_mask.cc
++  nodes/node_shader_cavity_mask.cc
++  nodes/node_shader_thickness_mask.cc
++  nodes/node_shader_dirt_wear.cc
++  nodes/node_shader_leaks.cc
+   nodes/node_shader_raycast.cc
+   nodes/node_shader_rgb.cc
+   nodes/node_shader_rgb_to_bw.cc
+diff --git a/source/blender/nodes/shader/node_shader_register.cc b/source/blender/nodes/shader/node_shader_register.cc
+index fbfeb1e3..757786f3 100644
+--- a/source/blender/nodes/shader/node_shader_register.cc
++++ b/source/blender/nodes/shader/node_shader_register.cc
+@@ -82,6 +82,11 @@ void register_shader_nodes()
+   register_node_type_sh_point_info();
+   register_node_type_sh_radial_tiling();
+   register_node_type_sh_height_blend();
++  register_node_type_sh_edge_mask();
++  register_node_type_sh_cavity_mask();
++  register_node_type_sh_thickness_mask();
++  register_node_type_sh_dirt_wear();
++  register_node_type_sh_leaks();
+   register_node_type_sh_raycast();
+   register_node_type_sh_rgb();
+   register_node_type_sh_rgbtobw();
+diff --git a/source/blender/nodes/shader/node_shader_register.hh b/source/blender/nodes/shader/node_shader_register.hh
+index 6446ff9f..a417e5df 100644
+--- a/source/blender/nodes/shader/node_shader_register.hh
++++ b/source/blender/nodes/shader/node_shader_register.hh
+@@ -81,6 +81,11 @@ void register_node_type_sh_particle_info();
+ void register_node_type_sh_point_info();
+ void register_node_type_sh_radial_tiling();
+ void register_node_type_sh_height_blend();
++void register_node_type_sh_edge_mask();
++void register_node_type_sh_cavity_mask();
++void register_node_type_sh_thickness_mask();
++void register_node_type_sh_dirt_wear();
++void register_node_type_sh_leaks();
+ void register_node_type_sh_raycast();
+ void register_node_type_sh_rgb();
+ void register_node_type_sh_rgbtobw();
+diff --git a/source/blender/nodes/shader/nodes/node_shader_cavity_mask.cc b/source/blender/nodes/shader/nodes/node_shader_cavity_mask.cc
+new file mode 100644
+index 00000000..65c419bd
+--- /dev/null
++++ b/source/blender/nodes/shader/nodes/node_shader_cavity_mask.cc
+@@ -0,0 +1,105 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/** \file
++ * \ingroup shdnodes
++ */
++
++#include "node_shader_util.hh"
++
++#include "UI_interface_layout.hh"
++#include "UI_resources.hh"
++
++namespace blender {
++
++namespace nodes::node_shader_cavity_mask_cc {
++
++static void node_declare(NodeDeclarationBuilder &b)
++{
++  b.add_input<decl::Float>("Distance"_ustr)
++      .default_value(0.1f)
++      .min(0.0f)
++      .max(100.0f)
++      .subtype(PROP_DISTANCE)
++      .description("How far around the point to look for occluding geometry");
++  b.add_input<decl::Float>("Amount"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("How much of the cavities is covered");
++  b.add_input<decl::Float>("Sharpness"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Hardness of the mask's border");
++  b.add_input<decl::Float>("Breakup"_ustr)
++      .default_value(0.3f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Noise that makes the border irregular");
++  b.add_input<decl::Float>("Breakup Scale"_ustr)
++      .default_value(10.0f)
++      .min(0.0f)
++      .max(1000.0f)
++      .description("Scale of the breakup noise");
++  b.add_input<decl::Float>("Breakup Detail"_ustr)
++      .default_value(4.0f)
++      .min(0.0f)
++      .max(15.0f)
++      .description("Detail of the breakup noise");
++  b.add_input<decl::Vector>("Normal"_ustr).min(-1.0f).max(1.0f).hide_value();
++  b.add_output<decl::Float>("Mask"_ustr).description("Cavity mask");
++  b.add_output<decl::Float>("Occlusion"_ustr).description("Raw cavity strength before shaping");
++}
++
++static void node_shader_buts_cavity_mask(ui::Layout &layout, bContext * /*C*/, PointerRNA *ptr)
++{
++  layout.prop(ptr, "samples", ui::ITEM_R_SPLIT_EMPTY_NAME, std::nullopt, ICON_NONE);
++  layout.prop(ptr, "only_local", ui::ITEM_R_SPLIT_EMPTY_NAME, std::nullopt, ICON_NONE);
++}
++
++static void node_shader_init_cavity_mask(bNodeTree * /*ntree*/, bNode *node)
++{
++  node->custom1 = 8; /* samples */
++  node->custom2 = SHD_SURFACE_MASK_ONLY_LOCAL;
++}
++
++static int node_shader_gpu_cavity_mask(GPUMaterial *mat,
++                                          bNode * /*node*/,
++                                          bNodeExecData * /*execdata*/,
++                                          GPUNodeStack * /*in*/,
++                                          GPUNodeStack *out)
++{
++  /* Ray traced in Cycles only: EEVEE gets the neutral value. */
++  static const float values[] = {0.0f, 0.0f};
++  for (int i = 0; i < 2; i++) {
++    GPU_link(mat, "set_value", GPU_constant(&values[i]), &out[i].link);
++  }
++  return 1;
++}
++
++}  // namespace nodes::node_shader_cavity_mask_cc
++
++void register_node_type_sh_cavity_mask()
++{
++  namespace file_ns = nodes::node_shader_cavity_mask_cc;
++
++  static bke::bNodeType ntype;
++
++  sh_node_type_base(&ntype, "ShaderNodeCavityMask"_ustr);
++  ntype.ui_name = "Cavity Mask";
++  ntype.ui_description = "Mask of cavities, cracks and creases, computed from the geometry at render time (no baking): dirt, grime and moss in recesses. Cycles only";
++  ntype.nclass = NODE_CLASS_INPUT;
++  ntype.declare = file_ns::node_declare;
++  ntype.draw_buttons = file_ns::node_shader_buts_cavity_mask;
++  ntype.initfunc = file_ns::node_shader_init_cavity_mask;
++  ntype.gpu_fn = file_ns::node_shader_gpu_cavity_mask;
++
++  bke::node_register_type(ntype);
++}
++
++}  // namespace blender
+diff --git a/source/blender/nodes/shader/nodes/node_shader_dirt_wear.cc b/source/blender/nodes/shader/nodes/node_shader_dirt_wear.cc
+new file mode 100644
+index 00000000..2b05a035
+--- /dev/null
++++ b/source/blender/nodes/shader/nodes/node_shader_dirt_wear.cc
+@@ -0,0 +1,149 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/** \file
++ * \ingroup shdnodes
++ */
++
++#include "node_shader_util.hh"
++
++#include "UI_interface_layout.hh"
++#include "UI_resources.hh"
++
++namespace blender {
++
++namespace nodes::node_shader_dirt_wear_cc {
++
++static void node_declare(NodeDeclarationBuilder &b)
++{
++  PanelDeclarationBuilder &panel_dirt = b.add_panel("Dirt"_ustr);
++  PanelDeclarationBuilder &panel_wear = b.add_panel("Wear"_ustr);
++  PanelDeclarationBuilder &panel_breakup = b.add_panel("Breakup"_ustr);
++  panel_dirt.add_input<decl::Float>("Dirt Amount"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("How much dirt");
++  panel_dirt.add_input<decl::Float>("Cavity"_ustr)
++      .default_value(1.0f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Dirt in cavities and creases");
++  panel_dirt.add_input<decl::Float>("Cavity Distance"_ustr)
++      .default_value(0.15f)
++      .min(0.0f)
++      .max(100.0f)
++      .subtype(PROP_DISTANCE)
++      .description("Size of the cavities that collect dirt");
++  panel_dirt.add_input<decl::Float>("Ground"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Dirt near the ground");
++  panel_dirt.add_input<decl::Float>("Ground Height"_ustr)
++      .default_value(0.3f)
++      .min(0.0f)
++      .max(1000.0f)
++      .subtype(PROP_DISTANCE)
++      .description("Height above the object's origin where the ground dirt fades out");
++  panel_dirt.add_input<decl::Float>("Top Dust"_ustr)
++      .default_value(0.0f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Dust on surfaces facing up");
++  panel_wear.add_input<decl::Float>("Wear Amount"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("How much edge wear");
++  panel_wear.add_input<decl::Float>("Edge Width"_ustr)
++      .default_value(0.02f)
++      .min(0.0f)
++      .max(10.0f)
++      .subtype(PROP_DISTANCE)
++      .description("Width of the worn edges");
++  panel_breakup.add_input<decl::Float>("Sharpness"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Hardness of the masks' borders");
++  panel_breakup.add_input<decl::Float>("Breakup"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Noise that makes the borders irregular");
++  panel_breakup.add_input<decl::Float>("Breakup Scale"_ustr)
++      .default_value(8.0f)
++      .min(0.0f)
++      .max(1000.0f)
++      .description("Scale of the breakup noise");
++  panel_breakup.add_input<decl::Float>("Breakup Detail"_ustr)
++      .default_value(4.0f)
++      .min(0.0f)
++      .max(15.0f)
++      .description("Detail of the breakup noise");
++  panel_breakup.add_input<decl::Float>("Seed"_ustr)
++      .default_value(0.0f)
++      .min(-10000.0f)
++      .max(10000.0f)
++      .description("Variation of the breakup noise");
++  b.add_input<decl::Vector>("Normal"_ustr).min(-1.0f).max(1.0f).hide_value();
++  b.add_output<decl::Float>("Dirt"_ustr).description("Dirt mask");
++  b.add_output<decl::Float>("Wear"_ustr).description("Edge wear mask");
++}
++
++static void node_shader_buts_dirt_wear(ui::Layout &layout, bContext * /*C*/, PointerRNA *ptr)
++{
++  layout.prop(ptr, "samples", ui::ITEM_R_SPLIT_EMPTY_NAME, std::nullopt, ICON_NONE);
++  layout.prop(ptr, "only_local", ui::ITEM_R_SPLIT_EMPTY_NAME, std::nullopt, ICON_NONE);
++}
++
++static void node_shader_init_dirt_wear(bNodeTree * /*ntree*/, bNode *node)
++{
++  node->custom1 = 8; /* samples */
++  node->custom2 = 0;
++}
++
++static int node_shader_gpu_dirt_wear(GPUMaterial *mat,
++                                        bNode * /*node*/,
++                                        bNodeExecData * /*execdata*/,
++                                        GPUNodeStack * /*in*/,
++                                        GPUNodeStack *out)
++{
++  /* Ray traced in Cycles only: EEVEE gets the neutral value. */
++  static const float values[] = {0.0f, 0.0f};
++  for (int i = 0; i < 2; i++) {
++    GPU_link(mat, "set_value", GPU_constant(&values[i]), &out[i].link);
++  }
++  return 1;
++}
++
++}  // namespace nodes::node_shader_dirt_wear_cc
++
++void register_node_type_sh_dirt_wear()
++{
++  namespace file_ns = nodes::node_shader_dirt_wear_cc;
++
++  static bke::bNodeType ntype;
++
++  sh_node_type_base(&ntype, "ShaderNodeDirtWear"_ustr);
++  ntype.ui_name = "Dirt / Wear";
++  ntype.ui_description = "Dirt (cavities, near the ground, dust on top) and wear (convex edges) masks with a shared breakup, computed from the geometry at render time. Cycles only";
++  ntype.nclass = NODE_CLASS_INPUT;
++  ntype.declare = file_ns::node_declare;
++  ntype.draw_buttons = file_ns::node_shader_buts_dirt_wear;
++  ntype.initfunc = file_ns::node_shader_init_dirt_wear;
++  ntype.gpu_fn = file_ns::node_shader_gpu_dirt_wear;
++
++  bke::node_register_type(ntype);
++}
++
++}  // namespace blender
+diff --git a/source/blender/nodes/shader/nodes/node_shader_edge_mask.cc b/source/blender/nodes/shader/nodes/node_shader_edge_mask.cc
+new file mode 100644
+index 00000000..14a12efc
+--- /dev/null
++++ b/source/blender/nodes/shader/nodes/node_shader_edge_mask.cc
+@@ -0,0 +1,105 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/** \file
++ * \ingroup shdnodes
++ */
++
++#include "node_shader_util.hh"
++
++#include "UI_interface_layout.hh"
++#include "UI_resources.hh"
++
++namespace blender {
++
++namespace nodes::node_shader_edge_mask_cc {
++
++static void node_declare(NodeDeclarationBuilder &b)
++{
++  b.add_input<decl::Float>("Width"_ustr)
++      .default_value(0.02f)
++      .min(0.0f)
++      .max(10.0f)
++      .subtype(PROP_DISTANCE)
++      .description("Distance from the edge that the mask reaches");
++  b.add_input<decl::Float>("Amount"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("How much of the edges is covered");
++  b.add_input<decl::Float>("Sharpness"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Hardness of the mask's border");
++  b.add_input<decl::Float>("Breakup"_ustr)
++      .default_value(0.3f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Noise that makes the border irregular");
++  b.add_input<decl::Float>("Breakup Scale"_ustr)
++      .default_value(10.0f)
++      .min(0.0f)
++      .max(1000.0f)
++      .description("Scale of the breakup noise");
++  b.add_input<decl::Float>("Breakup Detail"_ustr)
++      .default_value(4.0f)
++      .min(0.0f)
++      .max(15.0f)
++      .description("Detail of the breakup noise");
++  b.add_input<decl::Vector>("Normal"_ustr).min(-1.0f).max(1.0f).hide_value();
++  b.add_output<decl::Float>("Mask"_ustr).description("Edge mask");
++  b.add_output<decl::Float>("Curvature"_ustr).description("Raw edge strength before shaping");
++}
++
++static void node_shader_buts_edge_mask(ui::Layout &layout, bContext * /*C*/, PointerRNA *ptr)
++{
++  layout.prop(ptr, "samples", ui::ITEM_R_SPLIT_EMPTY_NAME, std::nullopt, ICON_NONE);
++  layout.prop(ptr, "include_concave", ui::ITEM_R_SPLIT_EMPTY_NAME, std::nullopt, ICON_NONE);
++}
++
++static void node_shader_init_edge_mask(bNodeTree * /*ntree*/, bNode *node)
++{
++  node->custom1 = 8; /* samples */
++  node->custom2 = SHD_SURFACE_MASK_ONLY_LOCAL;
++}
++
++static int node_shader_gpu_edge_mask(GPUMaterial *mat,
++                                        bNode * /*node*/,
++                                        bNodeExecData * /*execdata*/,
++                                        GPUNodeStack * /*in*/,
++                                        GPUNodeStack *out)
++{
++  /* Ray traced in Cycles only: EEVEE gets the neutral value. */
++  static const float values[] = {0.0f, 0.0f};
++  for (int i = 0; i < 2; i++) {
++    GPU_link(mat, "set_value", GPU_constant(&values[i]), &out[i].link);
++  }
++  return 1;
++}
++
++}  // namespace nodes::node_shader_edge_mask_cc
++
++void register_node_type_sh_edge_mask()
++{
++  namespace file_ns = nodes::node_shader_edge_mask_cc;
++
++  static bke::bNodeType ntype;
++
++  sh_node_type_base(&ntype, "ShaderNodeEdgeMask"_ustr);
++  ntype.ui_name = "Edge Mask";
++  ntype.ui_description = "Mask of the edges of the object, computed from its geometry at render time (no baking): worn, chipped or highlighted edges. Cycles only";
++  ntype.nclass = NODE_CLASS_INPUT;
++  ntype.declare = file_ns::node_declare;
++  ntype.draw_buttons = file_ns::node_shader_buts_edge_mask;
++  ntype.initfunc = file_ns::node_shader_init_edge_mask;
++  ntype.gpu_fn = file_ns::node_shader_gpu_edge_mask;
++
++  bke::node_register_type(ntype);
++}
++
++}  // namespace blender
+diff --git a/source/blender/nodes/shader/nodes/node_shader_leaks.cc b/source/blender/nodes/shader/nodes/node_shader_leaks.cc
+new file mode 100644
+index 00000000..f8a33ba5
+--- /dev/null
++++ b/source/blender/nodes/shader/nodes/node_shader_leaks.cc
+@@ -0,0 +1,132 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/** \file
++ * \ingroup shdnodes
++ */
++
++#include "node_shader_util.hh"
++
++#include "UI_interface_layout.hh"
++#include "UI_resources.hh"
++
++namespace blender {
++
++namespace nodes::node_shader_leaks_cc {
++
++static void node_declare(NodeDeclarationBuilder &b)
++{
++  b.add_input<decl::Float>("Amount"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("How much of the streaks shows");
++  b.add_input<decl::Float>("Density"_ustr)
++      .default_value(6.0f)
++      .min(0.0f)
++      .max(1000.0f)
++      .description("Streaks per meter");
++  b.add_input<decl::Float>("Length"_ustr)
++      .default_value(1.0f)
++      .min(0.001f)
++      .max(1000.0f)
++      .subtype(PROP_DISTANCE)
++      .description("Typical length of a streak");
++  b.add_input<decl::Float>("Width"_ustr)
++      .default_value(0.3f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Width of the streaks");
++  b.add_input<decl::Float>("Wobble"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("How much the streaks sway sideways");
++  b.add_input<decl::Float>("Under Overhangs"_ustr)
++      .default_value(1.0f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Streaks under overhangs, ledges and sills");
++  b.add_input<decl::Float>("Steep Faces"_ustr)
++      .default_value(0.3f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Streaks anywhere on steep faces, like rain");
++  b.add_input<decl::Float>("Source Distance"_ustr)
++      .default_value(1.0f)
++      .min(0.0f)
++      .max(1000.0f)
++      .subtype(PROP_DISTANCE)
++      .description("How far below an overhang the streaks reach");
++  b.add_input<decl::Float>("Sharpness"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Hardness of the streaks' borders");
++  b.add_input<decl::Float>("Seed"_ustr)
++      .default_value(0.0f)
++      .min(-10000.0f)
++      .max(10000.0f)
++      .description("Variation of the streaks");
++  b.add_input<decl::Vector>("Gravity"_ustr)
++      .default_value({0.0f, 0.0f, -1.0f})
++      .subtype(PROP_DIRECTION)
++      .description("Direction the liquid runs (world space)");
++  b.add_input<decl::Vector>("Normal"_ustr).min(-1.0f).max(1.0f).hide_value();
++  b.add_output<decl::Float>("Mask"_ustr).description("Streaks mask");
++}
++
++static void node_shader_buts_leaks(ui::Layout &layout, bContext * /*C*/, PointerRNA *ptr)
++{
++  layout.prop(ptr, "samples", ui::ITEM_R_SPLIT_EMPTY_NAME, std::nullopt, ICON_NONE);
++  layout.prop(ptr, "only_local", ui::ITEM_R_SPLIT_EMPTY_NAME, std::nullopt, ICON_NONE);
++}
++
++static void node_shader_init_leaks(bNodeTree * /*ntree*/, bNode *node)
++{
++  node->custom1 = 4; /* samples */
++  node->custom2 = 0;
++}
++
++static int node_shader_gpu_leaks(GPUMaterial *mat,
++                                    bNode * /*node*/,
++                                    bNodeExecData * /*execdata*/,
++                                    GPUNodeStack * /*in*/,
++                                    GPUNodeStack *out)
++{
++  /* Ray traced in Cycles only: EEVEE gets the neutral value. */
++  static const float values[] = {0.0f};
++  for (int i = 0; i < 1; i++) {
++    GPU_link(mat, "set_value", GPU_constant(&values[i]), &out[i].link);
++  }
++  return 1;
++}
++
++}  // namespace nodes::node_shader_leaks_cc
++
++void register_node_type_sh_leaks()
++{
++  namespace file_ns = nodes::node_shader_leaks_cc;
++
++  static bke::bNodeType ntype;
++
++  sh_node_type_base(&ntype, "ShaderNodeLeaks"_ustr);
++  ntype.ui_name = "Leaks";
++  ntype.ui_description = "Streaks running down steep faces and from under overhangs and ledges: rain streaks, rust and water stains. Cycles only";
++  ntype.nclass = NODE_CLASS_INPUT;
++  ntype.declare = file_ns::node_declare;
++  ntype.draw_buttons = file_ns::node_shader_buts_leaks;
++  ntype.initfunc = file_ns::node_shader_init_leaks;
++  ntype.gpu_fn = file_ns::node_shader_gpu_leaks;
++
++  bke::node_register_type(ntype);
++}
++
++}  // namespace blender
+diff --git a/source/blender/nodes/shader/nodes/node_shader_thickness_mask.cc b/source/blender/nodes/shader/nodes/node_shader_thickness_mask.cc
+new file mode 100644
+index 00000000..af36008e
+--- /dev/null
++++ b/source/blender/nodes/shader/nodes/node_shader_thickness_mask.cc
+@@ -0,0 +1,82 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/** \file
++ * \ingroup shdnodes
++ */
++
++#include "node_shader_util.hh"
++
++#include "UI_interface_layout.hh"
++#include "UI_resources.hh"
++
++namespace blender {
++
++namespace nodes::node_shader_thickness_mask_cc {
++
++static void node_declare(NodeDeclarationBuilder &b)
++{
++  b.add_input<decl::Float>("Distance"_ustr)
++      .default_value(0.5f)
++      .min(0.0f)
++      .max(100.0f)
++      .subtype(PROP_DISTANCE)
++      .description("Thickness that counts as fully thick");
++  b.add_input<decl::Float>("Contrast"_ustr)
++      .default_value(0.0f)
++      .min(0.0f)
++      .max(1.0f)
++      .subtype(PROP_FACTOR)
++      .description("Pushes the result towards thin or thick");
++  b.add_input<decl::Vector>("Normal"_ustr).min(-1.0f).max(1.0f).hide_value();
++  b.add_output<decl::Float>("Thickness"_ustr).description("0 thin, 1 at least as thick as the distance");
++  b.add_output<decl::Float>("Thin"_ustr).description("1 minus Thickness");
++}
++
++static void node_shader_buts_thickness_mask(ui::Layout &layout, bContext * /*C*/, PointerRNA *ptr)
++{
++  layout.prop(ptr, "samples", ui::ITEM_R_SPLIT_EMPTY_NAME, std::nullopt, ICON_NONE);
++}
++
++static void node_shader_init_thickness_mask(bNodeTree * /*ntree*/, bNode *node)
++{
++  node->custom1 = 8; /* samples */
++  node->custom2 = 0;
++}
++
++static int node_shader_gpu_thickness_mask(GPUMaterial *mat,
++                                             bNode * /*node*/,
++                                             bNodeExecData * /*execdata*/,
++                                             GPUNodeStack * /*in*/,
++                                             GPUNodeStack *out)
++{
++  /* Ray traced in Cycles only: EEVEE gets the neutral value. */
++  static const float values[] = {1.0f, 0.0f};
++  for (int i = 0; i < 2; i++) {
++    GPU_link(mat, "set_value", GPU_constant(&values[i]), &out[i].link);
++  }
++  return 1;
++}
++
++}  // namespace nodes::node_shader_thickness_mask_cc
++
++void register_node_type_sh_thickness_mask()
++{
++  namespace file_ns = nodes::node_shader_thickness_mask_cc;
++
++  static bke::bNodeType ntype;
++
++  sh_node_type_base(&ntype, "ShaderNodeThicknessMask"_ustr);
++  ntype.ui_name = "Thickness";
++  ntype.ui_description = "Thickness of the object behind the surface, from rays towards the inside: thin parts for translucency, wax, leaves or worn thin edges. Cycles only";
++  ntype.nclass = NODE_CLASS_INPUT;
++  ntype.declare = file_ns::node_declare;
++  ntype.draw_buttons = file_ns::node_shader_buts_thickness_mask;
++  ntype.initfunc = file_ns::node_shader_init_thickness_mask;
++  ntype.gpu_fn = file_ns::node_shader_gpu_thickness_mask;
++
++  bke::node_register_type(ntype);
++}
++
++}  // namespace blender
