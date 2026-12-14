@@ -262,10 +262,10 @@ index 3a0f407c..7e4a7781 100644
  /* Padding for struct alignment. */
 diff --git a/intern/cycles/kernel/svm/surface_mask.h b/intern/cycles/kernel/svm/surface_mask.h
 new file mode 100644
-index 00000000..1dfa2792
+index 00000000..f8b97eda
 --- /dev/null
 +++ b/intern/cycles/kernel/svm/surface_mask.h
-@@ -0,0 +1,418 @@
+@@ -0,0 +1,468 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -273,11 +273,12 @@ index 00000000..1dfa2792
 +/* Surface masks for texturing, computed from the geometry at render time (no baking):
 + * edges, cavities, thickness, dirt / wear and leaks (streaks under overhangs).
 + *
-+ * - Edges: how much the normal bends within the width, from the bevel normal, gated by convexity.
++ * - Edges: distance to the edge from rays parallel to the face, under it (convex) or above it
++ *   (concave), so the mask is exactly as wide as asked and ignores the facets of smooth meshes.
 + * - Cavities: occlusion within a short distance, each hit weighted by how close it is.
 + * - Thickness: mean distance through the object along rays towards the inside.
 + * - Leaks: vertical streaks (noise stretched along gravity) on steep faces and under overhangs,
-+ *   which are found with rays going up.
++ *   which are found with rays going up. The source sets how much of the pattern shows.
 + *
 + * All masks are shaped by an amount (threshold), a sharpness and a noise breakup in object
 + * space, so they stay on the object. Rays other than camera rays use a quarter of the samples. */
@@ -352,8 +353,8 @@ index 00000000..1dfa2792
 +  return isect.t;
 +}
 +
-+/* Cosine weighted rays around N. Mean of (1 - t / max_dist), so close geometry counts more:
-+ * 0 open, about 0.5 at the bottom of a right-angled crease. With `inside`, rays go along -N
++/* Cosine weighted rays around N. Mean of (1 - (t / max_dist)^2), so close geometry counts more:
++ * 0 open, 0.5 at the bottom of a right-angled crease, about 0.24 at a quarter of max_dist from it. With `inside`, rays go along -N
 + * and the result is the mean distance through the object divided by max_dist instead. */
 +ccl_device float surface_mask_rays(KernelGlobals kg,
 +                                   ConstIntegratorState state,
@@ -390,28 +391,75 @@ index 00000000..1dfa2792
 +      D -= 2.0f * below * Ng;
 +    }
 +    const float t = surface_mask_trace(kg, sd, sd->P, D, max_dist, only_local);
-+    sum += inside ? t / max_dist : 1.0f - t / max_dist;
++    sum += inside ? t / max_dist : 1.0f - sqr(t / max_dist);
 +  }
 +  return sum / float(num_samples);
 +}
 +
-+/* How much the normal bends within the radius: 1 - dot(bevel normal, normal), normalized so a
-+ * sharp right angle reaches 1 at the edge. */
-+ccl_device float surface_mask_curvature(KernelGlobals kg,
-+                                        ConstIntegratorState state,
-+                                        ccl_private ShaderData *sd,
-+                                        const float radius,
-+                                        const int num_samples)
++/* Distance to an edge, as 1 at the edge falling linearly to 0 at `width`.
++ *
++ * Rays run parallel to the face from a point below it (convex edges) or above it (concave
++ * edges, `concave`) in evenly spread directions; the closest exit through the surface is the
++ * distance to the edge. The depth is half the width (less in thin parts), so gentle bends such as
++ * the facets of a low-poly smooth-shaded mesh are not edges: a ray at depth h leaves a bend of
++ * angle a about h / tan(a) beyond it, at 22.5 degrees past the width. Surfaces curving with a
++ * radius below the width count as edges. */
++ccl_device float surface_mask_edge(KernelGlobals kg,
++                                   ConstIntegratorState state,
++                                   const ccl_private ShaderData *sd,
++                                   const float width,
++                                   const int num_samples,
++                                   const bool concave)
 +{
-+  if (!(radius > 0.0f) || num_samples < 1) {
++  if (!(width > 0.0f) || num_samples < 1) {
 +    return 0.0f;
 +  }
-+#  ifdef __KERNEL_OPTIX__
-+  const float3 bevel_N = optixDirectCall<float3>(1, kg, state, sd, radius, num_samples);
-+#  else
-+  const float3 bevel_N = svm_bevel(kg, state, sd, radius, num_samples);
-+#  endif
-+  return saturatef((1.0f - dot(bevel_N, sd->N)) / 0.29f);
++  /* Geometric normal: the rays must be parallel to the actual face. */
++  float3 Ng = sd->Ng;
++  if (sd->runtime_flag & SR_BACKFACING) {
++    Ng = -Ng;
++  }
++  const float3 side = concave ? Ng : -Ng;
++  float depth = 0.5f * width;
++  if (!concave) {
++    /* Stay inside thin parts: at most a bit under half their thickness. */
++    const float thickness = surface_mask_trace(kg, sd, sd->P, -Ng, width, true);
++    depth = fminf(depth, 0.45f * thickness);
++  }
++  const float3 origin = sd->P + side * depth;
++
++  float3 T;
++  float3 B;
++  make_orthonormals(Ng, &T, &B);
++
++  RNGState rng_state;
++  path_state_rng_load(state, &rng_state);
++  const float offset = path_branched_rng_1D(kg, &rng_state, 0, 1, PRNG_SURFACE_BEVEL);
++
++  Ray ray;
++  ray.P = origin;
++  ray.tmin = 0.0f;
++  ray.time = sd->time;
++  /* The ray starts off the surface: the own triangle may be hit where the face ends. */
++  ray.self.object = OBJECT_NONE;
++  ray.self.prim = PRIM_NONE;
++  ray.self.light_object = OBJECT_NONE;
++  ray.self.light_prim = PRIM_NONE;
++  ray.dP = differential_zero_compact();
++  ray.dD = differential_zero_compact();
++
++  float closest = width;
++  for (int sample = 0; sample < num_samples; sample++) {
++    const float angle = M_2PI_F * (float(sample) + offset) / float(num_samples);
++    ray.D = T * cosf(angle) + B * sinf(angle);
++    ray.tmax = closest;
++    LocalIntersection local_isect;
++    scene_intersect_local(kg, &ray, &local_isect, sd->object, nullptr, 1);
++    if (local_isect.num_hits > 0) {
++      closest = fminf(closest, local_isect.hits[0].t);
++    }
++  }
++  return 1.0f - closest / width;
 +}
 +
 +/* Upward rays in a narrow cone from just off the surface: 1 right under an overhang, fading to
@@ -539,11 +587,9 @@ index 00000000..1dfa2792
 +      switch (type) {
 +        case SURFACE_MASK_EDGE: {
 +          const float width = stack_load(stack, node.in[0]);
-+          float curvature = surface_mask_curvature(kg, state, sd, width, samples);
-+          if (!(node.flags & SURFACE_MASK_CONCAVE) && curvature > 0.0f) {
-+            const float occ = surface_mask_rays(
-+                kg, state, sd, N, width * 2.0f, samples, true, false);
-+            curvature *= 1.0f - smoothstep(0.03f, 0.2f, occ);
++          float curvature = surface_mask_edge(kg, state, sd, width, samples, false);
++          if (node.flags & SURFACE_MASK_CONCAVE) {
++            curvature = fmaxf(curvature, surface_mask_edge(kg, state, sd, width, samples, true));
 +          }
 +          const float breakup = stack_load(stack, node.in[3]);
 +          const float noise = (breakup > 0.0f) ?
@@ -617,8 +663,7 @@ index 00000000..1dfa2792
 +
 +          /* Wear: convex edges. The cavity rays tell convex from concave. */
 +          const float edge_width = stack_load(stack, node.in[7]);
-+          float edge = surface_mask_curvature(kg, state, sd, edge_width, samples);
-+          edge *= 1.0f - smoothstep(0.05f, 0.25f, occ);
++          const float edge = surface_mask_edge(kg, state, sd, edge_width, samples, false);
 +          const float wear_noise = (breakup > 0.0f) ?
 +                                       surface_mask_noise(P_obj + seed_offset +
 +                                                              make_float3(41.3f, 17.9f, 5.2f),
@@ -652,19 +697,24 @@ index 00000000..1dfa2792
 +            }
 +            source = saturatef(w_steep + w_overhang * overhang);
 +          }
++          /* The source sets how much of the streak pattern shows (thicker and more streaks right
++           * under an overhang, thinning out below it), not how bright it is. */
 +          float raw = 0.0f;
-+          if (source * steep > 0.0f) {
-+            raw = surface_mask_streaks(P_obj,
-+                                       up_obj,
-+                                       stack_load(stack, node.in[1]),
-+                                       stack_load(stack, node.in[2]),
-+                                       stack_load(stack, node.in[3]),
-+                                       stack_load(stack, node.in[4]),
-+                                       stack_load(stack, node.in[9])) *
-+                  source * steep;
++          out0 = 0.0f;
++          const float coverage = saturatef(source * steep) * saturatef(stack_load(stack, node.in[0]));
++          if (coverage > 0.0f) {
++            const float streak = surface_mask_streaks(P_obj,
++                                                      up_obj,
++                                                      stack_load(stack, node.in[1]),
++                                                      stack_load(stack, node.in[2]),
++                                                      stack_load(stack, node.in[3]),
++                                                      stack_load(stack, node.in[4]),
++                                                      stack_load(stack, node.in[9]));
++            raw = streak * source * steep;
++            const float soft = mix(0.5f, 0.01f, saturatef(stack_load(stack, node.in[8])));
++            const float t = 1.0f - coverage;
++            out0 = smoothstep(t, t + soft, streak) * saturatef(coverage * 8.0f);
 +          }
-+          out0 = surface_mask_shape(
-+              raw, stack_load(stack, node.in[0]), stack_load(stack, node.in[8]), 0.0f, 0.5f);
 +          out1 = raw;
 +          break;
 +        }

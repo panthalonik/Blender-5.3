@@ -178,7 +178,7 @@ cyl_dir = Vector((4.0 + 2.6, -6.0, 0.0)).normalized()
 CYL_SIDE = [tuple(Vector((-2.6, 0, z)) + cyl_dir.copy() * 0.6) for z in (0.4, 0.75, 1.1)]
 CYL_RIM = tuple(Vector((-2.6, 0, 1.5)) + cyl_dir * 0.585)
 # The rim pixel is close to the cylinder top's silhouette: look at it from the top face side.
-CYL_RIM_TOP = tuple(Vector((-2.6, 0, 1.5)) + cyl_dir * 0.56)
+CYL_RIM_TOP = tuple(Vector((-2.6, 0, 1.5)) + cyl_dir * 0.575)
 
 sc, cam = build_scene()
 mat, em = mask_material()
@@ -232,7 +232,7 @@ check(at(sc, cam, img_cc, CORNER) > at(sc, cam, img, CORNER) + 0.2,
 mat.node_tree.nodes.remove(edge)
 
 # Cavity Mask -----------------------------------------------------------------------------------
-cav = node(mat, "ShaderNodeCavityMask", **{"Breakup": 0.0})
+cav = node(mat, "ShaderNodeCavityMask", **{"Breakup": 0.0, "Distance": 0.3})
 show(mat, em, cav, "Mask")
 img, t_cav = render(sc, "cavity_mask")
 sheets["Cavity Mask"] = img
@@ -244,7 +244,7 @@ check(region(sc, cam, img, CYL_SIDE) < 0.05, "no false cavities on the low-poly 
 show(mat, em, cav, "Occlusion")
 img_o, _ = render(sc, "cavity_occlusion")
 check(at(sc, cam, img_o, CORNER) > at(sc, cam, img_o, FLAT) + 0.2, "Occlusion is high in the corner")
-cav.inputs["Distance"].default_value = 0.4
+cav.inputs["Distance"].default_value = 0.8
 show(mat, em, cav, "Mask")
 img_d, _ = render(sc, "cavity_mask_distance")
 check(img_d.mean() > img.mean(), "a larger Distance finds more cavity")
@@ -265,7 +265,8 @@ check(abs(at(sc, cam, img_t, PLATE) - (1.0 - t_p)) < 0.05, "Thin = 1 - Thickness
 mat.node_tree.nodes.remove(th)
 
 # Dirt / Wear -----------------------------------------------------------------------------------
-dw = node(mat, "ShaderNodeDirtWear", **{"Breakup": 0.0, "Ground": 0.0, "Top Dust": 0.0})
+dw = node(mat, "ShaderNodeDirtWear", **{"Breakup": 0.0, "Ground": 0.0, "Top Dust": 0.0,
+                                         "Cavity Distance": 0.3})
 show(mat, em, dw, "Dirt")
 img, t_dw = render(sc, "dirt_cavity")
 check(at(sc, cam, img, CORNER) > at(sc, cam, img, FLAT) + 0.3, "Dirt collects in the groove")
