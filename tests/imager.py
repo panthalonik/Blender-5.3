@@ -326,24 +326,13 @@ def save_views(name):
         dt = time.time() - t
         out = srgb_encode(load_pixels(path))
         res[preset] = out
-        ref = srgb_encode(imager(gamut_compress(linear), **ref_params(vs.imager)))
+        # imager() applies the gamut compression itself, like the transform in Blender.
+        ref = srgb_encode(imager(linear, **ref_params(vs.imager)))
         d = np.abs(out - ref) * 255
         # OpenColorIO's CPU path uses a fast log2 for the shaper: small errors next to the
         # steepest parts of the LUT (bright neon), invisible elsewhere.
         far = (d.max(axis=-1) > 4.0).mean() * 100
-        if far >= 0.5 and preset == "NATURAL":
-            # Where does it differ? Compare with the reference without gamut compression too.
-            ref_nogc = srgb_encode(imager(np.maximum(linear, 0), **ref_params(vs.imager)))
-            dn = np.abs(out - ref_nogc) * 255
-            print(f"  without gamut compression in the reference: mean {dn.mean():.3f}, "
-                  f"over 4/255: {(dn.max(axis=-1) > 4).mean() * 100:.3f}%")
-            flat = d.max(axis=-1).ravel()
-            for i in np.argsort(flat)[-6:]:
-                y, x = divmod(int(i), d.shape[1])
-                print(f"  px {x},{y} linear {np.round(linear[y, x], 4)} out {np.round(out[y, x], 3)} "
-                      f"ref {np.round(ref[y, x], 3)} ref_nogc {np.round(ref_nogc[y, x], 3)}")
-            save_png(np.clip(d / 16.0, 0, 1)[::-1], f"{name}_diff")
-        check(d.max() <= 12.0 and d.mean() <= 0.6 and far < 0.5,
+        check(d.max() <= 8.0 and d.mean() <= 0.5 and far < 0.5,
               f"{name} {preset}: matches the reference, max {d.max():.2f}/255, "
               f"mean {d.mean():.3f}/255, over 4/255: {far:.3f}% ({dt:.2f} s)")
     bw = res["BLACK_WHITE"]
