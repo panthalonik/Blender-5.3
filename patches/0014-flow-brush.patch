@@ -1,9 +1,9 @@
 diff --git a/scripts/addons_core/paint_flow_brush/__init__.py b/scripts/addons_core/paint_flow_brush/__init__.py
 new file mode 100644
-index 00000000..c4a8a395
+index 00000000..38f72630
 --- /dev/null
 +++ b/scripts/addons_core/paint_flow_brush/__init__.py
-@@ -0,0 +1,816 @@
+@@ -0,0 +1,817 @@
 +# SPDX-FileCopyrightText: 2026 Blender Authors
 +#
 +# SPDX-License-Identifier: GPL-2.0-or-later
@@ -342,8 +342,8 @@ index 00000000..c4a8a395
 +
 +    def _ray(self, context, x, y):
 +        from bpy_extras import view3d_utils
-+        region = context.region
-+        rv3d = context.region_data
++        region = self.region
++        rv3d = self.rv3d
 +        o = view3d_utils.region_2d_to_origin_3d(region, rv3d, (x, y))
 +        d = view3d_utils.region_2d_to_vector_3d(region, rv3d, (x, y))
 +        hit = self.surf.bvh.ray_cast(o, d)
@@ -394,6 +394,7 @@ index 00000000..c4a8a395
 +        npx = self.canvas.w * self.canvas.h
 +        self.write_interval = 0.08 if npx <= 2048 * 2048 else 0.25
 +        self.region = context.region
++        self.rv3d = context.region_data
 +        self._spawn(context, 1)
 +        wm = context.window_manager
 +        self.timer = wm.event_timer_add(1.0 / 60.0, window=context.window)
@@ -439,7 +440,7 @@ index 00000000..c4a8a395
 +            self.canvas.composite(self.value, 1.0, s.grain)
 +            self.canvas.write()
 +            self.last_write = time.perf_counter()
-+        context.area.tag_redraw()
++        self.region.tag_redraw()
 +
 +    def modal(self, context, event):
 +        if event.type == 'TIMER':
@@ -459,7 +460,7 @@ index 00000000..c4a8a395
 +                self.emit_acc += self.s.drag_rate * moved / max(self.s.radius, 1)
 +            self.mx, self.my = nx, ny
 +            self.pressure = event.pressure if event.pressure > 0.0 else 1.0
-+            _cursor.update(region=context.region.as_pointer(), x=nx, y=ny)
++            _cursor.update(region=self.region.as_pointer(), x=nx, y=ny)
 +        elif event.type == 'LEFTMOUSE' and event.value == 'RELEASE':
 +            self.emitting = False
 +        elif event.type in {'ESC', 'RIGHTMOUSE'} and event.value == 'PRESS':
