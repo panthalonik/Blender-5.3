@@ -244,6 +244,22 @@ referencyjna kończy się pół teksela wcześniej).
   - Maluje do obrazu z aktywnego slotu Texture Paint (lub obrazu Single Image) po aktywnej mapie UV
     slotu; przechodzi przez szwy UV. Na siatce 1 mln trójkątów pierwsze pociągnięcie przygotowuje
     powierzchnię ok. 1 s, kolejne korzystają z cache; tekstura 4K odświeża się na żywo.
+- **Contact Blend (Cycles).** Material Properties → panel **Contact Blend** (checkbox w nagłówku). Obiekt z tym
+  materiałem przy styku z innymi obiektami przejmuje ich materiał, liczony w miejscu styku z ich własnymi
+  współrzędnymi tekstur (UV, Object), więc przecinające się skały albo kamień w terenie nie mają ostrej linii.
+  Bez węzłów w drzewku.
+  - **Blend With:** tylko materiały z włączonym Contact Blend (domyślnie, np. skały i teren, ale nie woda),
+    ten sam materiał, albo wszystkie powierzchnie.
+  - **Priority:** wyższy oddaje swój materiał niższemu i sam się nie miesza (teren wyżej niż kamienie);
+    równe spotykają się w połowie.
+  - **Width** (zasięg przejścia), **Sharpness**, **Breakup** + Scale (poszarpany brzeg), **Normal Blend**
+    (wygładza załamanie światła na styku), **Samples**, **Indirect** (Full / Reduced / Off: jakość w
+    odbiciach i świetle odbitym; to, co widzi kamera, zawsze w pełnej jakości).
+  - Każda próbka renderu używa jednego z dwóch materiałów (z prawdopodobieństwem przejścia), średnia daje
+    przejście: w strefie styku przy małej liczbie próbek widać ziarno, które znika z próbkami / denoiserem.
+  - Materiały z Contact Blend idą przez wariant kernela ray-trace (jak Bevel/AO); inne materiały i sceny
+    bez tej opcji działają bez zmian. Tylko Cycles; displacement sąsiada się nie przenosi, sylwetka
+    przecięcia zostaje (zmienia się cieniowanie, nie geometria).
 - **Undo sculptu na multires:** cofnięcie tuż po pociągnięciu czeka na spakowanie danych (wcześniej mogło nic
   nie cofnąć). Zmienna środowiskowa `BLENDER_SCULPT_TIMING=1` (np. `tools/blender_sculpt_timing.bat` z gałęzi
   `investigate-holes`) wypisuje w konsoli czasy undo, normalnych i buforów GPU sculptu.

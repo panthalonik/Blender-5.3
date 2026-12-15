@@ -1,0 +1,658 @@
+diff --git a/intern/cycles/blender/addon/properties.py b/intern/cycles/blender/addon/properties.py
+index 064f9ddb..6e99e370 100644
+--- a/intern/cycles/blender/addon/properties.py
++++ b/intern/cycles/blender/addon/properties.py
+@@ -1683,6 +1683,99 @@ class CyclesMaterialSettings(bpy.types.PropertyGroup):
+         update=update_heightfield,
+     )
+ 
++    # Contact Blend (custom build), see intern/cycles/kernel/integrator/contact_blend.h.
++    use_contact_blend: BoolProperty(
++        name="Contact Blend",
++        description="Near the objects this material touches, take on their material, so "
++                    "intersecting rocks or a rock in a terrain blend without a hard seam. "
++                    "Each render sample uses one of the materials, they average out to the blend",
++        default=False,
++        update=update_heightfield,
++    )
++    contact_blend_with: EnumProperty(
++        name="Blend With",
++        description="Which touching surfaces the material blends with",
++        items=(
++            ('CONTACT', "Contact Blend Materials",
++             "Only materials that have Contact Blend enabled too (for example rocks and a terrain, "
++             "but not water or glass)", 0),
++            ('SAME', "Same Material", "Only objects with this same material", 1),
++            ('ALL', "All Surfaces", "Any surface it touches", 2),
++        ),
++        default='CONTACT',
++        update=update_heightfield,
++    )
++    contact_width: FloatProperty(
++        name="Width",
++        description="Distance from the contact over which the materials blend",
++        default=0.1,
++        min=0.0, soft_max=2.0,
++        subtype='DISTANCE',
++        precision=3,
++        update=update_heightfield,
++    )
++    contact_sharpness: FloatProperty(
++        name="Sharpness",
++        description="Soft gradient at 0, a sharp border in the middle of the width at 1",
++        default=0.3,
++        min=0.0, max=1.0,
++        subtype='FACTOR',
++        update=update_heightfield,
++    )
++    contact_breakup: FloatProperty(
++        name="Breakup",
++        description="Break the border of the blend up with noise",
++        default=0.5,
++        min=0.0, max=1.0,
++        subtype='FACTOR',
++        update=update_heightfield,
++    )
++    contact_breakup_scale: FloatProperty(
++        name="Breakup Scale",
++        description="Scale of the breakup noise, in object space",
++        default=10.0,
++        min=0.0, soft_max=100.0,
++        update=update_heightfield,
++    )
++    contact_normal_blend: FloatProperty(
++        name="Normal Blend",
++        description="Turn the shading normals towards the other surface near the contact, "
++                    "which hides the crease in the lighting",
++        default=0.5,
++        min=0.0, max=1.0,
++        subtype='FACTOR',
++        update=update_heightfield,
++    )
++    contact_priority: IntProperty(
++        name="Priority",
++        description="The material with the higher priority gives its material to the lower one "
++                    "and does not blend itself (terrain higher than rocks). Equal priorities meet "
++                    "halfway",
++        default=0,
++        min=-100, max=100,
++        update=update_heightfield,
++    )
++    contact_samples: IntProperty(
++        name="Samples",
++        description="Rays looking for touching objects at each shading point, more is smoother "
++                    "and slower",
++        default=8,
++        min=1, max=64,
++        update=update_heightfield,
++    )
++    contact_indirect: EnumProperty(
++        name="Indirect",
++        description="Contact Blend in reflections, refractions and bounced light",
++        items=(
++            ('FULL', "Full", "Same quality as seen by the camera (sharp mirror reflections, clear "
++             "water or glass)", 0),
++            ('REDUCED', "Reduced", "A quarter of the samples, hard to tell apart in most scenes", 1),
++            ('OFF', "Off", "Only in what the camera sees directly, the fastest", 2),
++        ),
++        default='REDUCED',
++        update=update_heightfield,
++    )
++
+     @classmethod
+     def register(cls):
+         bpy.types.Material.cycles = PointerProperty(
+diff --git a/intern/cycles/blender/addon/ui.py b/intern/cycles/blender/addon/ui.py
+index 3892a577..d7343a21 100644
+--- a/intern/cycles/blender/addon/ui.py
++++ b/intern/cycles/blender/addon/ui.py
+@@ -2281,6 +2281,41 @@ def heightfield_status(mat):
+     return None, "Too many nodes before the Height"
+ 
+ 
++class CYCLES_MATERIAL_PT_contact_blend(CyclesButtonsPanel, Panel):
++    bl_label = "Contact Blend"
++    bl_context = "material"
++    bl_options = {'DEFAULT_CLOSED'}
++
++    @classmethod
++    def poll(cls, context):
++        mat = context.material
++        return mat and (not mat.grease_pencil) and CyclesButtonsPanel.poll(context)
++
++    def draw_header(self, context):
++        self.layout.prop(context.material.cycles, "use_contact_blend", text="")
++
++    def draw(self, context):
++        layout = self.layout
++        layout.use_property_split = True
++        layout.use_property_decorate = False
++
++        cmat = context.material.cycles
++        col = layout.column()
++        col.active = cmat.use_contact_blend
++        col.prop(cmat, "contact_blend_with")
++        col.prop(cmat, "contact_priority")
++        col.separator()
++        col.prop(cmat, "contact_width")
++        col.prop(cmat, "contact_sharpness")
++        sub = col.column(align=True)
++        sub.prop(cmat, "contact_breakup")
++        sub.prop(cmat, "contact_breakup_scale", text="Scale")
++        col.prop(cmat, "contact_normal_blend")
++        col.separator()
++        col.prop(cmat, "contact_samples")
++        col.prop(cmat, "contact_indirect")
++
++
+ class CYCLES_MATERIAL_PT_heightfield(CyclesButtonsPanel, Panel):
+     bl_label = "Ray-Traced Heightfield"
+     bl_context = "material"
+@@ -2943,6 +2978,7 @@ classes = (
+     CYCLES_MATERIAL_PT_settings,
+     CYCLES_MATERIAL_PT_settings_surface,
+     CYCLES_MATERIAL_PT_settings_volume,
++    CYCLES_MATERIAL_PT_contact_blend,
+     CYCLES_MATERIAL_PT_heightfield,
+     CYCLES_RENDER_PT_bake,
+     CYCLES_RENDER_PT_bake_influence,
+diff --git a/intern/cycles/blender/shader.cpp b/intern/cycles/blender/shader.cpp
+index 0b778bae..e9dedc70 100644
+--- a/intern/cycles/blender/shader.cpp
++++ b/intern/cycles/blender/shader.cpp
+@@ -2039,6 +2039,16 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
+       shader->set_volume_step_rate(get_float(cmat, "volume_step_rate"));
+       shader->set_displacement_method(get_displacement_method(b_mat));
+       sync_heightfield(scene, shader, graph.get(), cmat);
++      shader->set_use_contact_blend(get_boolean(cmat, "use_contact_blend"));
++      shader->set_contact_blend_with(get_enum(cmat, "contact_blend_with"));
++      shader->set_contact_width(get_float(cmat, "contact_width"));
++      shader->set_contact_sharpness(get_float(cmat, "contact_sharpness"));
++      shader->set_contact_breakup(get_float(cmat, "contact_breakup"));
++      shader->set_contact_breakup_scale(get_float(cmat, "contact_breakup_scale"));
++      shader->set_contact_normal_blend(get_float(cmat, "contact_normal_blend"));
++      shader->set_contact_priority(get_int(cmat, "contact_priority"));
++      shader->set_contact_samples(get_int(cmat, "contact_samples"));
++      shader->set_contact_indirect(get_enum(cmat, "contact_indirect"));
+ 
+       shader->set_graph(std::move(graph));
+ 
+diff --git a/intern/cycles/kernel/CMakeLists.txt b/intern/cycles/kernel/CMakeLists.txt
+index e822db9e..0021403a 100644
+--- a/intern/cycles/kernel/CMakeLists.txt
++++ b/intern/cycles/kernel/CMakeLists.txt
+@@ -188,6 +188,7 @@ set(SRC_KERNEL_FILM_HEADERS
+ )
+ 
+ set(SRC_KERNEL_INTEGRATOR_HEADERS
++  integrator/contact_blend.h
+   integrator/displacement_shader.h
+   integrator/init_from_bake.h
+   integrator/init_from_camera.h
+diff --git a/intern/cycles/kernel/integrator/contact_blend.h b/intern/cycles/kernel/integrator/contact_blend.h
+new file mode 100644
+index 00000000..13a90e93
+--- /dev/null
++++ b/intern/cycles/kernel/integrator/contact_blend.h
+@@ -0,0 +1,281 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: Apache-2.0 */
++
++/* Contact Blend (custom build).
++ *
++ * A material with Contact Blend takes on the material of the objects it touches, near the
++ * contact: rocks pushed into each other or into a terrain lose the hard seam.
++ *
++ * - A few rays from the shading point find the closest other object within the width.
++ * - The blend factor falls off with the distance to it, shaped by sharpness and a noise breakup.
++ * - Each render sample picks one of the two materials, the neighbor's with the probability of
++ *   the factor, so only one shader is evaluated per sample and the samples average to the blend.
++ *   The neighbor's shader runs at the point the ray hit, with its own texture coordinates, so
++ *   it continues what that object shows right there.
++ * - The shading normals of either material are turned towards the neighbor's normal near the
++ *   contact, which hides the crease in the lighting.
++ *
++ * It runs only in the ray tracing variant of the surface kernel, which materials with Contact
++ * Blend are sorted into, so other materials and scenes are unchanged. */
++
++#pragma once
++
++#include "kernel/bvh/bvh.h"
++#include "kernel/geom/shader_data.h"
++#include "kernel/integrator/state.h"
++#include "kernel/sample/mapping.h"
++#include "kernel/svm/fractal_noise.h"
++
++CCL_NAMESPACE_BEGIN
++
++enum ContactBlendWith {
++  /* Only materials that have Contact Blend themselves. */
++  CONTACT_BLEND_WITH_CONTACT = 0,
++  /* Only the same material. */
++  CONTACT_BLEND_WITH_SAME = 1,
++  /* Any surface. */
++  CONTACT_BLEND_WITH_ALL = 2,
++};
++
++enum ContactBlendIndirect {
++  CONTACT_BLEND_INDIRECT_FULL = 0,
++  CONTACT_BLEND_INDIRECT_REDUCED = 1,
++  CONTACT_BLEND_INDIRECT_OFF = 2,
++};
++
++ccl_device_inline uint contact_blend_options(const int samples,
++                                             const int indirect,
++                                             const int blend_with)
++{
++  return uint(clamp(samples, 0, 255)) | (uint(indirect & 3) << 8) |
++         (uint(blend_with & 3) << 16);
++}
++
++/* Result of looking for a neighbor. */
++struct ContactBlend {
++  /* Ray and hit of the closest neighbor. */
++  Ray ray;
++  Intersection isect;
++  /* Probability of using the neighbor's material. */
++  float factor;
++  /* Shading normal to light with, between the own and the neighbor's normal. */
++  float3 N;
++  /* Own normal before shading, normals of the closures are turned from it to N. */
++  float3 N_own;
++};
++
++/* Rotate v by the rotation that takes unit vector `from` to unit vector `to`. */
++ccl_device_inline float3 contact_blend_rotate(const float3 v, const float3 from, const float3 to)
++{
++  const float c = dot(from, to);
++  if (c > 0.99999f || c < -0.95f) {
++    return v;
++  }
++  const float3 k = cross(from, to);
++  return v * c + cross(k, v) + k * (dot(k, v) / (1.0f + c));
++}
++
++ccl_device_inline void contact_blend_rotate_closures(ccl_private ShaderData *sd,
++                                                     const float3 from,
++                                                     const float3 to)
++{
++  for (int i = 0; i < sd->num_closure; i++) {
++    ccl_private ShaderClosure *sc = &sd->closure[i];
++    if (CLOSURE_IS_BSDF_OR_BSSRDF(sc->type)) {
++      sc->N = safe_normalize(contact_blend_rotate(sc->N, from, to));
++    }
++  }
++}
++
++/* Smooth normal of a triangle hit, facing the side the ray came from. */
++ccl_device_inline float3 contact_blend_hit_normal(KernelGlobals kg,
++                                                  const ccl_private Intersection *isect,
++                                                  const float3 D)
++{
++  float3 P[3];
++  triangle_vertices(kg, isect->object, isect->prim, P);
++  float3 Ng = cross(P[1] - P[0], P[2] - P[0]);
++  const int object_flag = kernel_data_fetch(object_flag, isect->object);
++  float3 N = Ng;
++  const int shader = kernel_data_fetch(tri_shader, isect->prim);
++  if (shader & SHADER_SMOOTH_NORMAL) {
++    N = triangle_smooth_normal(kg, Ng, isect->object, object_flag, isect->prim, isect->u, isect->v);
++  }
++  if (!(object_flag & SD_OBJECT_TRANSFORM_APPLIED)) {
++    const Transform itfm = object_fetch_transform(kg, isect->object, OBJECT_INVERSE_TRANSFORM);
++    N = transform_direction_transposed(&itfm, N);
++  }
++  N = safe_normalize(N);
++  return (dot(N, D) > 0.0f) ? -N : N;
++}
++
++/* Look for another object close to the shading point. Returns false when there is none, or
++ * none to blend with. */
++template<typename ConstIntegratorGenericState>
++ccl_device bool contact_blend_find(KernelGlobals kg,
++                                   ConstIntegratorGenericState state,
++                                   const ccl_private ShaderData *sd,
++                                   ccl_private ContactBlend *cb)
++{
++  const KernelShader ks = kernel_data_fetch(shaders, (sd->shader & SHADER_MASK));
++  const float width = ks.contact_width;
++  const uint options = uint(ks.contact_options);
++  int samples = int(options & 0xFFu);
++  const int indirect = int((options >> 8) & 3u);
++  const int blend_with = int((options >> 16) & 3u);
++  if (!(width > 0.0f) || samples <= 0 || sd->object == OBJECT_NONE ||
++      !(sd->type & PRIMITIVE_TRIANGLE))
++  {
++    return false;
++  }
++  if (INTEGRATOR_STATE(state, path, bounce) > 0) {
++    if (indirect == CONTACT_BLEND_INDIRECT_OFF) {
++      return false;
++    }
++    if (indirect == CONTACT_BLEND_INDIRECT_REDUCED) {
++      samples = max(samples / 4, 1);
++    }
++  }
++
++  RNGState rng_state;
++  path_state_rng_load(state, &rng_state);
++
++  /* Rays over the hemisphere on the visible side, uniform so grazing directions along the
++   * surface, where a crossing object starts, are well covered. */
++  const float3 Ng = sd->Ng;
++  float3 T;
++  float3 B;
++  make_orthonormals(Ng, &T, &B);
++
++  Ray ray;
++  ray.P = sd->P;
++  ray.tmin = 0.0f;
++  ray.time = sd->time;
++  ray.self.object = sd->object;
++  ray.self.prim = sd->prim;
++  ray.self.light_object = OBJECT_NONE;
++  ray.self.light_prim = PRIM_NONE;
++  ray.dP = differential_zero_compact();
++  ray.dD = differential_zero_compact();
++
++  const int own_shader = sd->shader & SHADER_MASK;
++  const int own_priority = ks.contact_priority;
++  float best_t = width;
++  float best_weight = 0.0f;
++  bool found = false;
++
++  for (int sample = 0; sample < samples; sample++) {
++    const float2 rand = path_branched_rng_2D(kg, &rng_state, sample, samples, PRNG_SURFACE_AO);
++    const float z = rand.x;
++    const float r = safe_sqrtf(1.0f - z * z);
++    const float phi = M_2PI_F * rand.y;
++    ray.D = T * (r * cosf(phi)) + B * (r * sinf(phi)) + Ng * z;
++    ray.tmax = best_t;
++
++    Intersection isect;
++    if (!scene_intersect(kg, &ray, PATH_RAY_VISIBILITY_RAYCAST, &isect)) {
++      continue;
++    }
++    if (isect.object == sd->object || !(isect.type & PRIMITIVE_TRIANGLE)) {
++      continue;
++    }
++    const int shader = kernel_data_fetch(tri_shader, isect.prim) & SHADER_MASK;
++    const KernelShader nks = kernel_data_fetch(shaders, shader);
++    const bool has_contact = (nks.flags & SD_CONTACT_BLEND) != 0;
++    if (nks.flags & SD_HAS_ONLY_VOLUME) {
++      continue;
++    }
++    if (blend_with == CONTACT_BLEND_WITH_CONTACT && !has_contact) {
++      continue;
++    }
++    if (blend_with == CONTACT_BLEND_WITH_SAME && shader != own_shader) {
++      continue;
++    }
++    /* The higher priority gives its material to the lower one; equal priorities meet halfway. */
++    const int priority = has_contact ? nks.contact_priority : 0;
++    if (priority < own_priority) {
++      continue;
++    }
++    best_t = isect.t;
++    best_weight = (priority == own_priority) ? 0.5f : 1.0f;
++    cb->ray = ray;
++    cb->ray.tmax = isect.t;
++    cb->isect = isect;
++    found = true;
++  }
++  if (!found) {
++    return false;
++  }
++
++  /* Falloff with the distance, broken up by noise in object space. */
++  float raw = 1.0f - best_t / width;
++  const float breakup = ks.contact_breakup;
++  if (breakup > 0.0f) {
++    float3 P_obj = sd->P;
++    object_inverse_position_transform(kg, sd, &P_obj);
++    const float noise = noise_fbm(P_obj * ks.contact_breakup_scale, 4.0f, 0.5f, 2.0f, true);
++    const float n = saturatef((noise - 0.5f) * 3.0f + 0.5f);
++    raw *= mix(1.0f, 2.0f * n, saturatef(breakup));
++  }
++  const float sharp = saturatef(ks.contact_sharpness);
++  const float half = 0.5f * (1.0f - sharp) + 0.005f;
++  const float shape = smoothstep(0.5f - half, 0.5f + half, saturatef(raw));
++
++  cb->factor = shape * best_weight;
++  cb->N_own = sd->N;
++  const float3 Nb = contact_blend_hit_normal(kg, &cb->isect, cb->ray.D);
++  /* Halfway between both normals at the contact, so the lighting meets without a crease. */
++  const float w = 0.5f * saturatef(ks.contact_normal_blend) * shape;
++  cb->N = safe_normalize(sd->N * (1.0f - w) + Nb * w);
++  if (is_zero(cb->N)) {
++    cb->N = sd->N;
++  }
++  return true;
++}
++
++/* Header of ShaderData: everything before the closures. */
++struct ContactBlendSaved {
++  char data[sizeof(ShaderData) - sizeof(ShaderClosure) * MAX_CLOSURE];
++};
++
++/* Replace the shading point's geometry by the neighbor's hit, to evaluate its material there. */
++ccl_device_inline void contact_blend_enter(KernelGlobals kg,
++                                           ccl_private ShaderData *sd,
++                                           ccl_private ContactBlend *cb,
++                                           ccl_private ContactBlendSaved *saved)
++{
++  memcpy(saved, sd, sizeof(ContactBlendSaved));
++  const float3 wi_own = sd->wi;
++  const float3 N_own = sd->N;
++  shader_setup_from_ray(kg, sd, &cb->ray, &cb->isect);
++  /* View the neighbor from the direction the own point is viewed from, relative to its normal,
++   * for view dependent shading (Fresnel, Layer Weight). */
++  sd->wi = safe_normalize(contact_blend_rotate(wi_own, N_own, sd->N));
++  if (dot(sd->wi, sd->N) <= 0.0f) {
++    sd->wi = sd->N;
++  }
++  /* Its normal before shading: the closures are turned from it to the blended normal. */
++  cb->N_own = sd->N;
++}
++
++/* Back to the own geometry, keeping the closures of the neighbor's material. */
++ccl_device_inline void contact_blend_leave(ccl_private ShaderData *sd,
++                                           const ccl_private ContactBlendSaved *saved)
++{
++  const int num_closure = sd->num_closure;
++  const int num_closure_left = sd->num_closure_left;
++  const int runtime_flag = sd->runtime_flag;
++  const uint lcg_state = sd->lcg_state;
++  const Spectrum emission = sd->closure_emission_background;
++  const Spectrum extinction = sd->closure_transparent_extinction;
++  memcpy(sd, saved, sizeof(ContactBlendSaved));
++  sd->num_closure = num_closure;
++  sd->num_closure_left = num_closure_left;
++  sd->runtime_flag = (sd->runtime_flag & ~SR_CLOSURE_FLAG) | (runtime_flag & SR_CLOSURE_FLAG);
++  sd->lcg_state = lcg_state;
++  sd->closure_emission_background = emission;
++  sd->closure_transparent_extinction = extinction;
++}
++
++CCL_NAMESPACE_END
+diff --git a/intern/cycles/kernel/integrator/surface_shader.h b/intern/cycles/kernel/integrator/surface_shader.h
+index 43b8662d..27a66814 100644
+--- a/intern/cycles/kernel/integrator/surface_shader.h
++++ b/intern/cycles/kernel/integrator/surface_shader.h
+@@ -16,6 +16,7 @@
+ 
+ #ifdef __SVM__
+ #  include "kernel/svm/svm.h"
++#  include "kernel/integrator/contact_blend.h"
+ #endif
+ #ifdef __OSL__
+ #  include "kernel/osl/osl.h"
+@@ -1279,6 +1280,31 @@ ccl_device void surface_shader_eval(KernelGlobals kg,
+   sd->num_closure_left = max_closures;
+   sd->closure_transparent_extinction = zero_spectrum();
+ 
++#ifdef __SVM__
++  /* Contact Blend: near another object, take its material in a share of the samples. Only in
++   * the ray tracing kernel, for the main path. */
++  ContactBlend contact;
++  bool contact_found = false;
++  bool contact_neighbor = false;
++  ContactBlendSaved contact_saved;
++  if constexpr ((node_feature_mask & KERNEL_FEATURE_NODE_RAYTRACE) != 0) {
++    if ((sd->shader_flag & SD_CONTACT_BLEND) && max_closures > 0 && !use_caustics_storage &&
++        !(kernel_data.kernel_features & KERNEL_FEATURE_OSL_SHADING))
++    {
++      contact_found = contact_blend_find(kg, state, sd, &contact);
++      if (contact_found && contact.factor > 0.0f) {
++        RNGState rng_state;
++        path_state_rng_load(state, &rng_state);
++        const float u = path_state_rng_1D(kg, &rng_state, PRNG_SURFACE_BEVEL);
++        contact_neighbor = (u < contact.factor);
++      }
++      if (contact_neighbor) {
++        contact_blend_enter(kg, sd, &contact, &contact_saved);
++      }
++    }
++  }
++#endif
++
+ #ifdef __OSL__
+   if (kernel_data.kernel_features & KERNEL_FEATURE_OSL_SHADING) {
+     osl_eval_nodes<SHADER_TYPE_SURFACE>(kg, state, sd, path_visibility, path_flag);
+@@ -1289,6 +1315,19 @@ ccl_device void surface_shader_eval(KernelGlobals kg,
+ #ifdef __SVM__
+     svm_eval_nodes<node_feature_mask, SHADER_TYPE_SURFACE>(
+         kg, state, sd, buffer, path_visibility, path_flag);
++
++    if constexpr ((node_feature_mask & KERNEL_FEATURE_NODE_RAYTRACE) != 0) {
++      if (contact_found) {
++        /* Normals of the closures turn from the evaluated surface's own normal to the blended
++         * one, keeping their bump and normal map detail. */
++        const float3 from = contact.N_own;
++        if (contact_neighbor) {
++          contact_blend_leave(sd, &contact_saved);
++        }
++        contact_blend_rotate_closures(sd, from, contact.N);
++        sd->N = contact.N;
++      }
++    }
+ #else
+     if (sd->object == OBJECT_NONE) {
+       sd->closure_emission_background = make_spectrum(0.8f);
+diff --git a/intern/cycles/kernel/types.h b/intern/cycles/kernel/types.h
+index bc44832c..a274fc1c 100644
+--- a/intern/cycles/kernel/types.h
++++ b/intern/cycles/kernel/types.h
+@@ -974,6 +974,8 @@ enum ShaderRuntimeFlag {
+ 
+ /* Shader flags that are set after compiling the shaders. */
+ enum ShaderDataFlag {
++  /* Material blends with the objects it touches (custom build). */
++  SD_CONTACT_BLEND = (1 << 11),
+   /* If the shader is wavelength-dependent. */
+   SD_REQUIRES_WAVELENGTH = (1 << 12),
+   /* If Light Path Node is present in the shader graph. */
+@@ -1808,6 +1810,17 @@ struct KernelShader {
+   /* Index into the heightfields array, or -1 when the shader has no ray-traced heightfield. */
+   int heightfield;
+   int pad3;
++
++  /* Contact Blend (custom build), see integrator/contact_blend.h. */
++  float contact_width;
++  float contact_sharpness;
++  float contact_breakup;
++  float contact_breakup_scale;
++  float contact_normal_blend;
++  int contact_priority;
++  /* Samples | indirect << 8 | blend with << 16. */
++  int contact_options;
++  int contact_pad;
+ };
+ static_assert_align(KernelShader, 16);
+ 
+diff --git a/intern/cycles/scene/shader.cpp b/intern/cycles/scene/shader.cpp
+index 53ce67b3..13bcd539 100644
+--- a/intern/cycles/scene/shader.cpp
++++ b/intern/cycles/scene/shader.cpp
+@@ -71,6 +71,17 @@ NODE_DEFINE(Shader)
+ 
+   SOCKET_FLOAT(volume_step_rate, "Volume Step Rate", 1.0f);
+ 
++  SOCKET_BOOLEAN(use_contact_blend, "Use Contact Blend", false);
++  SOCKET_INT(contact_blend_with, "Contact Blend With", 0);
++  SOCKET_FLOAT(contact_width, "Contact Width", 0.1f);
++  SOCKET_FLOAT(contact_sharpness, "Contact Sharpness", 0.3f);
++  SOCKET_FLOAT(contact_breakup, "Contact Breakup", 0.5f);
++  SOCKET_FLOAT(contact_breakup_scale, "Contact Breakup Scale", 10.0f);
++  SOCKET_FLOAT(contact_normal_blend, "Contact Normal Blend", 0.5f);
++  SOCKET_INT(contact_priority, "Contact Priority", 0);
++  SOCKET_INT(contact_samples, "Contact Samples", 8);
++  SOCKET_INT(contact_indirect, "Contact Indirect", 1);
++
+   static NodeEnum displacement_method_enum;
+   displacement_method_enum.insert("bump", DISPLACE_BUMP);
+   displacement_method_enum.insert("true", DISPLACE_TRUE);
+@@ -988,6 +999,10 @@ void ShaderManager::device_update_common(Device * /*device*/,
+     if (shader->has_surface_raytrace) {
+       flag |= SD_HAS_RAYTRACE;
+     }
++    if (shader->get_use_contact_blend() && shader->has_surface) {
++      /* Shaded in the ray tracing kernel, see integrator/contact_blend.h. */
++      flag |= SD_HAS_RAYTRACE | SD_CONTACT_BLEND;
++    }
+     if (shader->has_volume) {
+       flag |= SD_HAS_VOLUME;
+       /* todo: this could check more fine grained, to skip useless volumes
+@@ -1054,6 +1069,17 @@ void ShaderManager::device_update_common(Device * /*device*/,
+     kshader->cryptomatte_id = util_hash_to_float(cryptomatte_id);
+     kshader->heightfield = (shader->use_heightfield()) ? num_heightfields++ : -1;
+     kshader->pad3 = 0;
++    kshader->contact_width = max(shader->get_contact_width(), 0.0f);
++    kshader->contact_sharpness = shader->get_contact_sharpness();
++    kshader->contact_breakup = shader->get_contact_breakup();
++    kshader->contact_breakup_scale = shader->get_contact_breakup_scale();
++    kshader->contact_normal_blend = shader->get_contact_normal_blend();
++    kshader->contact_priority = shader->get_contact_priority();
++    /* Packed like contact_blend_options() in kernel/integrator/contact_blend.h. */
++    kshader->contact_options = int(uint(clamp(shader->get_contact_samples(), 0, 255)) |
++                                   (uint(shader->get_contact_indirect() & 3) << 8) |
++                                   (uint(shader->get_contact_blend_with() & 3) << 16));
++    kshader->contact_pad = 0;
+     kshader++;
+ 
+     has_transparent_shadow |= (flag & SD_HAS_TRANSPARENT_SHADOW) != 0;
+@@ -1247,6 +1273,10 @@ uint64_t ShaderManager::get_kernel_features(Scene *scene)
+         kernel_features |= KERNEL_FEATURE_NODE_BUMP_STATE;
+       }
+     }
++    if (shader->get_use_contact_blend()) {
++      /* Contact Blend traces rays while shading: needs the ray tracing surface kernel. */
++      kernel_features |= KERNEL_FEATURE_NODE_RAYTRACE;
++    }
+     /* On top of volume nodes, also check if we need volume sampling because
+      * e.g. an Emission node would slip through the KERNEL_FEATURE_NODE_VOLUME check */
+     if (shader->has_volume_connected) {
+diff --git a/intern/cycles/scene/shader.h b/intern/cycles/scene/shader.h
+index 4036e2d3..b3c1f390 100644
+--- a/intern/cycles/scene/shader.h
++++ b/intern/cycles/scene/shader.h
+@@ -152,6 +152,18 @@ class Shader : public Node {
+   /* displacement */
+   NODE_SOCKET_API(DisplacementMethod, displacement_method)
+ 
++  /* Contact Blend (custom build): take on the material of touching objects near the contact. */
++  NODE_SOCKET_API(bool, use_contact_blend)
++  NODE_SOCKET_API(int, contact_blend_with)
++  NODE_SOCKET_API(float, contact_width)
++  NODE_SOCKET_API(float, contact_sharpness)
++  NODE_SOCKET_API(float, contact_breakup)
++  NODE_SOCKET_API(float, contact_breakup_scale)
++  NODE_SOCKET_API(float, contact_normal_blend)
++  NODE_SOCKET_API(int, contact_priority)
++  NODE_SOCKET_API(int, contact_samples)
++  NODE_SOCKET_API(int, contact_indirect)
++
+   /* Ray-traced heightfield, set with set_heightfield(). */
+   ShaderHeightfield heightfield;
+   uint64_t heightfield_hash = 0;
