@@ -375,10 +375,10 @@ index 3a0f407c..7e4a7781 100644
  /* Padding for struct alignment. */
 diff --git a/intern/cycles/kernel/svm/surface_mask.h b/intern/cycles/kernel/svm/surface_mask.h
 new file mode 100644
-index 00000000..e342138e
+index 00000000..624985e0
 --- /dev/null
 +++ b/intern/cycles/kernel/svm/surface_mask.h
-@@ -0,0 +1,515 @@
+@@ -0,0 +1,516 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -782,7 +782,8 @@ index 00000000..e342138e
 +      /* Dirt: cavities, near the ground and dust on top, combined like screen. */
 +      const float dirt_cavity = cavity * saturatef(p->in[1]);
 +      const float ground_height = p->in[4];
-+      const float height = sd->P.z - object_location(kg, sd).z;
++      /* Height above the bottom of the object (its bounds), not above its origin. */
++      const float height = sd->P.z - kernel_data_fetch(objects, sd->object).bounds_min_z;
 +      const float ground = (ground_height > 0.0f) ?
 +                               (1.0f - smoothstep(0.0f, ground_height, height)) *
 +                                   saturatef(p->in[3]) :
@@ -917,6 +918,59 @@ index df3ac5f9..6e5b190a 100644
  #endif
        SVM_CASE(NODE_AOV_START)
        if (!svm_node_aov_check(path_flag, render_buffer)) {
+diff --git a/intern/cycles/kernel/types.h b/intern/cycles/kernel/types.h
+index 33d3a904..bc44832c 100644
+--- a/intern/cycles/kernel/types.h
++++ b/intern/cycles/kernel/types.h
+@@ -1591,6 +1591,9 @@ struct KernelObject {
+   uint receiver_light_set;
+   uint64_t shadow_set_membership;
+   uint blocker_shadow_set;
++
++  /* Lowest world-space Z of the object's bounds (custom build: ground dirt of Dirt / Wear). */
++  float bounds_min_z;
+ };
+ static_assert_align(KernelObject, 16);
+ 
+diff --git a/intern/cycles/scene/object.cpp b/intern/cycles/scene/object.cpp
+index 2f8be371..516ad88e 100644
+--- a/intern/cycles/scene/object.cpp
++++ b/intern/cycles/scene/object.cpp
+@@ -595,6 +595,8 @@ void ObjectManager::device_update_object_transform(UpdateObjectTransformState *s
+   kobject.motion_offset = 0;
+   kobject.position_offset = ATTR_STD_NOT_FOUND;
+   kobject.ao_distance = ob->ao_distance;
++  /* Refined in device_update_flags() once the bounds are computed. */
++  kobject.bounds_min_z = ob->bounds.valid() ? ob->bounds.min.z : tfm.z.w;
+   kobject.receiver_light_set = ob->receiver_light_set >= LIGHT_LINK_SET_MAX ?
+                                    0 :
+                                    ob->receiver_light_set;
+@@ -1107,6 +1109,25 @@ void ObjectManager::device_update_flags(Device * /*unused*/,
+   /* Copy object flag. */
+   dscene->object_flag.copy_to_device();
+   dscene->object_flag.clear_modified();
++
++  if (bounds_valid && dscene->objects.size() >= scene->objects.size()) {
++    /* Bottom of each object, now that the bounds are known (ground dirt of Dirt / Wear). */
++    KernelObject *kobjects = dscene->objects.data();
++    bool changed = false;
++    for (Object *object : scene->objects) {
++      if (!object->bounds.valid()) {
++        continue;
++      }
++      float &min_z = kobjects[object->index].bounds_min_z;
++      if (min_z != object->bounds.min.z) {
++        min_z = object->bounds.min.z;
++        changed = true;
++      }
++    }
++    if (changed) {
++      dscene->objects.copy_to_device();
++    }
++  }
+ }
+ 
+ /* NOTE: Only use for attributes that are guaranteed to exist.
 diff --git a/intern/cycles/scene/shader_graph.cpp b/intern/cycles/scene/shader_graph.cpp
 index c8004cdc..3308a90e 100644
 --- a/intern/cycles/scene/shader_graph.cpp

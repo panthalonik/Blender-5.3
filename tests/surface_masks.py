@@ -277,6 +277,18 @@ img, _ = render(sc, "dirt_ground")
 d_low, d_high = at(sc, cam, img, LOW), at(sc, cam, img, FLAT)
 print(f"dirt ground: low {d_low:.3f} high {d_high:.3f}")
 check(d_low > d_high + 0.3, "ground dirt near the bottom of the object")
+# Ground is measured from the bottom of the object, not from its origin: move the origin to the
+# middle (like the default cube) and the band must stay at the bottom.
+block = bpy.data.objects["Block"]
+bpy.context.view_layer.objects.active = block
+for o in bpy.data.objects:
+    o.select_set(o == block)
+bpy.ops.object.origin_set(type='ORIGIN_GEOMETRY', center='BOUNDS')
+img, _ = render(sc, "dirt_ground_origin_center")
+MID = (0.5, -1.0, 0.75)
+d_low2, d_mid2 = at(sc, cam, img, LOW), at(sc, cam, img, MID)
+print(f"dirt ground with the origin in the middle: low {d_low2:.3f} middle {d_mid2:.3f}")
+check(d_low2 > 0.3 and d_mid2 < 0.05, "ground dirt does not depend on where the origin is")
 dw.inputs["Ground"].default_value = 0.0
 dw.inputs["Top Dust"].default_value = 1.0
 img, _ = render(sc, "dirt_top")

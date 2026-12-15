@@ -220,8 +220,8 @@ referencyjna kończy się pół teksela wcześniej).
     wyjście *Occlusion* surowe.
   - *Thickness*: grubość obiektu za powierzchnią (**Distance** = grubość uznawana za pełną, **Contrast**);
     *Thin* = 1 − Thickness, np. do translucency i przetarć cienkich części.
-  - *Dirt / Wear*: brud (zagłębienia, przy ziemi względem originu obiektu, kurz na górnych powierzchniach)
-    i przetarcia krawędzi, z panelami Dirt / Wear / Breakup i **Seed**.
+  - *Dirt / Wear*: brud (zagłębienia, przy ziemi, kurz na górnych powierzchniach)
+    i przetarcia krawędzi, z panelami Dirt / Wear / Breakup i **Seed**. Ground Height liczy się od spodu obiektu (dół bounding boxa), niezależnie od położenia originu.
   - *Leaks*: zacieki spod nawisów, parapetów i półek (**Under Overhangs**, **Source Distance**) oraz na
     stromych ścianach (**Steep Faces**); **Density** (zacieków na metr), **Length**, **Width**, **Wobble**,
     kierunek **Gravity**.
