@@ -289,6 +289,9 @@ MID = (0.5, -1.0, 0.75)
 d_low2, d_mid2 = at(sc, cam, img, LOW), at(sc, cam, img, MID)
 print(f"dirt ground with the origin in the middle: low {d_low2:.3f} middle {d_mid2:.3f}")
 check(d_low2 > 0.3 and d_mid2 < 0.05, "ground dirt does not depend on where the origin is")
+# Back to the origin on the ground: the noise patterns of the other masks are in object space.
+sc.cursor.location = (0.0, 0.0, 0.0)
+bpy.ops.object.origin_set(type='ORIGIN_CURSOR')
 dw.inputs["Ground"].default_value = 0.0
 dw.inputs["Top Dust"].default_value = 1.0
 img, _ = render(sc, "dirt_top")
