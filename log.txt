@@ -1,0 +1,47 @@
+D:\a\Blender-5.3\Blender-5.3\tests\contact_blend.py:41: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  w.use_nodes = True
+PASS material settings exist (all)
+PASS Contact Blend panel is registered
+D:\a\Blender-5.3\Blender-5.3\tests\contact_blend.py:64: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  mat.use_nodes = True
+00:04.172  render           | Saved: 'C:\t\out\same_off.exr'
+00:10.219  render           | Saved: 'C:\t\out\same_on.exr'
+same material: A near [0.578 0.    0.422] A far [1. 0. 0.] B near [0.422 0.    0.578]; off: A near [1. 0. 0.]
+PASS without Contact Blend the left sphere stays red at the contact
+PASS left sphere takes the right one's color near the contact (0.422)
+PASS and the right sphere the left one's (0.422)
+PASS far from the contact nothing changes (0.000)
+PASS the blend keeps the total (one material per sample)
+00:16.391  render           | Saved: 'C:\t\out\same_wide.exr'
+FAIL a larger Width reaches further
+00:21.782  render           | Saved: 'C:\t\out\priority.exr'
+priority A 1, B 0: A near [1. 0. 0.], B near [0.844 0.    0.156]
+PASS the higher priority does not blend
+PASS the lower priority takes the other material fully (0.844)
+00:25.282  render           | Saved: 'C:\t\out\with_contact.exr'
+PASS Contact Blend Materials: no blend with a material without it
+00:28.797  render           | Saved: 'C:\t\out\with_all.exr'
+PASS All Surfaces: blends with any material
+00:32.297  render           | Saved: 'C:\t\out\with_same.exr'
+PASS Same Material: no blend with another material
+D:\a\Blender-5.3\Blender-5.3\tests\contact_blend.py:200: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  gm.use_nodes = True
+00:37.016  render           | Saved: 'C:\t\out\ground.exr'
+rock bottom band: red mean 0.484, spread 0.383
+PASS the rock takes the ground's material near the ground
+PASS with the ground's own checker pattern (its texture coordinates)
+PASS the top of the rock stays green
+D:\a\Blender-5.3\Blender-5.3\tests\contact_blend.py:247: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  lit.use_nodes = True
+00:40.047  render           | Saved: 'C:\t\out\lit_off.exr'
+00:42.844  render           | Saved: 'C:\t\out\lit_off.exr'
+00:47.750  render           | Saved: 'C:\t\out\lit_on.exr'
+lit 64 spp: off 2.80 s, on 4.90 s (1.75x)
+PASS Contact Blend costs less than 3x (1.75x)
+PASS no NaN or Inf
+00:52.672  render           | Saved: 'C:\t\out\lit_indirect_off.exr'
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-15 22:13:57)
+indirect off: 4.91 s
+
+1 failure(s)
+  FAIL a larger Width reaches further
