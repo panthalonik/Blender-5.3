@@ -164,6 +164,7 @@ save_png(np.concatenate([img_off, img_on], axis=1), "spheres_off_on")
 # Width: a wider blend reaches further.
 shared.cycles.contact_width = 0.8
 img_w, _ = render(sc, "same_wide")
+save_png(img_w, "spheres_wide")
 mid = front_point(-0.6, -0.35, 1.0)
 check(at(sc, cam, img_w, mid)[2] > at(sc, cam, img_on, mid)[2] + 0.05, "a larger Width reaches further")
 shared.cycles.contact_width = 0.3
@@ -235,10 +236,10 @@ check(top[1] > 0.9 and top[0] < 0.05, "the top of the rock stays green")
 # 5. Lit render cost and preview: two rocky spheres with Principled ----------------------------
 sc, cam = new_scene()
 sc.cycles.samples = 64
-sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.5
+sc.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.8
 sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", 'SUN'))
-sun.data.energy = 3.0
-sun.rotation_euler = (math.radians(50), 0.0, math.radians(30))
+sun.data.energy = 4.0
+sun.rotation_euler = (math.radians(35), 0.0, math.radians(-25))
 sc.collection.objects.link(sun)
 a = sphere("A", -0.6, RED, subdiv=6)
 b = sphere("B", 0.6, BLUE, subdiv=6)
@@ -260,7 +261,7 @@ nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
 nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
 nt.links.new(noise.outputs["Fac"], bump.inputs["Height"])
 nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
-lit.cycles.contact_width = 0.25
+lit.cycles.contact_width = 0.35
 assign(a, lit)
 assign(b, lit)
 lit.cycles.use_contact_blend = False

@@ -1,8 +1,8 @@
 diff --git a/intern/cycles/blender/addon/properties.py b/intern/cycles/blender/addon/properties.py
-index 064f9ddb..6e99e370 100644
+index 064f9ddb..cc7e5c2b 100644
 --- a/intern/cycles/blender/addon/properties.py
 +++ b/intern/cycles/blender/addon/properties.py
-@@ -1683,6 +1683,99 @@ class CyclesMaterialSettings(bpy.types.PropertyGroup):
+@@ -1683,6 +1683,100 @@ class CyclesMaterialSettings(bpy.types.PropertyGroup):
          update=update_heightfield,
      )
  
@@ -63,8 +63,9 @@ index 064f9ddb..6e99e370 100644
 +    contact_normal_blend: FloatProperty(
 +        name="Normal Blend",
 +        description="Turn the shading normals towards the other surface near the contact, "
-+                    "which hides the crease in the lighting",
-+        default=0.5,
++                    "which hides the crease in the lighting. At 1 both sides meet at the normal "
++                    "halfway between them",
++        default=1.0,
 +        min=0.0, max=1.0,
 +        subtype='FACTOR',
 +        update=update_heightfield,
@@ -191,10 +192,10 @@ index e822db9e..0021403a 100644
    integrator/init_from_camera.h
 diff --git a/intern/cycles/kernel/integrator/contact_blend.h b/intern/cycles/kernel/integrator/contact_blend.h
 new file mode 100644
-index 00000000..13a90e93
+index 00000000..d22f8c52
 --- /dev/null
 +++ b/intern/cycles/kernel/integrator/contact_blend.h
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,282 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: Apache-2.0 */
@@ -338,8 +339,9 @@ index 00000000..13a90e93
 +  RNGState rng_state;
 +  path_state_rng_load(state, &rng_state);
 +
-+  /* Rays over the hemisphere on the visible side, uniform so grazing directions along the
-+   * surface, where a crossing object starts, are well covered. */
++  /* Rays in all directions, uniformly. Those into the own object find the part of a crossing
++   * object inside it: on curved objects the other one soon lies below the own surface's horizon,
++   * and only these rays reach it there. Rays that only hit the own object count as misses. */
 +  const float3 Ng = sd->Ng;
 +  float3 T;
 +  float3 B;
@@ -364,7 +366,7 @@ index 00000000..13a90e93
 +
 +  for (int sample = 0; sample < samples; sample++) {
 +    const float2 rand = path_branched_rng_2D(kg, &rng_state, sample, samples, PRNG_SURFACE_AO);
-+    const float z = rand.x;
++    const float z = 1.0f - 2.0f * rand.x;
 +    const float r = safe_sqrtf(1.0f - z * z);
 +    const float phi = M_2PI_F * rand.y;
 +    ray.D = T * (r * cosf(phi)) + B * (r * sinf(phi)) + Ng * z;
@@ -572,7 +574,7 @@ index bc44832c..a274fc1c 100644
  static_assert_align(KernelShader, 16);
  
 diff --git a/intern/cycles/scene/shader.cpp b/intern/cycles/scene/shader.cpp
-index 53ce67b3..13bcd539 100644
+index 53ce67b3..c1e8e706 100644
 --- a/intern/cycles/scene/shader.cpp
 +++ b/intern/cycles/scene/shader.cpp
 @@ -71,6 +71,17 @@ NODE_DEFINE(Shader)
@@ -585,7 +587,7 @@ index 53ce67b3..13bcd539 100644
 +  SOCKET_FLOAT(contact_sharpness, "Contact Sharpness", 0.3f);
 +  SOCKET_FLOAT(contact_breakup, "Contact Breakup", 0.5f);
 +  SOCKET_FLOAT(contact_breakup_scale, "Contact Breakup Scale", 10.0f);
-+  SOCKET_FLOAT(contact_normal_blend, "Contact Normal Blend", 0.5f);
++  SOCKET_FLOAT(contact_normal_blend, "Contact Normal Blend", 1.0f);
 +  SOCKET_INT(contact_priority, "Contact Priority", 0);
 +  SOCKET_INT(contact_samples, "Contact Samples", 8);
 +  SOCKET_INT(contact_indirect, "Contact Indirect", 1);
